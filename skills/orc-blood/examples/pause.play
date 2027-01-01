@@ -22,12 +22,15 @@ expect thrown = 1
 # P twice: paused and on again
 tap pause
 expect paused = true
-tap pause
+hold pause 1
 expect paused = false
+# A fresh press on the very next step counts.
+tap throw
+expect thrown = 2
 # P and the throwing key in one step: the pause wins, and nothing is thrown
 hold pause+throw 1
 expect paused = true
-expect thrown = 1
+expect thrown = 2
 wait 1
 tap down
 expect pick = 1

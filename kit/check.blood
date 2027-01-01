@@ -26,6 +26,7 @@ priv fn odd_camera(c: Camera) -> str {
 }
 /// The name of its first part that isn't a number, and the part.
 priv fn odd_thing(t: Thing) -> str {
+    if !t.heat.is_finite() { return "needs a finite heat" }
     if !whole3(t.at) { return "stands at ${say(t.at)}" }
     if !whole3(t.size) { return "has the size ${say(t.size)}" }
     if !(whole(t.turn.x) && whole(t.turn.y) && whole(t.turn.z) && whole(t.turn.w)) { return "has a turn of (${t.turn.x}, ${t.turn.y}, ${t.turn.z}, ${t.turn.w})" }
@@ -64,6 +65,12 @@ priv fn odd_held(h: Held) -> str {
     let by = odd_actor(h.by)
     if by.is_empty() { "" } else { "is held by a figure that $by" }
 }
+/// The picture must be inside the walls so a ray always has a direction from it.
+pub fn ReflectionRoom.valid(r: ReflectionRoom) -> bool {
+    whole3(r.low) && whole3(r.high) && whole3(r.at)
+        && r.low.x < r.at.x && r.at.x < r.high.x && r.low.y < r.at.y && r.at.y < r.high.y
+        && r.low.z < r.at.z && r.at.z < r.high.z
+}
 priv fn odd_lamp(l: Lamp) -> bool { !(whole3(l.at) && whole(l.reach) && whole(l.bright) && whole(l.clear)) }
 priv fn odd_cone(l: Lamp) -> bool { !(whole3(l.way) && whole(l.cone) && whole(l.soft) && whole(l.beam)) }
 priv fn valid_warp(w: Warp) -> bool {
@@ -81,6 +88,10 @@ priv fn valid_screen(s: Screen) -> bool {
         && whole(s.glow) && whole(s.scanlines)
         && odd_camera(s.camera).is_empty() && whole(1.0 / (s.camera.lens * 0.5).tan())
         && (s.wide <= 0.0 || s.high <= 0.0 || (whole(s.wide / s.high) && whole(s.high / s.wide)))
+}
+priv fn odd_pool(s: Liquid) -> bool {
+    !(whole3(s.at) && whole3(s.size) && whole(s.yaw)
+        && whole(s.glow) && whole(s.waves) && whole3(s.flow))
 }
 
 priv fn valid_mirror(s: WallMirror) -> bool {
@@ -174,8 +185,7 @@ priv fn odd_mesh(m: Mesh) -> str {
 
 /// The parts that a game has to ask for (`Game.meshes_change`, `decals`, `monitors`, `filters`) are looked through by themselves, so that a game
 /// without them has nothing of it.
-/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
-pub fn Picture.mend_meshes(mut p: Picture) -> str {
+fn Picture.mend_meshes(mut p: Picture) -> str {
     let why = ""
     for update in p.mesh_updates {
         let odd = odd_mesh(update.mesh)
@@ -187,8 +197,7 @@ pub fn Picture.mend_meshes(mut p: Picture) -> str {
     if !why.is_empty() { p.mesh_updates.retain { u => odd_mesh(u.mesh).is_empty() } }
     why
 }
-/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
-pub fn Picture.mend_screens(mut p: Picture) -> str {
+fn Picture.mend_screens(mut p: Picture) -> str {
     let why = ""
     for i in 0..p.screens.len() {
         if !valid_screen(p.screens[i]) { complain(mut why, "Screen $i needs a valid camera and finite numbers for its place, turn, size, reach and display.") }
@@ -206,6 +215,25 @@ fn Picture.mend_soft(mut p: Picture) -> str {
     }
     p.lamps.retain { l => whole(l.size) }
     p.borne.retain { b => whole(b.lamp.size) }
+    why
+}
+fn Picture.has_room(p: Picture) -> bool { if p.reflect is .Some(r) { r.room.is_some() } else { false } }
+fn Picture.mend_room(mut p: Picture) -> str {
+    let why = ""
+    if p.reflect is .Some(r) && r.room is .Some(room) && !room.valid() {
+        complain(mut why, "The picture's `reflect.room` needs a finite `at` strictly between `low` and `high` on each axis.")
+        p.reflect = .None
+    }
+    why
+}
+fn Picture.has_pools(p: Picture) -> bool { let s = p.sea ?? Sea {} ; !p.pools.is_empty() || s.below || s.caustics != 0.0 }
+fn Picture.mend_pools(mut p: Picture) -> str {
+    let why = ""
+    for i in 0..p.pools.len() {
+        if odd_pool(p.pools[i]) { complain(mut why, "Pool $i needs finite numbers. Check at, size, yaw, glow, waves and flow.") }
+    }
+    p.pools.retain { s => !odd_pool(s) }
+    if p.sea is .Some(s) && !whole(s.caustics) { complain(mut why, "The picture's `sea` has `caustics` ${s.caustics}. $WHY") ; p.sea = .None }
     why
 }
 fn Picture.mend_mirrors(mut p: Picture) -> str {
@@ -236,8 +264,7 @@ fn Picture.mend_warps(mut p: Picture) -> str {
     p.warps.retain { w => valid_warp(w) && w.radius > 0.0 && w.tall > 0.0 && w.strength > 0.0 }
     why
 }
-/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
-pub fn Picture.mend_decals(mut p: Picture) -> str {
+fn Picture.mend_decals(mut p: Picture) -> str {
     let why = ""
     for i in 0..p.decals.len() {
         if odd_decal(p.decals[i]) {
@@ -247,8 +274,7 @@ pub fn Picture.mend_decals(mut p: Picture) -> str {
     p.decals.retain { d => !odd_decal(d) }
     why
 }
-/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
-pub fn Picture.mend_filter(mut p: Picture) -> str {
+fn Picture.mend_filter(mut p: Picture) -> str {
     let why = ""
     if p.filter is .Some(f) && !(whole(f.vignette) && whole(f.desaturate) && whole(f.tint_mix) && whole(f.night_vision) && whole(f.raindrops)) {
         complain(mut why, "The picture's `filter` has a strength that is infinite or none at all (NaN). Give each a number from 0 to 1. $WHY")
@@ -316,6 +342,7 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     p.haze = mended(mut why, "haze", p.haze, 0.0)
     p.vivid = mended(mut why, "vivid", p.vivid, 0.0)
     p.sharp_at = mended(mut why, "sharp_at", p.sharp_at, 0.0).max(0.0)
+    p.thermal = mended(mut why, "thermal", p.thermal, 0.0).clamp(0.0, 1.0)
     p.mist = mended(mut why, "mist", p.mist, 0.0)
     p.mist_level = mended(mut why, "mist_level", p.mist_level, 0.0)
     p.mist_high = mended(mut why, "mist_high", p.mist_high, 2.0)
