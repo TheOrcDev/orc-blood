@@ -254,9 +254,10 @@ export function crossing(looks) {
   const rough = [];
   for (let by = -30; by <= 30; by++) { const one = ask(by, 0.6); if (one) rough.push(one); }
   let best = null;
+  const fits = [];
   for (let one of rough.sort((a, b) => b.many - a.many || a.worst - b.worst).slice(0, 5)) {
     for (const [fine, loose] of [[0.2, 0.15], [0.04, 0.03], [0.01, 0]]) { const mid = one.by; one = null; for (let k = -4; k <= 4; k++) { const o = ask(mid + k * fine, loose); if (o) one = better(o, one); } if (!one) break; }
-    if (one) best = better(one, best);
+    if (one) { fits.push(one); best = better(one, best); }
   }
   // the other kind of camera: pushed nearer it stays as far to the side as before. Then all lines pass who plays at the same distance
   const plain = lines(0), beside = (l, { at, by }) => Math.abs(l.n[0] * (at[0] - l.x) + l.n[1] * (at[1] - l.z) - by);
@@ -274,12 +275,12 @@ export function crossing(looks) {
     if (!mine || directions(mine) < 6 || !(one = round(mine))) continue;
     mine = plain.filter((l) => beside(l, one) < CLOSE && ahead(l, one.at));
     const many = directions(mine);
-    if (many >= 6) other = better({ at: one.at, many, worst: Math.max(...mine.map((l) => beside(l, one))) }, other);
+    if (many >= 6) { const fit = { at: one.at, many, worst: Math.max(...mine.map((l) => beside(l, one))) }; fits.push(fit); other = better(fit, other); }
   }
-  // both are possible and say different places: then nobody knows
-  if (best && other && best.many === other.many && Math.hypot(best.at[0] - other.at[0], best.at[1] - other.at[1]) > 0.2) return null;
   best = other && (!best || other.many > best.many) ? other : best;
-  if (!best) return null;
+  // another answer that says another place and has nearly as many looks on its side: then nobody knows, for the wrong one may be ahead by one. In a real game beside
+  // walls the true one had 10 to 12 of 15, and what chance brought together 6 to 8
+  if (!best || fits.some(({ at, many }) => many > best.many * 0.75 && Math.hypot(best.at[0] - at[0], best.at[1] - at[1]) > 0.2)) return null;
   const { eye, way } = looks[0], r = way * Math.PI / 180, x = best.at[0] - eye[0], z = best.at[1] - eye[2];
   return { at: [best.at[0], eye[1], best.at[1]], back: x * Math.sin(r) - z * Math.cos(r), side: -(x * Math.cos(r) + z * Math.sin(r)) };
 }
@@ -564,8 +565,9 @@ export async function act(s, text) {
       return seen;
     };
     const from = async (...turns) => {
-      for (const turn of turns) looks.push(await look(turn));
-      const most = Math.max(...looks.map((l) => l.spent));
+      const longest = () => Math.max(0, ...looks.map((l) => l.spent));
+      for (const turn of turns) looks.push(await look(turn, longest()));
+      const most = longest();
       for (const [n, l] of looks.entries()) if (l.spent < most) looks[n] = await look(l.turn, most);
     };
     await from(0, 40, -40);
@@ -675,14 +677,15 @@ export async function act(s, text) {
       for (let n = least; n < 95; n += Math.ceil(least / 2)) ways.push([`hold ${ahead} ${n} look ${r3(turn)} 0`]);
       ways.push([`hold ${ahead} 95 look ${r3(turn)} 0`]);
       for (const size of sizes) for (const off of [35, -35, 70, -70, 105, -105, 140, -140]) ways.push([`hold ${ahead} ${Math.round(45 * size)} look ${r3(turn + off)} 0`, `hold ${ahead} ${Math.round(50 * size)} look ${r3(-off)} 0`]);
-      for (const way of ways) {
+      for (const way of new Map(ways.map((w) => [w.join(), w])).values()) {
         back(kept);
         for (const w of way) await s.line(w, { watch: 0 });
         await catchUp();
         const d = far(t);
-        // what brings one there counts before what only brings one nearer, however little is between them
-        const there = d <= near, was = best && best.d <= near;
-        if (!best || (there === was ? d < best.d - 0.05 : there)) best = { d, way };
+        const there = !blind && d <= near;
+        if (!best || there || d < best.d - 0.05) best = { d, way };
+        // it gets one there: nothing better is needed, however little nearer it is than another
+        if (there) break;
       }
       back(kept);
       if (best.d > before - 0.3 && best.d > near) return blind ? UNKNOWN : `stopped ${r1(before)} m before it: something stands in the way, and no way round was found${s.g.numbers().state === 'menu' ? '. The game is still in its menu' : ''}`;

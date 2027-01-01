@@ -534,6 +534,15 @@ test('no distance is told from a place that was not measured where one stands', 
   s.g.senses = () => ({ me: me(), things: [] }); s.me = () => ({ ...by(), at: me() ?? by().eye });
   await told(s, [-1.08, -5.72]);
 });
+test('two strong answers that say different places are no answer, however many looks each one has', async () => {
+  // made so that nine lines turned by one angle meet in (0, -1), while eight of them pass the real place, (0, 0), at the same distance. And with every look there is: 15 and 14
+  const r = Math.PI / 180, side = (way) => (Math.abs(way) < 10 ? -0.5 : -1.1), back = (way) => (-Math.sin((way + 20) * r) - side(way) * Math.cos(20 * r)) / Math.sin(20 * r);
+  for (const goal of [[-0.5, -1.2], [0, -1], [0.3, -1.3]]) {
+    const s = passage({ me: false, back, beside: side, slow: () => 0 }), { missed } = await act(s, `go ${goal}`), far = Math.hypot(s.real()[0] - goal[0], s.real()[2] - goal[1]), told = /^stopped ([\d.]+) m/.exec(missed ?? '');
+    assert.ok(missed, `to ${goal}: it says that it is there, and it is ${far} m away`);
+    assert.ok(told ? Math.abs(told[1] - far) < 0.3 : /^where one stands can't be measured here/.test(missed), `${missed}, and it is ${far}`);
+  }
+});
 test('a try that gets there counts before one that only gets nearer', async () => {
   const s = passage({ slow: (n, { way }) => (Math.abs(way) > 5 || n < 40 || n >= 61 ? 0 : 0.15) }), { missed } = await act(s, 'go 0,-0.8');
   assert.equal(missed, null);
