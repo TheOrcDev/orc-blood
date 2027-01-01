@@ -179,7 +179,7 @@ test "harmed things are lit like the rest of the picture, in painted light too" 
 }
 test "its row stands above its roughness, and the first row is empty" {
     let b = std.bytes.Bytes.new()
-    assert thing_bytes_with(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, rough: 0.25 }, kit.Vec3 {}, 3, 0.0) && float(b.view_of(), 16) == 6.25
+    assert thing_bytes_with(mut b, kit.Thing { shape: .Box, at: kit.Vec3 {}, rough: 0.25 }, kit.Vec3 {}, 3, 0.0, 0) && float(b.view_of(), 16) == 6.25
     let p = ready_for_harm(0)
     let rows = of_id(painted(mut p, both_boxes(), 640, 360), HARMS)
     assert p.harm_room.count == 2 && !rows.is_empty()
@@ -192,7 +192,7 @@ test "its row stands above its roughness, and the first row is empty" {
 test "the row takes no bit of the two packed numbers, which are full" {
     let t = kit.Thing { shape: .Box, at: kit.vec3(1.0, 2.0, 3.0), rough: 0.25, seed: 1023, stuff: .Wood, sway: 0.5, shaded: false, opens: true }
     let (a, b) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
-    assert thing_bytes(mut a, t, kit.Vec3 {}) && thing_bytes_with(mut b, t, kit.Vec3 {}, MOST_HARMED - 1, 0.0)
+    assert thing_bytes(mut a, t, kit.Vec3 {}) && thing_bytes_with(mut b, t, kit.Vec3 {}, MOST_HARMED - 1, 0.0, 0)
     for i in 0..20u64 { assert i == 16 || word(a.view_of(), i) == word(b.view_of(), i) }
     // and the largest row still leaves the roughness as fine as the eye sees it
     assert (float(b.view_of(), 16) - ((MOST_HARMED - 1) * 2).to_f32() - 0.25).abs() < 0.001

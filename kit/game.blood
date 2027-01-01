@@ -17,6 +17,9 @@ pub trait Game {
     fn breaks() -> bool { false }
     /// Up to four (file from figures, repeating clip) pairs for Picture.crowd.
     fn crowds() -> Vec<(str, str)> { [] }
+    /// Whether anything in it can look old (`wear` in kit.Picture and kit.Thing, or the stuff `.Plaster`): `fn wears() -> bool { true }`. A function of
+    /// its own for the same reason: a game that doesn't say so carries nothing of it.
+    fn wears() -> bool { false }
     /// Whether its things may look burnt, wet or frozen (`kit.Harm`). As with `figures`, a game that doesn't say so has nothing of it to load.
     fn harms() -> bool { false }
     /// Whether shapes of its own change while it runs (`Picture.update_mesh`). As with `figures`, a game that doesn't say so has nothing of it to load. ...
@@ -553,6 +556,8 @@ pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
         for h in mut p.held { h.thing.highlight = .None }
     }
     if !G.harms() && (p.things.any { t => t.harm.shows() }) { r.note(unsaid("has a thing with `harm`", "harms")) ; for t in mut p.things { t.harm = Harm {} } }
+    // nothing has to be taken out: the painter doesn't look at it then, and draws plaster as paint
+    if !G.wears() && p.has_wear() { r.note(unsaid("has something old or of .Plaster", "wears")) }
     if G.filters() { r.note(p.mend_filter()) } else if p.filter.is_some() { r.note(unsaid("has a filter", "filters")) ; p.filter = .None }
     r.camera = p.camera
     r.seen = r.steps + 1

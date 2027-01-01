@@ -26,10 +26,10 @@ pub enum Shape {
 /// big one. `color` stays its colour: a grey `Stone`, a brown `Wood`. `Plain` is paint. A `match` over it should have a line
 /// `_ => ..`: later versions bring more names.
 @derive(Copy, Eq, Show)
-pub enum Stuff { Plain, Stone, Brick, Tile, Wood, Metal, Rust, Sand, Earth, Grass, Snow, Cloth, Limestone, Leaves }
-/// Its number for a shader.
+pub enum Stuff { Plain, Stone, Brick, Tile, Wood, Metal, Rust, Sand, Earth, Grass, Snow, Cloth, Limestone, Leaves, Plaster }
+/// Its number, in the order above, so that this costs nothing. Shaders know some by another one (`look_of` in kit/plain).
 pub fn Stuff.code(s: Stuff) -> u32 {
-    match s { .Plain => 0, .Stone => 1, .Brick => 2, .Tile => 3, .Wood => 4, .Metal => 5, .Rust => 6, .Sand => 7, .Earth => 8, .Grass => 9, .Snow => 10, .Cloth => 11, .Limestone => 12, .Leaves => 13 }
+    match s { .Plain => 0, .Stone => 1, .Brick => 2, .Tile => 3, .Wood => 4, .Metal => 5, .Rust => 6, .Sand => 7, .Earth => 8, .Grass => 9, .Snow => 10, .Cloth => 11, .Limestone => 12, .Leaves => 13, .Plaster => 14 }
 }
 /// By a name that somebody gave a material, such as `oak_wood.002`. `Plain` if nothing in it tells.
 pub fn Stuff.from_name(name: str) -> Stuff {
@@ -97,6 +97,8 @@ pub struct Thing {
     /// Whether its glow lights what is near it. false: it still glows and spills over, and takes none of the lamps that a picture
     /// has, so a wall of glowing panels leaves them to the lamps that matter.
     pub lights: bool = true
+    /// How old it looks, for this one thing (wear.blood). None: as old as the picture's `wear` says.
+    pub wear: Option<Wear> = .None
 }
 
 /// A point on the thing, in the same space as `at`. For a held thing this is the joint's space.
@@ -510,6 +512,8 @@ pub struct Picture {
     /// Optional rays to visualize in `orc see --debug rays` and `--inspect`. Ignored in normal rendering.
     pub debug_rays: Vec<DebugRay> = []
     pub words: Words
+    /// How old everything looks that is made of something: `p.wear = .Some(kit.worn(0.6))`. None: all is new (wear.blood).
+    pub wear: Option<Wear> = .None
 }
 
 pub fn Picture.new() -> Picture { Picture { things: [], actors: [], held: [], borne: [], lamps: [], sprites: [], words: Words.new() } }
