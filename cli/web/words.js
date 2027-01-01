@@ -216,6 +216,9 @@ export class Words {
           fontSize: `${w.size * unit * (this.scale ?? 1)}px`,
           color: this.contrast ? '#fff' : w.colour,
           backgroundColor: this.contrast ? '#111' : '',
+          // By itself a line gets only the room to the right of where it stands, and a centred one stands in the middle: that would be half of it.
+          width: this.scale > 1 ? 'max-content' : '',
+          textAlign: this.scale > 1 && right === 0.5 ? 'center' : '',
           maxWidth: this.scale > 1 ? `${Math.max(1, width - left - rim - Math.abs(w.x * unit) * (right === 0.5 ? 2 : 1))}px` : '',
           whiteSpace: this.scale > 1 ? 'pre-wrap' : '',
           overflowWrap: this.scale > 1 ? 'anywhere' : '',

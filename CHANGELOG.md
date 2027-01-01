@@ -102,6 +102,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- With a larger text size (Controls), a centred line breaks only when it is wider than the window. It broke at half of that before, and its second half ran into other words.
 - Frost on metal is white in grains from wherever one looks. From about a metre away it was a soft white that looked like a blurry reflection in the iron.
 - A page that says why a game doesn't run, such as "This game needs a keyboard" on a phone, is solid now. The game's name while it loads, and its bar, no longer shine through the words.
 - `orc sense --do "go .."` arrives in games whose camera goes round the hero and that don't say where they stand (`me` in `fn senses`): it finds their place by turning once to each side, which is taken back.
