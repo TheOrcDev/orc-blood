@@ -8,6 +8,11 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+
+- `orc move NAME --onto FILE.glb` finds the joints of a still animal on four legs by itself, whichever way it looks. With no `models/NAME.blood` yet it writes that file, with the points, a calm walk and `faces`, and draws them as numbered joints. Nothing moves until you have looked at the picture and taken the file's first line out. It never writes over a file. Anything else gets the grid as before. With `--json`, `guessed` names the joints that are only set by share.
+- `orc move --onto` refuses lines that lie across the body of an animal on four legs, as when `faces` is wrong by a quarter turn. Such a figure staggered and passed before.
+
 ## 0.13.0 (2027-01-01)
 
 ### Breaks

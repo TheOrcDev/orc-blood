@@ -318,11 +318,35 @@ function wormGlb(thick = 5) {
     if (i < rings) { const [a, b, c, d] = [i * round + k, i * round + (k + 1) % round, (i + 1) * round + k, (i + 1) * round + (k + 1) % round]; corners.push(a, b, c, b, d, c); }
   }
   for (const [u, from] of [[0, 0], [1, rings * round]]) { const mid = places.length / 3; places.push(u * 160 - 80, thick - 5, 0); normals.push(u * 2 - 1, 0, 0); for (let k = 0; k < round; k++) corners.push(mid, ...(u ? [from + k, from + (k + 1) % round] : [from + (k + 1) % round, from + k])); }
+  return stillGlb(places, normals, corners);
+}
+/** A file without a skeleton from its places, normals and corners. */
+function stillGlb(places, normals, corners) {
   const parts = [new Float32Array(places), new Float32Array(normals), new Uint32Array(corners)].map((x) => Buffer.from(x.buffer)), n = places.length / 3;
   let at = 0;
   const bufferViews = parts.map((p) => { at += p.length; return { buffer: 0, byteOffset: at - p.length, byteLength: p.length }; }), reach = (f) => [0, 1, 2].map((k) => f(...places.filter((_, i) => i % 3 === k)));
   return makeGlb({ asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: 'body', mesh: 0 }], materials: [{ pbrMetallicRoughness: { baseColorFactor: [0.6, 0.4, 0.3, 1], metallicFactor: 0 } }], meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1 }, indices: 2, material: 0 }] }],
     accessors: [{ bufferView: 0, componentType: 5126, count: n, type: 'VEC3', min: reach(Math.min).map(Math.fround), max: reach(Math.max).map(Math.fround) }, { bufferView: 1, componentType: 5126, count: n, type: 'VEC3' }, { bufferView: 2, componentType: 5125, count: corners.length, type: 'SCALAR' }], bufferViews, buffers: [{ byteLength: at }] }, Buffer.concat(parts));
+}
+/** An animal on four legs without a skeleton, 1 m high at the hips: round pieces that run into each other. */
+function beastGlb() {
+  const places = [], normals = [], corners = [], round = 12;
+  const unit = (p) => p.map((x) => x / Math.hypot(...p)), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  // rings along z or along any line: each with its middle, how wide and how high it is
+  const piece = (rings, side, up) => {
+    const first = places.length / 3, along = cross(side, up), most = Math.max(...rings.map((r) => r[1]));
+    rings.forEach(([mid, wide, high], i) => { for (let k = 0; k < round; k++) { const w = k / round * 2 * Math.PI, tip = (1 - wide / most) * (i * 2 < rings.length ? -1 : 1), out = unit([0, 1, 2].map((r) => (1 - Math.abs(tip)) * (side[r] * Math.cos(w) + up[r] * Math.sin(w)) + tip * along[r])); places.push(...[0, 1, 2].map((r) => mid[r] + side[r] * wide * Math.cos(w) + up[r] * high * Math.sin(w))); normals.push(...out); } });
+    for (let i = 0; i + 1 < rings.length; i++) for (let k = 0; k < round; k++) { const [a, b, c, d] = [first + i * round + k, first + i * round + (k + 1) % round, first + (i + 1) * round + k, first + (i + 1) * round + (k + 1) % round]; corners.push(a, b, c, b, d, c); }
+    const last = first + (rings.length - 1) * round;
+    for (let k = 1; k + 1 < round; k++) corners.push(first, first + k + 1, first + k, last, last + k, last + k + 1);
+  };
+  const limb = (a, b, ra, rb = ra) => { const along = unit(b.map((x, r) => x - a[r])), side = unit(cross(Math.abs(along[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0], along)), up = cross(along, side), at = (p, d, r, w) => [p.map((x, k) => x + along[k] * d * r), w * r, w * r]; piece([at(a, -0.95, ra, 0.3), at(a, -0.6, ra, 0.8), at(a, 0, ra, 1), at(b, 0, rb, 1), at(b, 0.6, rb, 0.8), at(b, 0.95, rb, 0.3)], side, up); };
+  piece(Array.from({ length: 21 }, (_, i) => { const z = -0.9 + 0.09 * i, past = Math.max(0, Math.abs(z) - 0.66) / 0.25, much = Math.sqrt(Math.max(0.01, 1 - past * past)); return [[0, 0.945, z], 0.26 * much, 0.325 * much]; }), [1, 0, 0], [0, 1, 0]);
+  limb([0, 1.07, 0.71], [0, 1.55, 1], 0.2, 0.13); limb([0, 1.55, 1], [0, 1.5, 1.26], 0.13, 0.08); limb([0, 1.06, -0.77], [0, 0.62, -1], 0.05, 0.03);
+  for (const x of [0.16, -0.16]) for (const leg of [[[x, 0.95, -0.55], [x, 0.63, -0.46], [x, 0.28, -0.72], [x, 0.05, -0.6]], [[x, 0.85, 0.64], [x, 0.62, 0.54], [x, 0.18, 0.59], [x, 0.05, 0.66]]]) { limb(leg[0], leg[1], 0.15, 0.1); limb(leg[1], leg[2], 0.1, 0.07); limb(leg[2], leg[3], 0.055); limb(leg[3], [x, 0.05, leg[3][2] + 0.06], 0.08); }
+  // in its file it looks to +x
+  for (const list of [places, normals]) for (let i = 0; i < list.length; i += 3) [list[i], list[i + 2]] = [list[i + 2], -list[i]];
+  return stillGlb(places, normals, corners);
 }
 const WORM = (name, faces) => `namespace models
 @derive(Copy)
@@ -348,6 +372,7 @@ const g = game(({ write }) => {
   write('raw/strider.glb', fs.readFileSync(path.join(import.meta.dirname, '../../figure/files/strider.glb')));
   write('raw/broken.glb', Buffer.from('not a glb at all'));
   write('raw/worm.glb', wormGlb());
+  write('raw/beast.glb', beastGlb());
   for (const [name, faces] of [['worm', '+x'], ['lostworm', '+z']]) write(`models/${name}.blood`, WORM(name, faces));
   write('models/bareworm.blood', 'namespace models\n@derive(Copy)\npub struct Bareworm {}\nimpl carve.Moves for Bareworm {\n    fn still(f: Self) -> carve.Still { carve.Still { tall: 0.1, faces: "+x" } }\n}\n');
 });
@@ -403,6 +428,33 @@ test('a still file: first a grid to read points from, then a skeleton, weights a
   assert.match(json.problems[0].what, /of its 7 joints lie outside the body/);
   assert.ok(fs.existsSync(g.file(json.points)));
   assert.ok(!fs.existsSync(g.file('assets/lostworm.glb')));
+});
+
+test('a still animal on four legs: orc finds its joints, writes them down once, and nothing moves before somebody has looked', { skip }, async () => {
+  const run = () => g.orc('move', 'beast', '--onto', 'raw/beast.glb', '--json'), lines = () => fs.readFileSync(g.file('models/beast.blood'), 'utf8');
+  let { code, json } = await run();
+  assert.equal(code, 1, JSON.stringify(json));
+  assert.ok(says(json, /models\/beast\.blood/, /orc has written it.*Nothing has moved yet/), JSON.stringify(json));
+  assert.deepEqual(json.guessed.filter((n) => n.startsWith('hind.L')), ['hind.L 1', 'hind.L 2']);
+  assert.equal(fs.readFileSync(g.file(json.points)).toString('latin1', 1, 4), 'PNG');
+  const written = lines();
+  assert.match(written, /^\/\/ Not looked at yet/);
+  assert.match(written, /faces: "\+x"/);
+  assert.doesNotMatch(written, /is a guess/);
+  assert.deepEqual([...written.matchAll(/name: "([^"]+)", does: \.(\w+)/g)].map((m) => `${m[1]} ${m[2]}`), ['back Back', 'neck Neck', 'hind.L Leg', 'hind.R Leg', 'front.L Leg', 'front.R Leg', 'tail Follow']);
+
+  // as orc wrote it the figure is refused, and the file stays as it is
+  ({ code, json } = await run());
+  assert.equal(code, 1, JSON.stringify(json));
+  assert.ok(says(json, /models\/beast\.blood/, /nobody has looked at its points yet/), JSON.stringify(json));
+  assert.equal(lines(), written);
+  assert.ok(!fs.existsSync(g.file('assets/beast.glb')));
+
+  fs.writeFileSync(g.file('models/beast.blood'), written.slice(written.indexOf('\n') + 1));
+  ({ code, json } = await run());
+  assert.equal(code, 0, JSON.stringify(json));
+  assert.deepEqual(Object.keys(json.moves), ['Walk']);
+  assert.ok(!(json.hints ?? []).some((h) => /outside the body/.test(h.what)), JSON.stringify(json.hints));
 });
 
 test('never overwrites the source file, non-ours targets, or follows symlinks out of the game folder', async () => {
