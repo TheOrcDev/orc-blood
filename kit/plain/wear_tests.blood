@@ -363,3 +363,26 @@ test "what is old and harmed is drawn once, by harm" {
     let uses = [w[0] for w in of(painted(mut p, q, 640, 360), 13)]
     assert uses.contains(HARM_PIPELINES) && !uses.contains(WORN_READ + worn_pass(THING)) && p.wrong.is_empty()
 }
+
+test "what grows is plain until it has stayed the same for a while, and so is a barrel that rolls where there is a store" {
+    for level in 0..3u32 {
+        let p = Painter.new(level)
+        p.prepare([])
+        let q = a_picture()
+        q.things = corner_of_a_yard()
+        q.add(kit.Thing { shape: .Cylinder, at: kit.vec3(3.0, 0.4, 2.0), size: kit.vec3(0.6, 0.8, 0.6), stuff: .Metal })
+        q.wear = .Some(kit.worn(0.6))
+        let _ = painted(mut p, q, 640, 360)
+        for r in p.worn.records { assert r > 0 }
+        for n in 0..12u32 {
+            if n % 2 == 0 { q.things[1].size.x += 0.01 ; q.things[4].turn = kit.turn_about(kit.vec3(0.0, 0.0, 1.0), 0.3 + n.to_f32() * 0.1) ; q.things[3].turn = q.things[4].turn }
+            let _ = painted(mut p, q, 640, 360)
+            assert p.worn.records[1] == 0 && p.worn.records[3] > 0 && (p.worn.records[4] == 0) == (level < 2)
+        }
+        // more things come, and it goes on counting
+        q.add(slab(kit.vec3(-5.0, 0.5, 3.0), kit.vec3(1.0, 1.0, 1.0), .Wood))
+        for _ in 0..STILL { let _ = painted(mut p, q, 640, 360) }
+        for r in p.worn.records { assert r > 0 }
+        assert p.wrong.is_empty()
+    }
+}

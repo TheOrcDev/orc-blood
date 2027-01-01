@@ -105,6 +105,7 @@ fn Painter.lay_sheets(mut p: Painter, picture: kit.Picture, wears: [Option<kit.W
         for side in f.sides { for b in side { content = marked(content, rounded([b.from.0, b.from.1, b.to.0, b.to.1, b.stands, if b.joins { 1.0f32 } else { 0.0 }])) } ; content = marked(content, [side.len().to_f32()]) }
         sheets.push(Sheet { thing: i, slot: names[n], at: stood.at, turn: stood.turn, half: stood.half, content, cell: CELL })
     }
+    stand_still(mut sheets, p.stored.sheets)
     p.stored.entries = lay_out(mut sheets, p.stored.tiles.all.len())
     for s in sheets { p.stored.begins[s.thing] = s.first.to_u32() }
     p.stored.sheets = sheets

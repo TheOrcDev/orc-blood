@@ -38,6 +38,8 @@ struct Worn {
     /// What `touching` was worked out from, and its answer.
     stood: Vec<Stood> = []
     found: Vec<Found> = []
+    /// For each thing of the picture for how many pictures more it is drawn as new (`runs`).
+    plain: Vec<u32> = []
     /// For each thing of the picture its record and one more, 0 for none.
     records: Vec<u32> = []
     /// How many of the other cameras (views.blood) have a group for it.
@@ -210,6 +212,11 @@ fn touching(all: [Stood]) -> Vec<Found> {
     out
 }
 
+/// Whether its pattern would run over it: one goes by the size, and streaks by what is upwards. A box in the store keeps what is drawn (`stand_still`), so for
+/// that only the size counts. Another thing may stand in the same place of the list: then it is made of something else or far away.
+fn runs(now: Stood, before: Stood, keeps: bool) -> bool {
+    now.stuff == before.stuff && now.at.minus(before.at).length() < 2.0 && (now.half != before.half || !keeps && tilted(now.turn, before.turn))
+}
 /// Twenty numbers for each worn thing, then eight for each box that a side of it has to know of; wear_edge.wgsl says which is which.
 priv const RECORD: u64 = 20
 priv const MOST_PLACES: u64 = 2097152
@@ -218,14 +225,20 @@ fn Painter.wear_records(mut p: Painter, picture: kit.Picture) {
     let wears: Vec<Option<kit.Wear>> = Vec.with_capacity(picture.things.len())
     let many: u64 = 0
     p.worn.records.clear()
-    for t in picture.things {
+    for i in 0..picture.things.len() {
+        let t = picture.things[i]
         let w = wear_of(t, picture.wear)
         let room = match t.shape {
             .Model(n) => if p.mesh_count(t.shape) > 0 { p.boxes[p.mesh_at(t.shape, 0).to_u64()] } else { (kit.Vec3 {}, kit.Vec3 {}) }
             .Own(n) => if p.mesh_count(t.shape) > 0 { p.boxes[p.mesh_at(t.shape, 0).to_u64()] } else { (kit.Vec3 {}, kit.Vec3 {}) }
             _ => (kit.vec3(-0.5, -0.5, -0.5), kit.vec3(0.5, 0.5, 0.5))
         }
-        stood.push(stood_of(t, w.is_some(), room))
+        let now = stood_of(t, w.is_some(), room)
+        if i >= p.worn.plain.len() { p.worn.plain.push(0) }
+        // on the high level what tumbles stays old: nothing is kept there, and a thing that is new while it falls is worse
+        if i < p.worn.stood.len() && runs(now, p.worn.stood[i], !p.stores() || t.shape == .Box) { p.worn.plain[i] = STILL } else if p.worn.plain[i] > 0 { p.worn.plain[i] -= 1 }
+        if p.worn.plain[i] > 0 { w = .None ; now.worn = false }
+        stood.push(now)
         wears.push(w)
         if w.is_some() { many += 1 ; p.worn.records.push(many.to_u32()) } else { p.worn.records.push(0) }
     }

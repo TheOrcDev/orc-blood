@@ -115,3 +115,30 @@ test "the filling asks the same text as the high level, and its marks are there"
     assert WEAR_KEEP_WGSL.contains("const LOOKS = 1;") && WEAR_KEEP_WGSL.contains("const TINT = false;") && WEAR_KEEP_WGSL.contains("const HIGH = 21.0;")
     assert WEAR_WGSL.split("textureSampleGrad(patterns, pattern_sampler, ").len() > 3
 }
+
+test "another window, another place and a picture with nothing old need nothing new on the card, and no hole is left" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = old_room()
+    for _ in 0..140u32 { let _ = painted(mut p, q, 1280, 720) }
+    assert !p.stored.tiles.busy
+    let new_place = old_room()
+    for t in mut new_place.things { t.at.x += 300.0 ; t.seed = 5 }
+    new_place.camera.at.x += 300.0
+    let plain = old_room()
+    plain.wear = .None
+    // plaster is always drawn this way, new or old
+    plain.things[1].stuff = .Stone
+    for (picture, wide, high) in [(q.clone(), 1920u32, 1080u32), (q.clone(), 700, 400), (new_place, 700, 400), (plain, 700, 400), (q, 700, 400)] {
+        for n in 0..60u32 {
+            let made = painted(mut p, picture, wide, high)
+            assert filled(made) <= 16
+            // no texture, shader or pipeline of the store a second time
+            for c in made { if one_of(c.code, [1u32, 4, 8, 11]) { assert !(c.words[0] >= STORE_TABLE && c.words[0] < KEEP_PIPELINES + 5) } }
+            if picture.wear.is_none() { assert filled(made) == 0 && p.worn.records.is_empty() }
+            if n > 2 && picture.wear.is_some() { for s in p.stored.sheets { assert p.stored.begins[s.thing] > 0 } }
+        }
+        assert picture.wear.is_none() || !p.stored.tiles.busy
+    }
+    assert p.wrong.is_empty()
+}

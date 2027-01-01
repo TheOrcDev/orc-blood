@@ -19,7 +19,8 @@ priv const FINENESS: f32 = 1.0
 priv const ENOUGH: f32 = 72.0
 /// So much of it counts for what is out of view: if somebody turns round, it is there, only less fine.
 priv const BEHIND: f32 = 0.125
-priv const SLANTED: f32 = 1.5
+/// After so many pictures without a change something counts as standing still. Some games move things only in every second picture.
+const STILL: u32 = 10
 /// What needs fewer points (some 13 pixels) is a speck and keeps its plain colour; what is out of view has to be larger, or a handful of bolts behind somebody's back
 /// would take the tiles of the wall in front.
 priv const SPECK: f32 = 13.0
@@ -31,9 +32,25 @@ priv const MOST_ENTRIES: u64 = 65536
 priv const FINER: u32 = 0x80000000
 
 /// A worn box in this picture. `slot`: its number for as long as it is there; `content`: changes with all that decides how it looks;
-/// `cell`: how wide its cells are; `first`: where its part of the table begins.
+/// `cell`: how wide its cells are; `first`: where its part of the table begins; `still`: for how many pictures neither it nor what it touches has changed.
 @derive(Copy)
-struct Sheet { thing: u64, slot: u64, at: kit.Vec3, turn: kit.Turn, half: kit.Vec3, content: u64, cell: f32, first: u64 = 0 }
+struct Sheet { thing: u64, slot: u64, at: kit.Vec3, turn: kit.Turn, half: kit.Vec3, content: u64, cell: f32, first: u64 = 0, still: u32 = STILL }
+/// Counts for each how long it has been still. What is new here counts as still: nothing of it is drawn yet.
+fn stand_still(mut sheets: Vec<Sheet>, before: [Sheet]) {
+    let places: Map<u64, u64> = Map.new()
+    let known = false
+    for n in 0..sheets.len() {
+        let s = sheets[n]
+        let was = Option<u64>.Some(n)
+        if n >= before.len() || before[n].slot != s.slot {
+            if !known { known = true ; for i in 0..before.len() { places.insert(before[i].slot, i) } }
+            was = places.lookup(s.slot)
+        }
+        if was is .Some(i) { sheets[n].still = if before[i].content == s.content && !tilted(s.turn, before[i].turn) { std.num.min(before[i].still + 1, STILL) } else { 0 } }
+    }
+}
+/// Whether what was upwards for a thing is no longer so. Turned about the upright it still is.
+fn tilted(a: kit.Turn, b: kit.Turn) -> bool { a.back().apply(kit.UP).minus(b.back().apply(kit.UP)).length() > 0.0003 }
 /// How many cells lie along x, y and z.
 fn Sheet.cells(s: Sheet) -> (u64, u64, u64) { (cells_in(s.half.x, s.cell), cells_in(s.half.y, s.cell), cells_in(s.half.z, s.cell)) }
 priv fn cells_in(half: f32, cell: f32) -> u64 { std.num.max((half * 2.0 / cell - 0.0137).ceil().to_u64(), 1) }
@@ -92,8 +109,8 @@ priv fn points_and_seen(s: Sheet, look: Look, p: Patch, pixels: f32) -> (f32, bo
     let (du, dv) = ((u0 - eu).max(eu - u1).max(0.0), (v0 - ev).max(ev - v1).max(0.0))
     let away = (du * du + dv * dv + high * high).sqrt().max(0.05)
     // Seen from the side it has fewer pixels one way, and the card looks up to four times there. As fine as the other way would want it, a third of
-    // the store went to floors and walls that one looks along, and the wall in front was coarse for it.
-    let points = wide * pixels * FINENESS / away * (high / away * SLANTED).min(1.0)
+    // the store went to floors and walls that one looks along, and the wall in front was coarse for it. So the middle between both.
+    let points = wide * pixels * FINENESS / away * (high / away).sqrt()
     let (cu, cv, cn, r) = ((u0 + u1) * 0.5, (v0 + v1) * 0.5, out * far, ((u1 - u0) * (u1 - u0) + (v1 - v0) * (v1 - v0)).sqrt() * 0.5 + 0.01)
     let middle = match p.side % 3 { 0 => kit.vec3(cn, cv, cu), 1 => kit.vec3(cu, cn, cv), _ => kit.vec3(cu, cv, cn) }
     for b in look.bounds { if b.way.dot(middle) + b.off < -r { return (points, false) } }
@@ -199,6 +216,8 @@ fn Tiles.step(mut t: Tiles, wants: [Want], sheets: [Sheet], sun: kit.Vec3, most:
     for n in 0..wants.len() {
         let .Some(at) = t.place.lookup(wants[n].piece.key()) else { continue }
         let (s, l) = (sheets[wants[n].sheet].turn.back(), t.all[at])
+        // while it falls or something slides along it nothing is drawn again: dirt and streaks would run over it
+        if sheets[wants[n].sheet].still < STILL { if l.content != sheets[wants[n].sheet].content || turned_away(l.up, s.apply(kit.UP)) { t.busy = true } ; continue }
         if l.made > 0 && (l.content != sheets[wants[n].sheet].content || turned_away(l.sun, s.apply(sun)) || turned_away(l.up, s.apply(kit.UP))) { old.push((l.made, at, n)) }
     }
     if old.len() > 0 { t.busy = true }
