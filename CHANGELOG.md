@@ -11,6 +11,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `kit.Together` counts several actions as one command when they are all held. `pressed` fires in the step the last of them goes down.
+- `kit.KeyRepeat` turns a held direction into single moves through a list: one at once, a wait, then one after the other, the same on every computer.
 - `kit.Latch`: hold a key or tap it, for aiming, running or crouching. The game's options choose. `g.aim.step(i, AIM)` is true while it is on.
 - `kit.Pose`: build a group once around its own middle and place it anywhere, turned as you like (`pose`, `point`, `unpoint`, `child`, `mix`). It has no size.
 - `kit.Timer` counts steps down, once or for ever, and can pause. `kit.timer(kit.steps_of(3.0))` then `t.step()` is true in the last step. A length of 0 never runs. `part` is 0 to 1 for a bar.
