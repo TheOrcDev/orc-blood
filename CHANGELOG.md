@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.Slider` is a value from 0 to 1 in whole steps, for an options screen. Keys use `move_by`, the mouse uses `drag` with the box of the bar, and `share` is what `p.words.bar` draws. The same value again is false, so a click sound does not rattle.
 - `kit.in_outline` says whether a point lies inside a flat shape given by its corners. `kit.in_outline((g.hero.at.x, g.hero.at.z), SWAMP)`. A point on an edge or a corner counts as inside.
 - `kit.hsv` and `Color.shifted` change only the hue of a colour, or only how strong it is. `kit.hsv(h, s, v)`, `c.hsv()`, `c.shifted(0.5)`. A turned hue doesn't keep how bright a colour looks.
 - `Vec3.snapped` pulls a place to the nearest grid, and `kit.snap_yaw` a yaw to a whole multiple of a step. A distance of 0 leaves that direction as it is. Halfway goes up, also below 0.
