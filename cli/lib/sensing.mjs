@@ -230,34 +230,43 @@ export function middleOf([a, b, c]) {
 const directions = (looks) => looks.reduce((l, { way }) => (l.some((w) => Math.abs(wrap(w - way)) < 5) ? l : [...l, way]), []).length;
 /** The same where walls push the camera nearer, each time by another length: it still looks past who plays in the same way, so its lines of sight, turned by one
  *  angle that nobody knows, cross where they stand. Looks in at least six directions must agree within 1.5 cm: where it's true they meet within a few millimetres, and what only chance brings together lies 2 to 4 cm apart. Null when they don't. */
-export function crossing(looks) {
+export function crossing(looks, share = 0.75) {
   const CLOSE = 0.015;
   const lines = (by) => looks.map(({ eye, way }) => { const r = (way + by) * Math.PI / 180; return { way, x: eye[0], z: eye[2], on: [Math.sin(r), -Math.cos(r)], n: [Math.cos(r), Math.sin(r)] }; });
   const fit = (l) => { let a = 0, b = 0, c = 0, p = 0, q = 0; for (const { x, z, n } of l) { const d = n[0] * x + n[1] * z; a += n[0] * n[0]; b += n[0] * n[1]; c += n[1] * n[1]; p += n[0] * d; q += n[1] * d; } const by = a * c - b * b; return by > 0.05 ? [(p * c - q * b) / by, (a * q - b * p) / by] : null; };
   const off = ({ x, z, n }, at) => Math.abs(n[0] * (at[0] - x) + n[1] * (at[1] - z)), ahead = ({ x, z, on }, at) => on[0] * (at[0] - x) + on[1] * (at[1] - z) > -0.05;
   const better = (a, b) => (!b || a.many > b.many || a.many === b.many && a.worst < b.worst ? a : b);
-  /** The best crossing with the lines turned by `by`. That angle may still be wrong by `loose` degrees, and the farther the camera the more a line is beside it then. */
+  const apart = (a, b) => Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]);
+  /** Where the lines meet when they are turned by `by`: the best answer for each place, the strongest first. That angle may still be wrong by `loose` degrees, and the
+   *  farther the camera the more a line is beside it then. */
   const ask = (by, loose) => {
-    const all = lines(by), least = (l, at) => Math.hypot(at[0] - l.x, at[1] - l.z) * loose * Math.PI / 180;
-    let best = null;
+    const all = lines(by), least = (l, at) => Math.hypot(at[0] - l.x, at[1] - l.z) * loose * Math.PI / 180, found = [];
     for (let i = 0; i < all.length; i++) for (let k = i + 1; k < all.length; k++) {
       let at = fit([all[i], all[k]]);
       let mine = at && all.filter((l) => off(l, at) < 0.08 + 2 * least(l, at) && ahead(l, at));
       if (!mine || directions(mine) < 6 || !(at = fit(mine))) continue;
       mine = all.filter((l) => off(l, at) < CLOSE + least(l, at) && ahead(l, at));
       const many = directions(mine);
-      if (many >= 6) best = better({ at, by, many, worst: Math.max(...mine.map((l) => off(l, at))) }, best);
+      if (many >= 6) found.push({ at, by, many, worst: Math.max(...mine.map((l) => off(l, at))), far: Math.max(...mine.map((l) => Math.hypot(at[0] - l.x, at[1] - l.z))) });
     }
-    return best;
+    return found.sort(stronger).reduce((l, one) => (l.some((o) => apart(o, one) < 0.1) ? l : [...l, one]), []);
   };
-  // roughly first, and the best few of these finer and finer. Only the last time CLOSE is CLOSE
-  const rough = [];
-  for (let by = -30; by <= 30; by++) { const one = ask(by, 0.6); if (one) rough.push(one); }
+  const stronger = (a, b) => b.many - a.many || a.worst - b.worst;
+  // roughly first. What is only the slope beside a stronger answer, one degree on and nearly at the same place, leads to the same one
+  const rough = [], fits = [];
+  for (let by = -30; by <= 30; by++) rough.push(...ask(by, 0.6));
+  rough.sort(stronger);
+  const tops = rough.filter((one, n) => !rough.slice(0, n).some((o) => Math.abs(o.by - one.by) < 1.5 && apart(o, one) < 0.1 + o.far * 0.03));
   let best = null;
-  const fits = [];
-  for (let one of rough.sort((a, b) => b.many - a.many || a.worst - b.worst).slice(0, 5)) {
-    for (const [fine, loose] of [[0.2, 0.15], [0.04, 0.03], [0.01, 0]]) { const mid = one.by; one = null; for (let k = -4; k <= 4; k++) { const o = ask(mid + k * fine, loose); if (o) one = better(o, one); } if (!one) break; }
-    if (one) { fits.push(one); best = better(one, best); }
+  for (let one of tops) {
+    // finer and finer, and always the one at this place. Only the last time CLOSE is CLOSE. It never gets more looks by that: who has too few to contradict is left out
+    if (best && one.many <= best.many * share) break;
+    for (const [fine, loose] of [[0.2, 0.15], [0.04, 0.03], [0.01, 0]]) {
+      const mid = one, near = [];
+      for (let k = -4; k <= 4; k++) for (const o of ask(mid.by + k * fine, loose)) { if (!loose) fits.push(o); if (apart(o, mid) < 0.1 + mid.far * 0.03) near.push(o); }
+      if (!(one = near.sort(stronger)[0])) break;
+    }
+    if (one) best = better(one, best);
   }
   // the other kind of camera: pushed nearer it stays as far to the side as before. Then all lines pass who plays at the same distance
   const plain = lines(0), beside = (l, { at, by }) => Math.abs(l.n[0] * (at[0] - l.x) + l.n[1] * (at[1] - l.z) - by);
@@ -280,7 +289,7 @@ export function crossing(looks) {
   best = other && (!best || other.many > best.many) ? other : best;
   // another answer that says another place and has nearly as many looks on its side: then nobody knows, for the wrong one may be ahead by one. In a real game beside
   // walls the true one had 10 to 12 of 15, and what chance brought together 6 to 8
-  if (!best || fits.some(({ at, many }) => many > best.many * 0.75 && Math.hypot(best.at[0] - at[0], best.at[1] - at[1]) > 0.2)) return null;
+  if (!best || fits.some(({ at, many }) => many > best.many * share && Math.hypot(best.at[0] - at[0], best.at[1] - at[1]) > 0.2)) return null;
   const { eye, way } = looks[0], r = way * Math.PI / 180, x = best.at[0] - eye[0], z = best.at[1] - eye[2];
   return { at: [best.at[0], eye[1], best.at[1]], back: x * Math.sin(r) - z * Math.cos(r), side: -(x * Math.cos(r) + z * Math.sin(r)) };
 }
@@ -546,6 +555,10 @@ export async function act(s, text) {
   // `blind`: the view goes round somebody, and it can't be told where they stand now. `ring` is then only the last that was known: good enough to walk on by, never to
   // say that one is there. `orbit`: it has gone round somebody on this way. `sureAt`: the step at which one waited and measured.
   let ring = null, blind = false, orbit = false, sureAt = -1;
+  // where it couldn't be told once on this way, a little turn may give the wrong answer one look more and the true one less: from then on it takes twice as many as
+  // any other has. That isn't taken back with a try, for it tells of the place and not of the moment
+  let doubted = false;
+  const share = () => (doubted ? 0.5 : 0.75);
   const says = () => !!s.g.senses?.().me;
   /** What is taken back takes back what was measured in it, too. */
   const keep = () => ({ game: s.keep(), ring, blind, orbit, sureAt }), back = (k) => { s.back(k.game); ({ ring, blind, orbit, sureAt } = k); };
@@ -574,9 +587,9 @@ export async function act(s, text) {
     let found = middleOf(looks);
     // a camera that hardly moves is in the head of who plays, or a wall has pushed it there. After a view that went round them this has to be shown, too
     const round = orbit || looks.some(({ eye }) => Math.hypot(eye[0] - looks[0].eye[0], eye[2] - looks[0].eye[2]) > 0.2);
-    if (!found && round) { await from(80, -80, 20, -20, 120, -120); found = crossing(looks); }
+    if (!found && round) { await from(80, -80, 20, -20, 120, -120); found = crossing(looks, share()); }
     // some cameras first draw their shoulder in at a wall, and only then come nearer: then fewer of the looks go past who plays in the same way, and it takes more of them
-    if (!found && round) { await from(60, -60, 100, -100, 140, -140); found = crossing(looks); }
+    if (!found && round) { await from(60, -60, 100, -100, 140, -140); found = crossing(looks, share()); doubted ||= !found; }
     blind = !found && round;
     orbit ||= !!found;
     if (found) ring = { ...found, step: s.g.steps };
