@@ -212,7 +212,7 @@ struct Painter {
     /// The light behind the blades of this picture.
     trails: Trails = Trails {}
     light: sun.Sun
-    /// What the corners and folds see of the sky. Not on the low level.
+    /// The depth before the light, so that only what is seen is lit, and what the corners and folds see of the sky (Ease.corners).
     seen: Option<lens.Occlusion> = .None
     /// Pictures for things without any (surfaces.blood).
     laid: Laid = Laid {}
@@ -235,7 +235,7 @@ struct Painter {
 fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
-    let seen: Option<lens.Occlusion> = if level > 0 { .Some(lens.Occlusion.new(LENS, mut out)) } else { .None }
+    let seen: Option<lens.Occlusion> = .Some(lens.Occlusion.new(LENS, mut out))
     Painter { out, level, light, seen, store: Store { budget: texture_budget(level) }, inner: (0, 0), focus_size: (0, 0), mark_size: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], boxes: [], blows: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
 }
 
