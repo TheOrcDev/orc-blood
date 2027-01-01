@@ -48,6 +48,15 @@ priv fn odd_actor(a: Actor) -> str {
     if !whole(a.glow) { return "has a glow of ${a.glow}" }
     ""
 }
+priv fn odd_carry(h: ActorOn) -> str {
+    if h.joint.is_empty() { return "needs the name of a joint on its carrier" }
+    if !whole3(h.at) { return "has a bad offset from the joint" }
+    let t = h.turn
+    if !(whole(t.x) && whole(t.y) && whole(t.z) && whole(t.w)) { return "has a bad turn at the joint" }
+    let by = odd_actor(h.by)
+    if !by.is_empty() { return "has a carrier that $by" }
+    odd_actor(h.carried)
+}
 priv fn odd_held(h: Held) -> str {
     let odd = odd_thing(h.thing)
     if !odd.is_empty() { return odd }
@@ -71,6 +80,7 @@ priv fn valid_screen(s: Screen) -> bool {
 priv fn odd_sign(s: Sign) -> bool { !(whole3(s.at) && whole(s.turn.x) && whole(s.turn.y) && whole(s.turn.z) && whole(s.turn.w) && whole(s.wide) && whole(s.high) && whole(s.size) && whole(s.glow)) }
 priv fn odd_bar(b: WorldBar) -> bool { !(whole3(b.at) && whole(b.wide) && whole(b.high) && whole(b.full)) }
 priv fn odd_label(l: Label) -> bool { !(whole3(l.at) && whole(l.size)) }
+priv fn odd_arrow(a: ArrowTo) -> bool { !(whole3(a.at) && whole(a.size) && whole(a.inset)) }
 priv fn odd_line(l: Line) -> bool { !(whole3(l.from.at) && whole3(l.to.at) && whole(l.width) && whole(l.bright) && whole(l.fade)) }
 /// What is wrong with the figures at the ends of a line, or nothing.
 priv fn odd_ends(l: Line) -> str {
@@ -94,6 +104,11 @@ fn Picture.mend_figures(mut p: Picture) -> str {
         if !odd.is_empty() { complain(mut why, "Figure $i in the picture, ${p.actors[i].seen(1.0).file}, $odd. ${if odd.contains("`front`") && p.actors[i].front.is_finite() { "Give it the way its feet point in the file; `orc model` tells it." } else { WHY }}") }
     }
     p.actors.retain { a => odd_actor(a).is_empty() }
+    for h in p.actors_on {
+        let odd = odd_carry(h)
+        if !odd.is_empty() { complain(mut why, "The figure carried at \"${h.joint}\" $odd. $WHY") }
+    }
+    p.actors_on.retain { h => odd_carry(h).is_empty() }
     for h in p.held {
         let odd = odd_held(h)
         if !odd.is_empty() { complain(mut why, "What is held at \"${h.joint}\" in the picture, a ${h.thing.shape}, $odd. $WHY") }
@@ -113,6 +128,12 @@ fn Picture.mend_figures(mut p: Picture) -> str {
         }
     }
     p.sweeps.retain { s => whole3(s.base) && whole3(s.tip) && whole(s.bright) && odd_actor(s.by).is_empty() }
+    for s in p.signs_on {
+        let by = odd_actor(s.by)
+        if odd_sign(s.sign) { complain(mut why, "The sign at '${s.joint}' has a bad position, turn or size. $WHY") }
+        else if !by.is_empty() { complain(mut why, "The sign at '${s.joint}' goes with a figure that $by. $WHY") }
+    }
+    p.signs_on.retain { s => !odd_sign(s.sign) && odd_actor(s.by).is_empty() }
     for s in p.sprites_on {
         let by = odd_actor(s.by)
         if odd_sprite(s.sprite) { complain(mut why, "The ${s.sprite.look} at \"${s.joint}\" of a figure is at ${say(s.sprite.at)} from it, comes from ${say(s.sprite.tail)}, is ${s.sprite.size} big and ${s.sprite.bright} bright. $WHY") }
@@ -227,6 +248,11 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
         if odd_bar(b) { complain(mut why, "Bar $i in the picture stands at ${say(b.at)}, is ${b.wide} by ${b.high} and filled to ${b.full}. $WHY") ; break }
     }
     p.bars.retain { b => !odd_bar(b) }
+    for i in 0..p.arrows.len() {
+        let a = p.arrows[i]
+        if odd_arrow(a) { complain(mut why, "Arrow $i in the picture stands at ${say(a.at)} with size ${a.size} and inset ${a.inset}. $WHY") }
+    }
+    p.arrows.retain { a => !odd_arrow(a) }
     p.between = mended(mut why, "between", p.between, 1.0)
     p.shade = mended(mut why, "shade", p.shade, 0.45)
     p.stars = mended(mut why, "stars", p.stars, 0.0)

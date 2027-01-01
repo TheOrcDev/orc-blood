@@ -76,6 +76,10 @@ impl kit.Game for Play {
         p.filter = .Some(kit.ScreenFilter { vignette: 0.6, vignette_color: kit.rgb(0x901818), desaturate: 0.2, raindrops: 0.5 })
         p.actor(g.walker)
         p.actor(g.holes)
+        let cloaked = kit.actor("strider.glb", 1.8, kit.vec3(2.4, 0.0, -1.6))
+        cloaked.opacity = 0.5
+        cloaked.tint_part("hide", kit.rgb(0xFF6040))
+        p.actor(cloaked)
         let people: Vec<kit.Person> = []
         for i in 0..900u32 {
             let (row, col) = (i / 30, i % 30)
