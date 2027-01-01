@@ -1,4 +1,4 @@
-// The height of plain stone in kit/plain/stuff.wgsl, worked out with its own text and without a card: the statement is taken out of the file
+// The height of plain and of weathered stone in kit/plain/stuff.wgsl, worked out with its own text and without a card: the statement is taken out of the file
 // and run as JavaScript. The slope of a surface is the difference between two pixels beside each other, so a height that jumps
 // where two blocks meet lights every other pixel along the seam from anywhere: dotted lines on a broken rock.
 import assert from 'node:assert/strict';
@@ -23,4 +23,15 @@ test('the height of stone does not jump where two blocks or two flakes meet', ()
   // and it still has a relief: lower in a crack, and not the same all over a block
   assert.ok(high(one, one, 1, 0.5) < high(one, one, 0, 0.5) - 0.005);
   assert.ok(Math.abs(high({ ...one, x: 0.1 }, one, 0, 0.5) - high({ ...one, x: 0.6 }, one, 0, 0.5)) > 0.002);
+});
+
+test('the height of weathered limestone does not jump from chip to chip', () => {
+  const from = WGSL.indexOf('case OLD_STONE: {'), stone = WGSL.slice(from, WGSL.indexOf('case ', from + 5)), lines = stone.match(/m\.high\s*=[^;]+;/g);
+  assert.equal(lines?.length, 1, 'weathered limestone says its height once');
+  const given = { cloud_: 0.4, small: 0.6, grit: 0.5, crack: 0, pit: 0, lichen: 0, damp: 0, near: 1 };
+  const high = (more, z = 0.5) => { const all = { ...given, ...more, chip: { x: 0.3, y: 0, z } }; return new Function(...Object.keys(all), `const m = {}; ${lines[0]} return m.high;`)(...Object.values(all)); };
+  const jump = Math.abs(high({}, 0) - high({}, 1));
+  assert.ok(jump < 1e-9, `between two chips it jumps by ${(jump * 1000).toFixed(2)} mm`);
+  // its cracks and pits still go in
+  assert.ok(high({ crack: 1 }) < high({}) - 0.005 && high({ pit: 1 }) < high({}) - 0.002);
 });
