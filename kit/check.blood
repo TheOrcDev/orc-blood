@@ -226,14 +226,14 @@ fn Picture.mend_room(mut p: Picture) -> str {
     }
     why
 }
-fn Picture.has_pools(p: Picture) -> bool { let s = p.sea ?? Sea {} ; !p.pools.is_empty() || s.below || s.caustics != 0.0 }
+fn Picture.has_pools(p: Picture) -> bool { let s = p.sea ?? Sea {} ; !p.pools.is_empty() || s.below || s.caustics != 0.0 || s.surf != 0.0 }
 fn Picture.mend_pools(mut p: Picture) -> str {
     let why = ""
     for i in 0..p.pools.len() {
         if odd_pool(p.pools[i]) { complain(mut why, "Pool $i needs finite numbers. Check at, size, yaw, glow, waves and flow.") }
     }
     p.pools.retain { s => !odd_pool(s) }
-    if p.sea is .Some(s) && !whole(s.caustics) { complain(mut why, "The picture's `sea` has `caustics` ${s.caustics}. $WHY") ; p.sea = .None }
+    if p.sea is .Some(s) && !(whole(s.caustics) && whole(s.surf)) { complain(mut why, "The picture's `sea` has `caustics` ${s.caustics} and `surf` ${s.surf}. $WHY") ; p.sea = .None }
     why
 }
 fn Picture.mend_mirrors(mut p: Picture) -> str {

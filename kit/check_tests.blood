@@ -544,6 +544,8 @@ test "bad water leaves the other pools in order" {
     let p = Picture.new()
     p.sea = .Some(Sea { caustics: NONE })
     assert p.mend_pools().contains("caustics") && p.sea.is_none()
+    p.sea = .Some(Sea { surf: ENDLESS_FAR })
+    assert p.mend_pools().contains("`surf`") && p.sea.is_none()
     p.pool(Liquid { at: UP })
     p.pool(Liquid { at: RIGHT, size: vec3(NONE, 1.0, 1.0) })
     p.pool(Liquid { at: RIGHT, flow: vec3(NONE, 0.0, 0.0) })

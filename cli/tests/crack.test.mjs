@@ -725,3 +725,47 @@ test('14. The corners that a piece lies on are real ones, and none of it is left
   const pane = cracked(buildGlb({ meshes: [makeBox('pane', 0, 0, 0, 1.0, 1.2, 0.005)], nodes: [{ name: 'pane', mesh: 0 }] }), { as: 'glass' });
   assert.match(rulesOf('pane', pane.bits, pane.glb), /PANE_SETS, \[\]\)/);
 });
+
+test('15. Pieces that still sit together leave no pinhole: their outside is closed to the last digit, and so is every broken face', () => {
+  const vase = makeRevolved('vase', [[0.075, 0], [0.135, 0.1], [0.145, 0.22], [0.085, 0.32], [0.079, 0.32], [0.139, 0.22], [0.129, 0.1], [0.069, 0.012]], 24);
+  const things = [['stone', makeBox('rock', 0, 0, 0, 0.6, 0.5, 0.7, { sub: 6 })], ['wood', makeBox('door', 0, 1, 0, 0.9, 2, 0.05, { sub: 6 })], ['clay', vase]];
+  for (const [as, mesh] of things) {
+    const { glb, bits } = cracked(buildGlb({ meshes: [mesh], nodes: [{ name: 'thing', mesh: 0 }] }), { as, pieces: 18 }), { json, bin } = parseGlb(glb);
+    for (const broken of [false, true]) {
+      const along = new Map(); let seen = 0;
+      for (const node of json.nodes) if (/^bit\./.test(node.name)) for (const part of json.meshes[node.mesh].primitives) {
+        if ((part.material >= json.materials.length - 3) !== broken) continue;
+        const at = readAccessor(json, bin, part.attributes.POSITION), order = readAccessor(json, bin, part.indices), corner = (i) => `${at[3 * i]},${at[3 * i + 1]},${at[3 * i + 2]}`;
+        for (let i = 0; i < order.length; i += 3) for (let k = 0; k < 3; k++) { const a = corner(order[i + k]), b = corner(order[i + (k + 1) % 3]); if (a === b) continue; seen++; const key = a < b ? `${a}|${b}` : `${b}|${a}`; along.set(key, (along.get(key) ?? 0) + (a < b ? 1 : -1)); }
+      }
+      assert.ok(seen > 100);
+      const open = [...along.values()].filter((n) => n !== 0).length;
+      assert.equal(open, 0, `${as}, ${broken ? 'broken faces' : 'outside'}: ${open} edges of ${bits.pieces.length} pieces have no partner`);
+    }
+  }
+});
+
+test('16. A whole thing shows none of its broken faces: nothing of raw wood in the paint before anybody has hit it', () => {
+  for (const [as, mesh] of [['wood', makeBox('door', 0, 1, 0, 0.9, 2, 0.05, { sub: 6 })], ['stone', makeBox('rock', 0, 0, 0, 0.6, 0.5, 0.7, { sub: 6 })]]) {
+    const { json, bin } = parseGlb(cracked(buildGlb({ meshes: [mesh], nodes: [{ name: 'thing', mesh: 0 }] }), { as, pieces: 24 }).glb), step = 0.002;
+    for (const side of [1, -1]) {
+      // looked at straight from the front and from behind, a place every 2 mm: what is nearest there, of the outside and of the broken faces
+      const near = [new Map(), new Map()];
+      for (const node of json.nodes) if (/^bit\./.test(node.name)) for (const part of json.meshes[node.mesh].primitives) {
+        const at = readAccessor(json, bin, part.attributes.POSITION), order = readAccessor(json, bin, part.indices), seen = near[part.material >= json.materials.length - 3 ? 1 : 0];
+        for (let i = 0; i < order.length; i += 3) {
+          const [a, b, c] = [0, 1, 2].map((k) => [at[3 * order[i + k]] / step, at[3 * order[i + k] + 1] / step, at[3 * order[i + k] + 2] * side]), whole = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+          if (whole * side <= 1e-9) continue;
+          for (let y = Math.ceil(Math.min(a[1], b[1], c[1])); y <= Math.max(a[1], b[1], c[1]); y++) for (let x = Math.ceil(Math.min(a[0], b[0], c[0])); x <= Math.max(a[0], b[0], c[0]); x++) {
+            const share = (p, q) => ((q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0])) / whole, [u, v, w] = [share(b, c), share(c, a), share(a, b)];
+            if (u < 0 || v < 0 || w < 0) continue;
+            const key = x * 10000 + y; seen.set(key, Math.max(seen.get(key) ?? -Infinity, u * a[2] + v * b[2] + w * c[2]));
+          }
+        }
+      }
+      assert.ok(near[0].size > 50000);
+      const through = [...near[1]].filter(([key, z]) => z > (near[0].get(key) ?? -Infinity) - 1e-7).length;
+      assert.ok(through <= 12, `${as}, ${side > 0 ? 'front' : 'back'}: broken faces show at ${through} of ${near[0].size} places`);
+    }
+  }
+});
