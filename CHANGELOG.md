@@ -11,6 +11,8 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `kit.Damp` comes after a number softly and stops without swinging past. `kit.damp(0.0)` then `d.step(goal, 0.3)`. From rest it has gone nine tenths of the way after that many seconds. A yaw: `d.step(d.value + kit.turn_between(d.value, want), 0.3)`.
+- `kit.tile_fit` says which of six path pieces fits, and how far to turn it, from whether the four neighbours belong to the same net. Ahead is -z, right is +x. Six models and one line.
+- `kit.Tiles` is a floor plan of squares the game can change. `kit.tiles(corner, cols, rows, size)`, then `cell_at`, `middle`, `get` and `set`. Row 0 is farthest ahead.
 - `kit.Route` is a line of points measured in metres. `g.round.at(g.far)` is the place and the way there, so a platform or a train goes at an even speed.
 - `kit.Captions` shows a short line for what one would hear, a few at a time. The same tag renews the line; when there is no room, the oldest of the lowest rank goes.
 - `Ray.at_plane(point, normal)` is where a ray meets a roof or a wall, not only level ground. None when it runs along the plane or the plane lies behind. Limit the distance: a nearly flat view can give a place far away.
@@ -33,6 +35,7 @@ For those who change the engine: whoever changes something that a game notices w
 - Games should run on more older Android phones, in Chrome 146 or newer: where the browser finds no chip for all of WebGPU, the page asks for WebGPU's compatibility mode and draws the same picture there. Nobody has tried it on a real older phone yet. Some of those chips can't draw games with figures or crowds; then the page says so. Not in a page made with `--one-file`.
 - `kit.Phrases` keeps a game's texts in several languages. `t.say("menu.play")` gives the line in the language that is chosen, `t.wrong()` names a missing or doubled one, and `s.text("lang", t.lang())` keeps the choice. A game without it stays as it is.
 - `kit.Tween` goes from 0 to 1 in so many steps, and back if you like. Mix with `from.mix(to, g.lift.at(p.between))`. A lift people stand on moves its solid in `step` with `at(1.0)`.
+- `kit.Track` draws a value along a timeline with a few points. `kit.track([kit.TrackKey { at: 0, value: 0.2 }, kit.TrackKey { at: 60, value: 1.0 }]).at(step)` holds before the first and after the last.
 - `kit.Menu` moves through a list with keys or a pad: wrapping, disabled entries, accept and cancel. The game keeps the texts and draws them.
 - `kit.Layout` lays out boxes of one size in rows. `cell` gives the place of each, `over` the one under the pointer, so drawing and the mouse share the same numbers.
 - `kit.MixFade` fades the four sound channels from one named mix to another.
