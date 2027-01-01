@@ -31,6 +31,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `Vec3.at_most` and `towards` with a length below 0 leave nothing as nothing. Before, it became a place that is no number.
 - `kit.HingeDoor`: a door whose `lock_hp` is above 1e9 or below 0 comes back from a save, held to 0 and 1e9. Before, it was saved but not loaded, and stood as in `start`. A save from before with more than 1e9 loads too.
 - `kit.Heap`: `push` and `launch` with something that is no number do nothing. Before, that box and the ones beside it got a place that is no number.
+- `kit.turn_towards` with a `most` below 0, or one that is no number, turns nothing. Before, it stopped the game.
 
 ## 0.13.0 (2027-01-01)
 

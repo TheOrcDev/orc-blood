@@ -110,8 +110,11 @@ pub fn turn_between(from: f32, to: f32) -> f32 {
     let d = std.f32.rem_euclid(to - from, std.f32.TAU)
     if d > std.f32.PI { d - std.f32.TAU } else { d }
 }
-/// From one yaw to another by the short way, by `most` radians and never past it.
-pub fn turn_towards(from: f32, to: f32, most: f32) -> f32 { from + std.f32.clamp(turn_between(from, to), -most, most) }
+/// From one yaw to another by the short way, by `most` radians and never past it. A `most` below 0, or one that is no number, turns nothing.
+pub fn turn_towards(from: f32, to: f32, most: f32) -> f32 {
+    let most = if most > 0.0 { most } else { 0.0 }
+    from + std.f32.clamp(turn_between(from, to), -most, most)
+}
 /// The nearest whole multiple of `step`, radians: `kit.snap_yaw(yaw, kit.degrees(90.0))`.
 pub fn snap_yaw(yaw: f32, step: f32) -> f32 { snap_one(yaw, step, 0.0) }
 
