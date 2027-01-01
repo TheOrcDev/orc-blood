@@ -313,16 +313,16 @@ impl carve.Shape for Person {
                 // high up down to their hive, and when she has turned back, the shoulders come down and the worry goes
                 .Act("Ease", 7.0, [
                     carve.Key { at: 0.0, does: easy() },
-                    carve.Key { at: 0.30, does: [.Body(0.040, -0.014, 0.0), .Put("leg.R", (-0.13, 0.085, 0.10)), .Turn("head", -4.0, -22.0, 0.0), .Turn("chest", 0.0, -10.0, 0.0), .Turn("hips", 0.0, 0.0, 0.0)] },
+                    carve.Key { at: 0.30, does: [.Body(0.040, -0.014, 0.0), .Put("leg.R", (-0.122, 0.055, 0.125)), .Turn("head", -4.0, -22.0, 0.0), .Turn("chest", 0.0, -10.0, 0.0), .Turn("hips", 0.0, 0.0, 0.0)] },
                     carve.Key { at: 0.60, does: [.Body(-0.020, -0.012, 0.0), .Put("leg.R", (-0.115, 0.02, 0.130))] },
-                    carve.Key { at: 0.90, does: [.Body(-0.036, -0.014, 0.0), .Put("leg.L", (0.120, 0.080, 0.10)), .Turn("head", -14.0, -12.0, 2.0), .Put("arm.R", (-0.28, 1.42, 0.38))] },
+                    carve.Key { at: 0.90, does: [.Body(-0.036, -0.014, 0.0), .Put("leg.L", (0.116, 0.055, 0.110)), .Turn("head", -14.0, -12.0, 2.0), .Put("arm.R", (-0.28, 1.42, 0.38))] },
                     carve.Key { at: 1.20, does: [.Body(0.0, -0.008, 0.0), .Put("leg.L", (0.115, 0.02, 0.115))] },
                     carve.Key { at: 1.50, does: [.Turn("chest", -5.0, -8.0, 0.0), .Turn("head", -14.0, -14.0, 2.0), .Put("arm.R", (-0.28, 1.52, 0.42))] },
                     carve.Key { at: 2.80, does: [.Body(-0.020, -0.012, 0.014), .Turn("chest", 4.0, -12.0, 2.0), .Turn("head", 3.0, -14.0, 2.0), .Put("arm.R", (-0.44, 1.36, 0.34))], comes: .Even },
                     carve.Key { at: 3.30, does: [.Turn("head", 5.0, -12.0, 2.0), .Put("arm.R", (-0.43, 1.28, 0.33))] },
-                    carve.Key { at: 3.75, does: [.Body(-0.034, -0.014, 0.0), .Put("leg.L", (0.120, 0.080, 0.10)), .Turn("chest", 0.0, 4.0, 0.0), .Turn("head", 2.0, 20.0, 0.0), .Put("arm.R", (-0.36, 1.00, 0.26))] },
+                    carve.Key { at: 3.75, does: [.Body(-0.034, -0.014, 0.0), .Put("leg.L", (0.116, 0.055, 0.110)), .Turn("chest", 0.0, 4.0, 0.0), .Turn("head", 2.0, 20.0, 0.0), .Put("arm.R", (-0.36, 1.00, 0.26))] },
                     carve.Key { at: 4.05, does: [.Body(0.018, -0.012, 0.0), .Put("leg.L", (0.110, 0.02, 0.115))] },
-                    carve.Key { at: 4.35, does: [.Body(0.036, -0.014, 0.0), .Put("leg.R", (-0.140, 0.080, 0.12)), .Turn("head", 0.0, 8.0, 0.0), .Free("arm.R")] },
+                    carve.Key { at: 4.35, does: [.Body(0.036, -0.014, 0.0), .Put("leg.R", (-0.122, 0.055, 0.125)), .Turn("head", 0.0, 8.0, 0.0), .Free("arm.R")] },
                     carve.Key { at: 4.65, does: [.Put("leg.R", (-0.126, 0.02, 0.138))] },
                     carve.Key { at: 5.15, does: [.Body(0.030, 0.006, -0.010), .Turn("chest", -8.0, -4.0, -4.0), .Turn("head", -7.0, 2.0, 2.0)] },
                     carve.Key { at: 5.90, does: [.Body(0.042, -0.030, 0.012), .Turn("chest", 7.0, -6.0, -6.0), .Turn("head", 4.0, 0.0, 7.0)] },
@@ -346,13 +346,17 @@ impl carve.Shape for Person {
                     carve.Key { at: 3.20, does: [.Body(0.030, -0.012, 0.0), .Turn("chest", 2.0, -4.0, -5.0), .Turn("head", 4.0, -2.0, 2.0)] },
                     carve.Key { at: 4.05, does: rests() },
                 ]),
-                // and her weight goes over to the other leg, a foot is set anew, and back
+                // and her weight goes over to the other leg, a foot is lifted and set anew, and back
                 .Act("Sway", 4.8, [
                     carve.Key { at: 0.0, does: easy() },
+                    carve.Key { at: 0.45, does: [.Put("leg.R", (-0.120, 0.045, 0.125))] },
                     carve.Key { at: 0.90, does: [.Late("head", 0.10), .Body(-0.010, -0.010, 0.0), .Put("leg.R", (-0.115, 0.02, 0.115)), .Turn("hips", 0.0, 0.0, 0.0), .Turn("chest", 2.0, 0.0, 0.0)] },
-                    carve.Key { at: 1.70, does: [.Body(-0.036, -0.012, 0.0), .Put("leg.L", (0.140, 0.02, 0.145)), .Turn("hips", 0.0, -5.0, -4.0), .Turn("chest", 1.0, 6.0, 6.0), .Turn("head", 3.0, -5.0, -4.0)] },
+                    carve.Key { at: 1.30, does: [.Put("leg.L", (0.118, 0.038, 0.122))] },
+                    carve.Key { at: 1.70, does: [.Body(-0.036, -0.012, 0.0), .Put("leg.L", (0.126, 0.02, 0.130)), .Turn("hips", 0.0, -5.0, -4.0), .Turn("chest", 1.0, 6.0, 6.0), .Turn("head", 3.0, -5.0, -4.0), .Turn("arm.L.lower", -25.0, 0.0, 0.0), .Turn("arm.R.lower", -12.0, 0.0, 0.0)] },
                     carve.Key { at: 2.80, does: [.Body(-0.038, -0.006, -0.004), .Turn("chest", -3.0, 5.0, 6.0), .Turn("head", -2.0, -8.0, -4.0)] },
+                    carve.Key { at: 3.25, does: [.Put("leg.L", (0.118, 0.038, 0.122))] },
                     carve.Key { at: 3.70, does: [.Body(0.006, -0.012, 0.0), .Put("leg.L", (0.110, 0.02, 0.115)), .Turn("hips", 0.0, 0.0, 0.0), .Turn("chest", 2.0, 0.0, 0.0), .Turn("head", 4.0, 2.0, 0.0)] },
+                    carve.Key { at: 4.20, does: [.Put("leg.R", (-0.118, 0.045, 0.126))] },
                     carve.Key { at: 4.65, does: rests() },
                 ]),
             ]
