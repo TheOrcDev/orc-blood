@@ -186,7 +186,7 @@ table(mut p, kit.pose(kit.vec3(-2.0, 0.0, -4.0), kit.Turn {}))
 table(mut p, kit.pose(kit.vec3(2.0, 0.0, -4.0), kit.turn_about(kit.UP, kit.degrees(90.0))))
 ```
 
-A lift people stand on moves its solid in `step`, with `at(1.0)`:
+Call `g.lift.reverse()` to turn a `kit.Tween` round where it is. With `long = 60`, `runs = 0` and `back = true`, a full trip takes 120 steps in either direction. A lift people stand on moves its solid in `step` with `at(1.0)`.
 
 ```blood
 let from = kit.vec3(0.0, 0.25, -6.0)
@@ -961,7 +961,7 @@ fn load(mut g: Self, s: kit.Saved) -> bool { g.fires.load("fires", s, 200.0, 9) 
 if g.fires.last() is .Some(spot) { g.hero.at = spot.at }
 ```
 
-Load is all or nothing. A prefix uses the signs of a save field, 52 at most. A save from before the game had them is missing the fields: begin empty, or look at `s.version()`.
+Load is all or nothing. An older save can have fewer spots, but it must list at least one, even if none are lit. A prefix uses the signs of a save field, 52 at most. A save from before the game had them is missing the fields: begin empty, or look at `s.version()`.
 
 ## Fire and electricity
 
@@ -1026,7 +1026,7 @@ Keep one `kit.Press` per action. Start it with `kit.press()`. In each step read 
 
 ### Hold or tap
 
-Keep one `kit.Latch` per action. `kit.latch(false)` is on while the key is held. `kit.latch(true)` changes on each tap. The game's options set `g.aim.toggle` at any time. In each step, `g.aim.step(i, AIM)` is true while it is on. Save the choice (`s.flag("aim.toggle", g.aim.toggle)`), not what is on. `g.aim.clear()` turns it off until the key is pressed anew.
+Keep one `kit.Latch` per action. `kit.latch(false)` is on while the key is held. `kit.latch(true)` changes on each tap. The game's options set `g.aim.toggle` at any time. In each step, `g.aim.step(i, AIM)` is true while it is on. Save the choice (`s.flag("aim.toggle", g.aim.toggle)`), not what is on. `g.aim.clear()` turns it off until the key is pressed anew. A new press counts even on the first step after clearing or changing `toggle`.
 
 ```blood
 let aims = g.aim.step(i, AIM)
@@ -1194,7 +1194,7 @@ p.lamp_on(g.man, "hand.L", kit.Lamp { at: kit.vec3(0.0, -0.2, 0.0), color: kit.r
 - `g.fox.point("shoulder.R", "hand.R", ball)` turns the arm so the hand points at the ball. It keeps the bend of the elbow. Call again when the ball moves, and `g.fox.stop_point("shoulder.R")` to let go.
 - For steps, call `g.fox.ground(floors.view_of())` before `g.fox.step`. It keeps the nearest 32 solids by their bounds. Ramps and other tilted solids count as they lie. For ground that is no solid, such as a hill, add up to four planes with `g.fox.slope(place, up)`. The next `ground` replaces the whole set, so `ground([])` clears it. Call again as the fox moves. Only the picture bends the legs and lowers the hips. Move the actor and check collisions as before.
 - To put a hand at a place, use `g.fox.reach("upperarm.L", "hand.L", place)`. Give the joint where the limb starts and the joint at its end. It bends near the middle and stretches softly when the place is too far. With `g.fox.bend("upperarm.L", way)` choose which way the elbow points in the actor's axes (ahead is -z). Zero lets the clip decide.
-- To take another actor's hand, give the other actor a unique `reach_id` in the picture, for example `friend.reach_id = .Some(7)`. Before `hero.step`, call `hero.reach_to("shoulder.R", "hand.R", 7, "hand.L", kit.Vec3 {})` and `hero.bend("shoulder.R", kit.vec3(0.0, -1.0, 0.0))`. Draw both with `p.actor` in either order. Each can hold the other's chest. Two hands cannot both drive each other. If the partner or file is missing, the hand follows the clip.
+- To take another actor's hand, give the other actor a unique `reach_id` in the picture, for example `friend.reach_id = .Some(7)`. Before `hero.step`, call `hero.reach_to("shoulder.R", "hand.R", 7, "hand.L", kit.Vec3 {})` and `hero.bend("shoulder.R", kit.vec3(0.0, -1.0, 0.0))`. Draw both with `p.actor` in either order. If the hand you take follows another hand with `reach_on`, that other hand can reach for a third actor too. Each can hold the other's chest. Two hands cannot both drive each other. If the partner or file is missing, the hand follows the clip.
 - Start reaching 15 steps before contact. After `hero.stop_reach("shoulder.R")`, keep the partner in the picture for the 15 steps it takes to let go. Wait that long before taking someone else's hand.
 - For a shared frame and a single contact, use `let hold = kit.pair(at, way, 24, 53)`. Call `hold.step(paused)` once per step. Begin reaching on step 9. Count only steps that run. `hold.hits()` fires once on step 24 and `hold.holding()` lasts from then until step 53 or `hold.let_go()`. `hold.place(offset)` keeps both offsets in the frame where the pair met.
 - To hold a tool in two hands, attach it with `p.held` and use `g.fox.reach_on("upperarm.L", "hand.L", "hand.R", kit.vec3(0.0, 0.0, -0.3))` in the step. The offset is in metres along the same axes as the thing in the right hand. The other hand follows after clips, looks and reaches in the world. The joint it follows must be outside its own arm. The reach stays until `g.fox.stop_reach("upperarm.L")`. Use the joint names from your file.
