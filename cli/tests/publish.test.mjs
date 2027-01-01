@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import zlib from 'node:zlib';
 import { launch } from '../lib/browser.mjs';
 import { NOBODY } from '../lib/new.mjs';
-import { privacy } from '../lib/publish.mjs';
+import { privacy, tooLarge } from '../lib/publish.mjs';
 import { wav } from '../lib/sound.mjs';
 import { folderOf } from '../lib/tools.mjs';
 import { visit } from '../lib/visit.mjs';
@@ -26,7 +26,7 @@ test('a game without a fault: the folder, its licences, and what others put ther
     link(g.file('elsewhere'), g.file('assets/linked'));      // what is behind a link never goes along
     const { code, json } = await g.orc('publish', '--json');
     assert.equal(code, 0, JSON.stringify(json.problems));
-    const web = fs.readdirSync(path.join(import.meta.dirname, '../web'));
+    const web = fs.readdirSync(path.join(import.meta.dirname, '../web')).filter((f) => f !== 'unseen.js');      // that one is for the tools
     assert.deepEqual(files(g), [...web, 'game.wasm', 'licences.html', 'assets/colours.txt', 'assets/extra.txt'].sort());
     const page = g.read('publish/index.html').toString(), licences = g.read('publish/licences.html').toString();
     assert.match(page, /<title>Test &lt;square&gt; &amp; more<\/title>/);
@@ -360,4 +360,98 @@ test('--one-file with a HUD image requires CREDITS.md and renders offline from f
     assert.equal(seen.h, '21.6px');
     assert.deepEqual(errs, []);
   } finally { await browser?.close(); g.end(); }
+});
+
+test('tooLarge: exactly the limit passes, one more names the three largest files', () => {
+  const files = [{ file: 'assets/hall.glb', bytes: 6.1e6 }, { file: 'assets/rain.wav', bytes: 2e6 }, { file: 'tiny.txt', bytes: 10 }, { file: 'mid.bin', bytes: 1e6 }];
+  assert.equal(tooLarge(16000000, 16000000, files, 'publish/'), null);
+  const one = tooLarge(16000001, 16000000, files, 'publish/');
+  assert.equal(one.where, 'publish/');
+  assert.equal(one.what, 'it is 16000001 bytes (16.0 MB), and --max-bytes allows 16000000: 1 byte too many');
+  assert.equal(one.fix, 'The largest files: assets/hall.glb 6.1 MB, assets/rain.wav 2.0 MB, mid.bin 1.0 MB. Make them smaller, or raise the limit.');
+  assert.match(tooLarge(16000002, 16000000, files, 'publish.html').what, /2 bytes too many/);
+});
+
+const shot = (g) => Object.fromEntries([['.orc/published.json', g.read('.orc/published.json')], ...files(g).map((f) => [f, g.read(`publish/${f}`)])]);
+const same = (before, after) => {
+  assert.deepEqual(Object.keys(after).sort(), Object.keys(before).sort());
+  for (const k of Object.keys(before)) assert.ok(before[k].equals(after[k]), k);
+};
+
+test('--max-bytes: a folder of exactly the size passes, one byte less fails and leaves the last version', async () => {
+  const g = game(({ write }) => write('CREDITS.md', 'Made by Test.'));
+  try {
+    const first = await g.orc('publish', '--json');
+    assert.equal(first.code, 0, JSON.stringify(first.json.problems));
+    const n = first.json.bytes;
+    assert.equal('maxBytes' in first.json, false);
+    fs.writeFileSync(g.file('publish/CNAME'), 'x'.repeat(100000));
+    const exact = await g.orc('publish', '--max-bytes', String(n), '--json');
+    assert.equal(exact.code, 0, JSON.stringify(exact.json.problems));
+    assert.equal(exact.json.bytes, n);
+    assert.equal(exact.json.maxBytes, n);
+    assert.deepEqual(exact.json.leftAlone, ['CNAME']);
+    const before = shot(g);
+    const over = await g.orc('publish', '--max-bytes', String(n - 1), '--json');
+    assert.equal(over.code, 1);
+    assert.equal(over.json.verdict, 'fail');
+    assert.equal(over.json.bytes, n);
+    assert.equal(over.json.maxBytes, n - 1);
+    assert.ok(says(over.json, /^publish\/$/, /1 byte too many/));
+    assert.match(over.json.problems[0].fix, /The largest files:/);
+    same(before, shot(g));
+    assert.ok(!fs.existsSync(g.file('.orc/publish')));
+    fs.rmSync(g.file('publish'), { recursive: true });
+    fs.rmSync(g.file('.orc/published.json'));
+    const none = await g.orc('publish', '--max-bytes', String(n - 1), '--json');
+    assert.equal(none.code, 1);
+    assert.ok(!fs.existsSync(g.file('publish')));
+    assert.ok(!fs.existsSync(g.file('.orc/published.json')));
+    assert.ok(!fs.existsSync(g.file('.orc/publish')));
+  } finally { g.end(); }
+});
+
+test('--max-bytes: one file of exactly the size passes, one byte less fails and leaves the last page', async () => {
+  const g = game(({ write }) => write('CREDITS.md', 'Made by Test.'));
+  try {
+    const first = await g.orc('publish', '--one-file', '--json');
+    assert.equal(first.code, 0, JSON.stringify(first.json.problems));
+    const n = first.json.bytes;
+    assert.equal('maxBytes' in first.json, false);
+    const exact = await g.orc('publish', '--one-file', '--max-bytes', String(n), '--json');
+    assert.equal(exact.code, 0, JSON.stringify(exact.json.problems));
+    assert.equal(exact.json.bytes, n);
+    assert.equal(exact.json.maxBytes, n);
+    const page = g.read('publish.html');
+    const over = await g.orc('publish', '--one-file', '--max-bytes', String(n - 1), '--json');
+    assert.equal(over.code, 1);
+    assert.equal(over.json.verdict, 'fail');
+    assert.equal(over.json.bytes, n);
+    assert.equal(over.json.maxBytes, n - 1);
+    assert.ok(says(over.json, /^publish\.html$/, /1 byte too many/));
+    assert.match(over.json.problems[0].fix, /The largest files:/);
+    assert.ok(page.equals(g.read('publish.html')));
+    assert.ok(!fs.existsSync(g.file('.orc/publish')) && !fs.existsSync(g.file('.orc/one-file')));
+    fs.rmSync(g.file('publish.html'));
+    const none = await g.orc('publish', '--one-file', '--max-bytes', String(n - 1), '--json');
+    assert.equal(none.code, 1);
+    assert.ok(!fs.existsSync(g.file('publish.html')));
+    assert.ok(!fs.existsSync(g.file('.orc/publish')) && !fs.existsSync(g.file('.orc/one-file')));
+  } finally { g.end(); }
+});
+
+test('--max-bytes: a bad number stops before the game is checked', async () => {
+  const g = game(({ write }) => write('game/more.blood', 'namespace game\npub fn more() -> u32 { missing }\n'));
+  try {
+    for (const n of ['0', '-1', '1.5', '16MB', '1e6']) {
+      const { code, json } = await g.orc('publish', '--max-bytes', n, '--json');
+      assert.equal(code, 2, n);
+      assert.equal(json.verdict, 'void', n);
+      assert.match(json.problems[0].what, /--max-bytes/, n);
+      assert.match(json.problems[0].fix, /--max-bytes 16000000/, n);
+      assert.ok(!/missing/.test(JSON.stringify(json)), n);
+    }
+    assert.ok(!fs.existsSync(g.file('publish')));
+    assert.ok(!fs.existsSync(g.file('.orc/publish')));
+  } finally { g.end(); }
 });

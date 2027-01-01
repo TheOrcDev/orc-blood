@@ -201,6 +201,8 @@ struct Painter {
     held_from: Option<u64> = .None
     /// Opt-in scene inspection flag (`orc_inspect`). Always false during normal play.
     want_inspect: bool = false
+    /// What a picture leaves out (`orc_inspect` too).
+    leaves: Leaves = .Usual
     inspect_json: str = ""
     /// Why the picture can't be painted. Empty while it can.
     wrong: str = ""
@@ -403,7 +405,7 @@ fn Painter.apply_mesh_updates(mut p: Painter, updates: [kit.MeshUpdate]) {
     }
 }
 
-priv fn number_at(b: [u8], i: u64) -> f32 { std.f32.from_bits(b[i].to_u32() | b[i + 1].to_u32() << 8 | b[i + 2].to_u32() << 16 | b[i + 3].to_u32() << 24) }
+fn number_at(b: [u8], i: u64) -> f32 { std.f32.from_bits(b[i].to_u32() | b[i + 1].to_u32() << 8 | b[i + 2].to_u32() << 16 | b[i + 3].to_u32() << 24) }
 /// Whether a corner says how the wind takes it: wind_mark in models.blood. It stands where its place in a picture would, or with pictures where its light would.
 priv fn has_marks(corners: [u8]) -> bool {
     let first: u64 = 28
@@ -673,12 +675,15 @@ trait Others {
     /// Lights of their own, and how far away they stand and how large they are, for the shadows.
     fn lights(o: Self) -> Vec<Light>
     fn stand(o: Self) -> Vec<(kit.Vec3, f32)>
+    /// Their lowest place. Below all numbers: nobody knows it.
+    fn lowest(o: Self) -> f32
     /// Brings them to the card, before the first pass.
     fn send(mut o: Self, mut p: Painter)
     /// Each in a pass that has begun, with the groups of the things behind number 1 and up.
     fn shade(o: Self, view: View, mut p: Painter)
-    /// The same on a side of a lamp.
-    fn shade_lamp(o: Self, mut p: Painter)
+    /// The same on a side of a lamp, and whether any of them throws a shadow there.
+    fn shade_lamp(o: Self, view: View, mut p: Painter)
+    fn throws_on(o: Self, view: View) -> bool
     fn form(o: Self, view: View, mut p: Painter)
     fn light(o: Self, view: View, mut p: Painter)
     /// In the mirror of a wet floor.
@@ -693,9 +698,11 @@ struct Nobody {}
 impl Others for Nobody {
     fn lights(o: Self) -> Vec<Light> { [] }
     fn stand(o: Self) -> Vec<(kit.Vec3, f32)> { [] }
+    fn lowest(o: Self) -> f32 { std.f32.INFINITY }
     fn send(mut o: Self, mut p: Painter) {}
     fn shade(o: Self, view: View, mut p: Painter) {}
-    fn shade_lamp(o: Self, mut p: Painter) {}
+    fn shade_lamp(o: Self, view: View, mut p: Painter) {}
+    fn throws_on(o: Self, view: View) -> bool { false }
     fn form(o: Self, view: View, mut p: Painter) {}
     fn light(o: Self, view: View, mut p: Painter) {}
     fn mirror(o: Self, view: View, mut p: Painter) {}
@@ -849,7 +856,10 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     let (smoke, sparks) = p.sprites(picture)
     let sign_quads = p.build_signs(picture)
     let more = std.bytes.Bytes.new()
-    let camera = View.Camera(sight_of(picture.camera.matrix(aspect), picture.camera.at))
+    let by = if p.leaves is .By(c) { c } else { picture.camera }
+    let all = p.leaves is .Nothing
+    // a look without sides leaves out nothing
+    let camera = View.Camera(if all { Sight { eye: by.at, bounds: [] } } else { sight_of(by.matrix(aspect), by.at) })
     let screens: (u32, Vec<OtherView>) = if G.monitors() { p.screens(picture, camera, frame.view_of(), draws, blocks, bytes.view_of(), first, mut more) } else { (0, []) }
     if G.harms() && harms {
         if p.harm_room.opened { harm_wanted |= p.harm_ahead(alone) }
@@ -874,11 +884,35 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     }
     let shown = only_seen(draws, seen, bytes.view_of(), first, mut more)
     let shown_panes = glass_in_order(panes, seen, blocks, whose, picture.camera, others.panes(camera, picture.camera, picture.things.len()))
-    let floor = if mirrors { View.Camera(mirror_sight(picture, aspect)) } else { View.Lamp }
-    let in_floor: Vec<Draw> = if mirrors { only_seen(draws, seen_among(floor, blocks), bytes.view_of(), first, mut more) } else { [] }
+    let floor = if mirrors { View.Camera(if all { Sight { eye: by.at, bounds: [] } } else { mirror_sight(picture, by, aspect) }) } else { View.Lamp }
+    let in_mirror: Vec<bool> = if mirrors { seen_among(floor, blocks) } else { [] }
+    let in_floor: Vec<Draw> = if mirrors { only_seen(draws, in_mirror, bytes.view_of(), first, mut more) } else { [] }
     let casting = casting_of(draws)
     let shades: Vec<Vec<Draw>> = []
-    if !dark { for t in throws { shades.push(only_seen(casting, seen_among(View.Map(t.from, picture.camera.at), blocks), bytes.view_of(), first, mut more)) } }
+    let maps: Vec<View> = []
+    if all { for t in throws { maps.push(View.Map(Shaded { map: chart_of(t.from, picture.camera.at), eye: picture.camera.at })) } } else {
+        // the lowest place that anybody sees
+        let low = lowest_air(picture, by, beams).min(others.lowest())
+        for k in 0..blocks.len() { if seen[k] || (mirrors && in_mirror[k]) { low = low.min(blocks[k].foot()) } }
+        // a monitor's camera reads the same maps
+        for v in screens.1 {
+            let there = seen_among(v.view, blocks)
+            for k in 0..blocks.len() { if there[k] { low = low.min(blocks[k].foot()) } }
+        }
+        let to_sun = aside(picture.sun.unit_or(kit.UP))
+        let nearer: Vec<Inner> = []
+        for t in throws {
+            let wide = beside(2.0 * p.light.reach()[t.map] / map_pixels(p.level).to_f32())
+            let looks: Vec<Sight> = []
+            camera.add_shade(to_sun, wide, mut looks)
+            floor.add_shade(to_sun, wide, mut looks)
+            for v in screens.1 { v.view.add_shade(to_sun, wide, mut looks) }
+            let map = chart_of(t.from, picture.camera.at)
+            maps.push(View.Map(Shaded { map, eye: picture.camera.at, looks, nearer: nearer.clone(), wide }))
+            if inner_of(map, to_sun, low - picture.camera.at.y) is .Some(n) { nearer.push(n) }
+        }
+    }
+    if !dark { for m in maps { shades.push(only_seen(casting, seen_in(m, blocks, casting), bytes.view_of(), first, mut more)) } }
     bytes.push_bytes(more.view_of())
     first += (more.len() / THING_BYTES.to_u64()).to_u32()
     if first > p.room {
@@ -892,7 +926,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
         p.out.use_group(0, FRAME_GROUP)
         if !shades[i].is_empty() { p.out.vertices(1, THINGS, 0) }
         p.draw_things(shades[i], SHADE)
-        others.shade(View.Map(throws[i].from, picture.camera.at), mut p)
+        others.shade(maps[i], mut p)
         p.out.end_pass()
     }
 
@@ -1094,6 +1128,16 @@ priv fn sun_of(level: u32, mut c: render.Commands) -> sun.Sun {
     maps.every = [1, 1, 1, 1]
     sun.Sun.with(SUN, maps, looks, mut c)
 }
+/// The lowest place that shows shade without being a thing: the sea, and the dusty air, as far down as it is looked through.
+fn lowest_air(p: kit.Picture, by: kit.Camera, beams: bool) -> f32 {
+    let low = if p.sea is .Some(s) { s.level } else { std.f32.INFINITY }
+    if beams { if p.beams is .Some(b) { low = low.min(by.at.y - b.reach.clamp(0.0, 1000.0)) } }
+    low
+}
+/// Points along a side of each of the sun's maps.
+fn map_pixels(level: u32) -> u32 { sun.Maps.of(if level == 0 { .Low } else if level == 1 { .Medium } else { .High }).pixels }
+/// The way to the sun as package sun turns it where it stands straight above or below.
+fn aside(v: kit.Vec3) -> kit.Vec3 { if v.x.abs() + v.z.abs() < 0.001 { kit.vec3(0.001, if v.y < 0.0 { -1.0 } else { 1.0 }, 0.0).unit() } else { v } }
 /// Each further map reaches four times as far; a single one has to do for all of it.
 fn reaches(level: u32, near: f32) -> [f32; 4] {
     if level == 0 { [near * 1.6, 0.0, 0.0, 0.0] } else if level == 1 { [near, near * 4.0, 0.0, 0.0] } else { [near, near * 4.0, near * 16.0, 0.0] }
