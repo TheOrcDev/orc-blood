@@ -116,8 +116,8 @@ test('a name that no figure has is told with its line, and one that can\'t be ju
 });
 
 test('both ends of a reach and the joint holding a tool are checked', () => {
-  assert.deepEqual(names('a.reach("arm", "hand", p)\na.reach_on("arm", "hand", "haft", v)\na.bend("arm", v)\na.stop_reach("arm")'),
-    ['joint arm 1', 'joint hand 1', 'joint arm 2', 'joint hand 2', 'joint haft 2', 'joint arm 3', 'joint arm 4']);
+  assert.deepEqual(names('a.reach("arm", "hand", p)\na.reach_on("arm", "hand", "haft", v)\na.bend("arm", v)\na.stop_reach("arm")\na.reach_to("arm", "hand", 7, "chin", v)'),
+    ['joint arm 1', 'joint hand 1', 'joint arm 2', 'joint hand 2', 'joint haft 2', 'joint arm 3', 'joint arm 4', 'joint arm 5', 'joint hand 5', 'joint chin 5']);
 });
 
 test('a name that no key has is told with the one most likely meant, and every name that a browser gives passes', () => {

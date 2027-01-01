@@ -30,6 +30,70 @@ test "on_plane keeps the part of a velocity along a slope" {
     assert near3(v.on_plane(vec3(-3.0, 3.0, 0.0)), vec3(3.0, 3.0, -5.0))
     assert v.on_plane(Vec3 {}) == v
 }
+test "bounce_off with bounce 1 keeps the speed" {
+    let v = vec3(3.0, -4.0, 5.0)
+    let out = v.bounce_off(UP, 1.0)
+    assert near3(out, vec3(3.0, 4.0, 5.0))
+    assert near(out.length(), v.length())
+}
+test "bounce_off with bounce 0 slides along the surface, as on_plane" {
+    let v = vec3(4.0, -2.0, -5.0)
+    assert v.bounce_off(UP, 0.0) == v.on_plane(UP)
+    assert v.bounce_off(vec3(-3.0, 3.0, 0.0), 0.0) == v.on_plane(vec3(-3.0, 3.0, 0.0))
+}
+test "bounce_off with bounce 0.5, straight down on a floor, comes up at half the speed" {
+    let down = vec3(0.0, -8.0, 0.0)
+    assert near3(down.bounce_off(UP, 0.5), vec3(0.0, 4.0, 0.0))
+}
+test "bounce_off with bounce above 1 comes off faster" {
+    let down = vec3(0.0, -2.0, 0.0)
+    let out = down.bounce_off(UP, 2.0)
+    assert near3(out, vec3(0.0, 4.0, 0.0))
+    assert out.length() > down.length()
+}
+test "bounce_off treats bounce below 0 or no number as 0" {
+    let v = vec3(4.0, -2.0, -5.0)
+    assert v.bounce_off(UP, -1.0) == v.on_plane(UP)
+    assert v.bounce_off(UP, std.f32.NAN) == v.on_plane(UP)
+    assert v.bounce_off(UP, std.f32.INFINITY) == v.on_plane(UP)
+    assert v.bounce_off(UP, -std.f32.INFINITY) == v.on_plane(UP)
+}
+test "bounce_off leaves a vector that already leads away or along the surface as it is" {
+    let away = vec3(1.0, 2.0, 3.0)
+    let along = vec3(3.0, 0.0, -4.0)
+    assert away.bounce_off(UP, 1.0) == away
+    assert along.bounce_off(UP, 1.0) == along
+    assert away.bounce_off(UP, 0.5) == away
+}
+test "bounce_off makes a normal that is not 1 long into one that is" {
+    let v = vec3(3.0, -4.0, 5.0)
+    assert v.bounce_off(vec3(0.0, 2.0, 0.0), 1.0) == v.bounce_off(UP, 1.0)
+    assert near3(v.bounce_off(vec3(0.0, 1.0001, 0.0), 1.0), v.bounce_off(UP, 1.0))
+}
+test "bounce_off with a normal without a direction leaves the vector, as on_plane does" {
+    let v = vec3(4.0, 2.0, -5.0)
+    assert v.bounce_off(Vec3 {}, 1.0) == v
+    assert v.bounce_off(Vec3 {}, 1.0) == v.on_plane(Vec3 {})
+}
+test "bounce_off keeps a NaN in the vector, so the picture can tell of it" {
+    let a = vec3(std.f32.NAN, -4.0, 1.0)
+    let out = a.bounce_off(UP, 1.0)
+    assert !out.x.is_finite() && out.y == -4.0 && out.z == 1.0
+    let all = vec3(std.f32.NAN, std.f32.NAN, std.f32.NAN)
+    let same = all.bounce_off(UP, 1.0)
+    assert !same.x.is_finite() && !same.y.is_finite() && !same.z.is_finite()
+}
+test "1000 bounces with bounce 1 between two walls keep the speed within one in a thousand" {
+    let v = vec3(3.0, 2.0, -4.0)
+    let start = v.length()
+    let left = false
+    for _ in 0..1000u32 {
+        v = v.bounce_off(if left { vec3(1.0001, 0.0, 0.0) } else { vec3(-1.0001, 0.0, 0.0) }, 1.0)
+        left = !left
+    }
+    assert (v.length() - start).abs() < start / 1000.0
+    assert near(v.y, 2.0)
+}
 test "towards never goes past" {
     let (a, b) = (vec3(0.0, 0.0, 0.0), vec3(3.0, 0.0, 4.0))
     assert near(a.towards(b, 1.0).length(), 1.0)

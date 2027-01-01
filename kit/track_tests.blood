@@ -1,0 +1,118 @@
+/// A value along a few points in time.
+namespace kit
+
+priv fn lamp() -> Track {
+    track([
+        TrackKey { at: 0, value: 0.2 },
+        TrackKey { at: 60, value: 1.0, ease: .Linear },
+        TrackKey { at: 180, value: 0.0 },
+    ])
+}
+
+test "track: exactly on a point is exactly its value, not almost" {
+    let t = lamp()
+    assert t.at(0.0) == 0.2 && t.at(60.0) == 1.0 && t.at(180.0) == 0.0
+    assert t.long() == 180
+    let k = Ease.In
+    let shaped = track([
+        TrackKey { at: 0, value: 0.0, ease: k },
+        TrackKey { at: 10, value: 1.0 },
+    ])
+    assert shaped.at(0.0) == 0.0 && shaped.at(10.0) == 1.0
+    assert near(shaped.at(5.0), k.at(0.5))
+}
+
+test "track: before the first or after the last point is the value of that point" {
+    let t = track([
+        TrackKey { at: 10, value: 0.4 },
+        TrackKey { at: 40, value: 0.9 },
+    ])
+    assert t.at(0.0) == 0.4 && t.at(9.0) == 0.4 && t.at(9.999) == 0.4
+    assert t.at(40.0) == 0.9 && t.at(41.0) == 0.9 && t.at(1000.0) == 0.9
+    assert t.at(std.f32.INFINITY) == 0.9
+}
+
+test "track: one point is always its value" {
+    let t = track([TrackKey { at: 12, value: 0.7 }])
+    assert t.long() == 12
+    assert t.at(0.0) == 0.7 && t.at(12.0) == 0.7 && t.at(99.0) == 0.7
+    assert t.at(-3.0) == 0.7 && t.at(std.f32.NAN) == 0.7
+}
+
+test "track: no points is 0" {
+    let t = track([])
+    assert t.long() == 0
+    assert t.at(0.0) == 0.0 && t.at(60.0) == 0.0 && t.at(-1.0) == 0.0
+    assert t.at(std.f32.NAN) == 0.0
+}
+
+test "track: points out of order are sorted by step" {
+    let t = track([
+        TrackKey { at: 180, value: 0.0 },
+        TrackKey { at: 0, value: 0.2 },
+        TrackKey { at: 60, value: 1.0, ease: .Linear },
+    ])
+    assert t.long() == 180
+    assert t.at(0.0) == 0.2 && t.at(60.0) == 1.0 && t.at(180.0) == 0.0
+    assert near(t.at(30.0), lamp().at(30.0)) && near(t.at(120.0), lamp().at(120.0))
+}
+
+test "track: two points in one step, the later one in the list counts" {
+    let t = track([
+        TrackKey { at: 10, value: 0.1 },
+        TrackKey { at: 10, value: 0.8 },
+        TrackKey { at: 20, value: 0.4 },
+    ])
+    assert t.at(10.0) == 0.8 && t.at(0.0) == 0.8 && t.at(20.0) == 0.4
+    let u = track([
+        TrackKey { at: 5, value: 0.2 },
+        TrackKey { at: 15, value: 0.9 },
+        TrackKey { at: 15, value: 0.3 },
+    ])
+    assert u.at(15.0) == 0.3 && u.at(30.0) == 0.3
+}
+
+test "track: the answer depends on step alone, also backwards or with a jump" {
+    let t = lamp()
+    let a = t.at(120.0)
+    let b = t.at(0.0)
+    let c = t.at(90.0)
+    let d = t.at(180.0)
+    assert a == t.at(120.0) && b == 0.2 && d == 0.0
+    assert near(c, 1.0 + (0.0 - 1.0) * Ease.Linear.span(60.0, 180.0, 90.0))
+    assert t.at(180.0) == d && t.at(0.0) == b && t.at(120.0) == a
+}
+
+test "track: NaN or below 0 is as at the first point" {
+    let t = lamp()
+    assert t.at(std.f32.NAN) == 0.2
+    assert t.at(-1.0) == 0.2 && t.at(-100.0) == 0.2
+    assert t.at(-std.f32.INFINITY) == 0.2
+}
+
+test "track: a value that is no number comes out where it takes part" {
+    let t = track([
+        TrackKey { at: 0, value: 1.0 },
+        TrackKey { at: 60, value: std.f32.NAN },
+        TrackKey { at: 120, value: 0.0 },
+    ])
+    assert t.at(0.0) == 1.0
+    assert t.at(60.0).is_nan() && t.at(30.0).is_nan() && t.at(90.0).is_nan()
+    assert t.at(120.0) == 0.0 && t.at(200.0) == 0.0
+    let u = track([TrackKey { at: 0, value: std.f32.INFINITY }, TrackKey { at: 10, value: 1.0 }])
+    assert u.at(0.0) == std.f32.INFINITY && u.at(-1.0) == std.f32.INFINITY
+    assert !u.at(5.0).is_finite()
+}
+
+test "track: three points, 181 steps forwards match the same steps backwards" {
+    let t = lamp()
+    let fwd: Vec<f32> = []
+    for i in 0..=180u32 { fwd.push(t.at(i.to_f32())) }
+    let back: Vec<f32> = []
+    for i in 0..=180u32 { back.push(t.at((180u32 - i).to_f32())) }
+    assert fwd.len() == 181 && back.len() == 181
+    for i in 0..=180u64 { assert fwd[i] == back[180u64 - i] }
+    assert fwd[0] == 0.2 && fwd[60] == 1.0 && fwd[180] == 0.0
+    assert near(fwd[30], 0.2 + (1.0 - 0.2) * Ease.Smooth.span(0.0, 60.0, 30.0))
+    assert near(fwd[120], 1.0 + (0.0 - 1.0) * Ease.Linear.span(60.0, 180.0, 120.0))
+}
