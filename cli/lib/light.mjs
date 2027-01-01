@@ -110,6 +110,8 @@ function skyAt(light, way, edge) {
 }
 /** Two colours that are so far apart can be told from each other; and nearer than that nobody can, even if the sums are a little wrong. */
 const APART = 5, ALIKE = 2;
+/** So many points of the picture of names have to stand out for a thing to be made out: 640 on a screen of 1280 x 720. And under so many it is surely too dark. */
+const ENOUGH = 40, HARDLY = 25;
 /** So many points of a thing are looked at, and no more. */
 const LOOKS_AT = 160;
 /** For each of these things whether it stands out from what is behind it: 'seen', 'dark' (hardly a point of it does, even with the error that the sums have) or 'unsure' between the two.
