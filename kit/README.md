@@ -18,6 +18,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.all(level, 80.0)`, `ray.all_spans(level, 80.0)`, `ray.at_height(0.0)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)`, `ray.all_balls(0.1, level, 0.5)` |
 | `overlaps.blood` | All solids that a ball touches, and how far | `for o in kit.overlaps(bomb.at, 5.0, g.crates) { let much = 1.0 - (o.far / 5.0).clamp(0.0, 1.0) ; g.hurt(o.which, much * 80.0) }`. One pass through the list, for a bang or a few magnets. Walls don't shield: cast a `kit.ray` to `o.at`. |
 | `dungeon.blood` | Connected rooms, doors, corridors and spawn points from a seed | `let d = kit.dungeon(seed, kit.Plan {})`, `d.solids()`, `d.rooms[d.start].middle` |
+| `tiles.blood` | A floor plan of squares the game can change | `kit.tiles(corner, cols, rows, size)`, `plan.cell_at(at)`, `plan.middle(col, row)`, `plan.get`, `plan.set` |
 | `prop.blood` | Loose objects and wind | `kit.Prop`, `kit.prop(at, radius)`, `crate.hold_toward(target, 14.0, 0.82)`, `crate.launch(velocity)`, `crate.wake()`, `crate.step(level)`, `crate.step_on(level, hills)`, `kit.PropHit`, `crate.topple(base, toward)`, `crate.seen_at(between)`, `crate.seen_turn(between)`, `kit.Vortex`, `wind.accel(at)` |
 | `door.blood` | Hinged doors and drawers | `kit.HingeDoor`, `kit.hinge_door(hinge, wide, high, thick, yaw)`, `door.bolted()`, `door.sensed(name, USE, has_key)`, `door.use_by(feet, has_key)`, `door.step_by([hero])`, `door.save`, `door.load`, `door.toggle`, `door.unlock`, `door.force_open`, `door.step`, `door.solid`, `door.latch_at`, `door.is_open`, `kit.pull_door(door, angle, kg)`, `kit.pull_drawer(shut, travel, kg)`, `kit.Handle`, `handle.pull`, `handle.drop`, `handle.step`, `handle.open`, `handle.solid` |
 | `collider.blood` | Static triangles and editable heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
@@ -91,6 +92,24 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `states.blood` | When a figure goes from one state to the next | `kit.States`, `kit.states(start, rules)`, `kit.StateRule`, `mind.step(signals)`, `mind.put(state)` |
 | `menu.blood` | A list cursor for keys or a pad | `kit.Menu`, `kit.menu(cols, enabled)`, `kit.MenuKeys`, `kit.MenuPick`, `m.step`, `m.select`, `m.selected()` |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
+
+A wall that is built and taken away with a key:
+
+```blood
+if i.pressed(USE) && g.floor.cell_at(g.hero.at) is .Some((c, r)) {
+    let now = if g.floor.get(c, r) == .Some(WALL) { 0u32 } else { WALL }
+    if g.floor.set(c, r, now) {
+        let at = g.floor.middle(c, r)
+        if now == WALL {
+            let wall = kit.block(at.plus(kit.vec3(0.0, 1.0, 0.0)), kit.vec3(g.floor.size, 2.0, g.floor.size))
+            g.level[g.slot] = wall
+            let _ = g.ways.replace_solid(g.slot, wall)
+        } else {
+            let _ = g.ways.remove_solid(g.slot)
+        }
+    }
+}
+```
 
 Each file begins with a short example.
 
