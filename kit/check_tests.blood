@@ -410,6 +410,22 @@ priv fn all_parts(mut p: Picture) {
     p.warp(Warp { at: UP })
     p.add(Thing { shape: .Box, at: UP, refract: 0.5, highlight: .Some(rgb(0xFFA060)), harm: Harm { burnt: 0.5 } })
 }
+struct Aged {}
+impl Game for Aged {
+    fn about() -> About { about("aged") }
+    fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Aged {} }
+    fn step(mut g: Self, i: Input, mut s: Sound) {}
+    fn draw(g: Self, mut p: Picture) { p.add(Thing { shape: .Box, at: UP, stuff: .Plaster, wear: .Some(worn(0.5)) }) ; p.wear = .Some(worn(0.6)) }
+    fn state(g: Self) -> State { .Playing }
+    fn numbers(g: Self, mut n: Numbers) {}
+    fn auto(g: Self) -> Option<Moves> { .None }
+}
+test "old things in a game that doesn't say `wears` are new, plaster is plain, and the game is told" {
+    let r = run<Aged>(1, 1)
+    let p = r.picture(1.0)
+    assert r.problem().contains("fn wears() -> bool { true }")
+}
 struct Silent {}
 impl Game for Silent {
     fn about() -> About { about("silent") }

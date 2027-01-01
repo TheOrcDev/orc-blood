@@ -204,3 +204,12 @@ test "the edge of a jaw climbs to both sides, and the chin in the middle and the
     assert r.at(at3(0.09, 1.72, 0.10)) < 0.0
     assert r.at(at3(0.09, 1.62, -0.08)) < 0.0
 }
+/// The front of a head: `up` is half as broad as it is at the row 30, `low_down` at the row 70, in dots.
+priv fn head_front(up: f32, low_down: f32) -> Side { Side { d: [((i % 100).to_f32() - 50.0).abs() - mix(up, low_down, held(((i / 100).to_f32() - 30.0) / 40.0, 0.0, 1.0)) for i in 0..10000u64], ..blank_side(0, 0.0) } }
+test "cheeks beside a slim neck are told from a jaw before a broad one" {
+    // rows are counted from the crown, which lies at the row 4
+    assert head_front(30.0, 15.0).widens(66.0, 26.0) > 1.8
+    assert head_front(20.0, 16.0).widens(66.0, 26.0) > 1.15
+    assert head_front(20.0, 20.0).widens(66.0, 26.0) < 1.06
+    assert head_front(20.0, 35.0).widens(66.0, 26.0) < 1.06
+}

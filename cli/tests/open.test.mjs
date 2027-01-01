@@ -4,10 +4,13 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
+import { throwAway } from '../lib/cache.mjs';
 import { me, opener, pageAddress, quoted } from '../lib/open.mjs';
+import { kitGame } from './kit-game.mjs';
 import { game, narrow } from './kit.mjs';
 import { APART, WINDOWS, interrupt, link } from './windows.mjs';
 import { cannotDraw } from '../web/cannot.js';
@@ -209,6 +212,10 @@ test('on a phone it says that the game needs a keyboard, and a tap goes on', asy
     await comesUp(page, () => page.locator('#stop').isVisible());
     assert.match(await page.locator('#stop').innerText(), /needs a keyboard/);
     assert.equal(await begun(), false, 'nothing runs meanwhile');
+    // Behind the notice the page still loads. Nothing of that shines through and crosses its words: it looks the same without it.
+    const notice = await page.screenshot();
+    await page.evaluate(() => { document.querySelector('#loading').style.visibility = 'hidden'; });
+    assert.ok(notice.equals(await page.screenshot()), 'the loading name or its bar is seen through the notice');
     await page.touchscreen.tap(100, 100);
     await comesUp(page, begun);
     assert.equal(await page.locator('#stop').isVisible(), false);
@@ -1012,6 +1019,53 @@ test('modifier keys: default mode keeps browser shortcuts and warns; opt-in capt
 // Tiny valid 1x1 red PNG for HUD image tests.
 const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
 
+test('at a larger text size a centred line has the whole window, and one that fits stands where it always stood', async () => {
+  const browser = await launch(), web = path.join(import.meta.dirname, '../web');
+  try {
+    for (const [width, height] of [[390, 844], [1280, 720]]) {
+      const page = await browser.newPage({ viewport: { width, height } });
+      // The page's own style, letters and words, without a game behind them.
+      await page.route('http://words.test/**', (r) => {
+        const name = new URL(r.request().url()).pathname.slice(1), body = fs.readFileSync(path.join(web, name));
+        return r.fulfill({ contentType: { html: 'text/html', js: 'text/javascript', ttf: 'font/ttf' }[name.split('.').pop()], body: name === 'index.html' ? body.toString().replace(/<script.*<\/script>/, '') : body });
+      });
+      await page.goto('http://words.test/index.html');
+      const told = await page.evaluate(async ({ width, height }) => {
+        const { Words } = await import('./words.js'), place = document.querySelector('#words'), w = new Words(place), told = [];
+        await document.fonts.load('600 20px Letters');
+        const show = (scale, line) => { w.scale = scale; w.show(line, width, height); return place.firstElementChild; };
+        const at = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
+        const says = 'Space to try the afternoon again, R for a new game', one = at(show(1, `text t 0 20 4 ffffffff ${says}`))[2] / 4;      // its width for each bit of its size
+        for (const scale of [1, 1.25, 1.5]) {
+          for (const corner of ['t', 'c', 'b']) for (const x of [0, 5, -5]) {
+            // Letters of the same height in the usual size, where no line ever breaks: it has to lie just like that.
+            const size = (width * 0.75) / one / scale, whole = at(show(1, `text ${corner} ${x} 20 ${size * scale} ffffffff ${says}`)), now = at(show(scale, `text ${corner} ${x} 20 ${size} ffffffff ${says}`));
+            if (whole[2] < width * 0.6 || now.some((n, i) => Math.abs(n - whole[i]) > 0.5)) told.push(`${scale}x ${corner} ${x}: lies at ${now.map(Math.round)} and not at ${whole.map(Math.round)}`);
+          }
+          for (const corner of ['tl', 't', 'tr', 'l', 'c', 'r', 'bl', 'b', 'br']) {
+            const e = show(scale, `text ${corner} 6 20 4 ffffffff Best 1:07.52`), now = at(e);
+            Object.assign(e.style, { width: '', textAlign: '' });      // as the page lays out a line by itself
+            if (`${now}` !== `${at(e)}`) told.push(`${scale}x ${corner}: one that fits stands at ${now} and not at ${at(e)}`);
+            w.clear();
+          }
+          if (scale === 1) continue;      // there a line never breaks
+          const rowsOf = (e) => { const all = document.createRange(); all.selectNodeContents(e); return [...all.getClientRects()].filter((r) => r.width > 20); };      // without the space at which it breaks
+          const long = `${(width * 1.4) / one / scale} ffffffff ${says}`, seen = rowsOf(show(scale, `text t 0 20 ${long}`));
+          if (seen.length !== 2 || seen.some((r) => r.left < 0 || r.right > width || Math.abs((r.left + r.right) / 2 - width / 2) > 8)) told.push(`${scale}x: the rows of one that is too long go ${seen.map((r) => `from ${Math.round(r.left)} to ${Math.round(r.right)}`).join(', ')}`);
+          for (const [left, right] of [[50, 0], [0, 50]]) for (const x of [0, 5, -5]) {      // a phone held sideways has its notch on one side
+            w.edges = { left, top: 0, right, bottom: 0 };
+            for (const r of rowsOf(show(scale, `text t ${x} 20 ${long}`))) if (r.left < left - 0.5 || r.right > width - right + 0.5) told.push(`${scale}x ${x}: a row from ${Math.round(r.left)} to ${Math.round(r.right)} lies under the notch of ${left || right} ${left ? 'left' : 'right'}`);
+          }
+          w.edges = null;
+        }
+        return told;
+      }, { width, height });
+      assert.deepEqual(told, [], `${width}x${height}`);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
 test('icons and images reuse DOM elements across text/order/type updates, handle dim, missing/broken files once, and ignore stale loads after reset', async () => {
   const g = game(({ swap }) => {
     swap('game/web.blood', 'text b 0 4 6 ffcc00ff <b>not bold</b>',
@@ -1465,6 +1519,46 @@ pub fn c_heard(_h: u64, mut out: [u8]) -> u32 { copy_out(mut out, "play hit 1 1\
     await page.keyboard.press('KeyM');
     assert.equal(await mute(), 'on');
   } finally { await browser.close(); await o.end(); g.end(); }
+});
+
+// What the kit's example draws into on low, in bytes, in a window of 640 x 360. Low is where a page goes when the card's memory ran out, by itself or by the link: whoever makes this more takes
+// the way back from somebody. It was the same before low drew its depth first. Less is welcome: then write the new number.
+const LOW_SCREENS = 12697736;
+test('low needs no more memory for its pictures than it did, by hand, by the page itself and by the link', async () => {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-low-')), at = kitGame(top, 'low'), g = { at, file: (n) => path.join(at, n) }, browser = await launch();
+  let o;
+  try {
+    o = await start(g);
+    const open = async (query, failures) => {
+      const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+      await page.addInitScript((times) => {
+        const pop = GPUDevice.prototype.popErrorScope, end = GPUDevice.prototype.destroy;
+        let left = location.search.includes('level=low') ? 0 : times;
+        window.ended = 0;
+        GPUDevice.prototype.popErrorScope = async function () { const error = await pop.call(this); return left-- > 0 ? new GPUOutOfMemoryError('out of space') : error; };
+        GPUDevice.prototype.destroy = function () { window.ended += 1; return end.call(this); };
+      }, failures);
+      await page.goto(o.url + query);
+      return page;
+    };
+    const taken = async (page) => {
+      assert.ok(await until(() => page.evaluate(() => !document.querySelector('#loading') && !!window.orcStats)), await page.locator('body').innerText());
+      return page.evaluate(() => ({ screens: window.orcStats().memory.screenBytes, size: `${document.querySelector('canvas').width} x ${document.querySelector('canvas').height}`, ended: window.ended, stopped: !document.querySelector('#stop').hidden }));
+    };
+    const good = { screens: LOW_SCREENS, size: '640 x 360', ended: 0, stopped: false };
+    const hand = await open('?level=low', 0);
+    assert.deepEqual(await taken(hand), good, 'low by hand');
+    await hand.close();
+    // the card of the first try has to be given back before the second one begins
+    const own = await open('', 1);
+    assert.deepEqual(await taken(own), { ...good, ended: 1 }, 'the page\'s own second try');
+    await own.close();
+    const asked = await open('?level=medium', 1), link = asked.locator('#stop a', { hasText: 'Open in lower quality' });
+    await link.waitFor({ timeout: 60000 });
+    await link.click();
+    await asked.waitForURL(/level=low/);
+    assert.deepEqual(await taken(asked), good, 'low by the link');
+  } finally { await browser.close(); await o?.end(); throwAway(top); }
 });
 
 test('only an unrequested level may fall back, once, before the first step', async () => {
