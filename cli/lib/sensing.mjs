@@ -450,9 +450,9 @@ export function gather(s, near) {
   // for what could not be worked out by its points
   const dark = darkness(v.look, v.lamps, now.filter((g) => g.stands === null).map((g) => ({ name: g.name, at: g.at, high: g.told?.high ?? 1 })));
   if (dark) notSure.push(dark);
-  // of each name the nearest
-  const faint = [...new Map([...v.faint].sort((a, b) => b.far - a.far).map((g) => [g.name, g])).values()].sort((a, b) => a.far - b.far);
-  if (faint.length) notSure.push(`whether one can make out ${faint.slice(0, 6).map((g) => `${g.name} (${where(placed(g))})`).join(', ')}${faint.length > 6 ? ` and ${faint.length - 6} more` : ''}: little of it stands out from what is behind it`);
+  // Of each name the nearest. First all those of which none is in sight, for they are told nowhere else; of the others six at most.
+  const faint = [...new Map([...v.faint].sort((a, b) => b.far - a.far).map((g) => [g.name, g])).values()].sort((a, b) => a.far - b.far), seenToo = new Set(inSight.map((t) => t.name)), alone = faint.filter((g) => !seenToo.has(g.name)), too = faint.filter((g) => seenToo.has(g.name)), rest = too.slice(Math.max(0, 6 - alone.length));
+  if (faint.length) notSure.push(`whether one can make out ${[...alone, ...too].slice(0, faint.length - rest.length).map((g) => `${g.name} (${where(placed(g))})`).join(', ')}${rest.length ? ` and more ${rest.slice(0, 6).map((g) => g.name).join(', ')}${rest.length > 6 ? ` and ${rest.length - 6} others` : ''}` : ''}: little of it stands out from what is behind it`);
   if (v.figures) notSure.push(`the outline of ${v.figures === 1 ? 'the figure' : `the ${v.figures} figures`}: each counts as a slim box`);
   const glass = v.passed.filter((x) => x.glass).length, own = v.passed.length - glass;
   if (!v.exact) notSure.push('directions, should the picture look past the middle: this game has no orc_inspect');

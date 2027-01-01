@@ -1060,6 +1060,18 @@ test('no row, nothing in front and nothing below gives away the name of what is 
   s.view.dim = [lever];
   assert.equal(calledHere(s, k), 'something too dark to make out');
 });
+test('of what one may make out every name is told that is not in sight anyway', async () => {
+  const s = inLight(() => {});
+  await moment(s);
+  const one = s.view.now.find((g) => g.name === 'key'), names = ['anvil', 'bucket', 'candle', 'drum', 'egg', 'fork', 'goblet', 'horn'];
+  // eight that stand nowhere else, farther away than two that are in sight as well
+  s.view.faint = [...['key', 'rusty lever'].map((name) => ({ ...one, name, far: 1 })), ...names.map((name, i) => ({ ...one, name, told: null, far: 20 + i }))];
+  const said = gather(s).notSure.find((x) => x.startsWith('whether one can make out'));
+  for (const name of names) assert.match(said, new RegExp(`\\b${name} \\(`));
+  assert.match(said, / and more key, rusty lever: little of it/);
+  s.view.faint = s.view.faint.slice(0, 4);
+  assert.match(gather(s).notSure.find((x) => x.startsWith('whether one can make out')), /^whether one can make out anvil \([^)]*\), bucket \([^)]*\), key \([^)]*\), rusty lever \([^)]*\): little of it/);
+});
 test('night vision lights the dark, and the heat view judges nobody by light', async () => {
   let low = 1, without;
   const dim = (sun) => { for (let i = IN_SUN.light; i < IN_SUN.maps; i++) sun[i] *= low; }, sees = (d) => d.inSight.some((t) => t.name === 'key');
