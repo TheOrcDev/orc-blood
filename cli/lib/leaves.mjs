@@ -1,5 +1,5 @@
 // Where a cut-out has its holes, as the card sees it: for orc sense, which would otherwise take a twig's whole card for a wall.
-import { numbers, readGlb } from './glb.mjs';
+import { readGlb } from './glb.mjs';
 import { dotsOf } from './png.mjs';
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x)), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, part = (x) => x - Math.floor(x);
@@ -28,13 +28,7 @@ export function holesOf(bytes) {
     if (pictures.size !== 1 || !says(cut[0]).baseColorTexture) return null;
     const open = (t) => { const v = json.bufferViews[json.images[json.textures[t.index].source].bufferView]; return dotsOf(bin.subarray(v.byteOffset ?? 0, (v.byteOffset ?? 0) + v.byteLength), undefined, 4); };
     const colour = open(says(cut[0]).baseColorTexture), year = /^season_leaves/.test(cut[0].name ?? '') && says(cut[0]).metallicRoughnessTexture;
-    // corners that let something through themselves change the edge from place to place
-    if (!year) for (const p of json.meshes.flatMap((m) => m.primitives)) {
-      const c = json.materials[p.material]?.alphaMode === 'MASK' ? p.attributes.COLOR_0 : undefined;
-      if (c !== undefined && json.accessors[c].type === 'VEC4' && numbers({ json, bin }, c, 'colours').some((x, i) => i % 4 === 3 && x < 0.999)) return null;
-    }
-    const through = clamp(says(cut[0]).baseColorFactor?.[3] ?? 1, 0, 1);
-    return { wide: colour.wide, high: colour.high, alpha: sizesOf(colour, 3), turn: year ? sizesOf(open(year), 2) : null, least: through ? (cut[0].alphaCutoff ?? 0.5) / through : 2 };
+    return { wide: colour.wide, high: colour.high, alpha: sizesOf(colour, 3), turn: year ? sizesOf(open(year), 2) : null, least: cut[0].alphaCutoff ?? 0.5 };
   } catch { return null; }
 }
 
@@ -47,9 +41,10 @@ const edgeIn = (u, v, size, wide, card) => {
 };
 const hue = (own, card) => 0.5 + 0.5 * Math.sin(own * 5 + card * 61);
 
-/** Whether a cut-out covers a point: `u`, `v` in its picture, `size` how many times its dots halve to one dot of the screen, `card` the twig's own number, `year` 0.5 in summer. */
-export function covers(h, u, v, size, card, year) {
-  if (!h.turn) return at(h.alpha, u, v, size) >= h.least;
+/** Whether a cut-out covers a point: `u`, `v` in its picture, `size` how many times its dots halve to one dot of the screen, `card` the twig's own number, `year` 0.5 in summer,
+ *  `least` how much has to be there, for a corner may let something through itself. */
+export function covers(h, u, v, size, card, year, least = h.least) {
+  if (!h.turn) return at(h.alpha, u, v, size) >= least;
   const shoot = v > 0.501, texels = 2 ** Math.max(size, 0), low = Math.max(size, 0);
   if (shoot && year >= 0.34 + 0.08 * card && year < 0.72 + 0.1 * card) return false;
   const winter = year < 0.2, spring = year >= 0.2 && year < 0.46, edge = 0.5 - (0.5 + (0.06 + 0.88 * edgeIn(u, v, Math.round(low), h.wide, card) - 0.5) * smooth(0.7, 2.2, low));

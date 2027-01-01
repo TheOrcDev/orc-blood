@@ -30,7 +30,7 @@ export class Reader {
   constructor() { this.shapes = new Map(); this.buffers = new Map(); this.pipelines = new Map(); this.draws = []; this.people = []; this.passed = new Map(); this.laid = new Set(); this.known = false; }
   feed(stream) {
     const w = new Uint32Array(stream.buffer, stream.byteOffset, stream.length >> 2);
-    let light = false, pipeline = 0, corners = 0, indices = 0, things = false, begun = false, skin = 0, list = -1;
+    let light = false, pipeline = 0, corners = 0, indices = 0, things = false, begun = false, skin = 0, list = -1, cuts = [];
     for (let p = 0; p < w.length;) {
       const op = w[p], n = w[p + 1], a = p + 2;
       p = a + n;
@@ -43,17 +43,17 @@ export class Reader {
         light = false;
         for (let i = 0; i < w[a]; i++) if (w[a + 2 + i * 8] === LIGHT) light = true;
         if (light && !begun) { begun = this.known = true; this.draws = []; this.people = []; this.passed = new Map(); this.laid = new Set(); }
-        corners = indices = skin = 0; things = false; list = -1;
+        corners = indices = skin = 0; things = false; list = -1; cuts = [];
       } else if (op === OPS.USE_PIPELINE) pipeline = w[a];
-      else if (op === OPS.VERTICES) { if (w[a] === 0) corners = w[a + 1]; if (w[a] === 1) { things = w[a + 1] === THINGS; skin = w[a + 1]; } if (w[a] === 2) list = w[a + 1] === CREW + 3 ? w[a + 2] : -1; }
+      else if (op === OPS.VERTICES) { if (w[a] === 0) corners = w[a + 1]; if (w[a] === 1) { things = w[a + 1] === THINGS; skin = w[a + 1]; } if (w[a] > 1) cuts[w[a]] = w[a + 1]; if (w[a] === 2) list = w[a + 1] === CREW + 3 ? w[a + 2] : -1; }
       else if (op === OPS.INDICES) indices = w[a];
       else if (op === OPS.DRAW && light && LAID_AS[pipeline % OWN_LIGHT]) this.laid.add(LAID_AS[pipeline % OWN_LIGHT]);
       else if (op === OPS.DRAW_INDEXED && light && corners) {
         // glass hides nothing, and figures have corners of another form
         const how = this.pipelines.get(pipeline);
-        if (!things && !how?.blend && list >= 0) this.people.push({ corners, skin, indices, count: w[a], many: w[a + 1], from: w[a + 2], first: list / 12 + w[a + 4], cull: how?.cull ?? 1, loose: pipeline % OWN_LIGHT >= CUT_FIGURES && pipeline % OWN_LIGHT < CUT_FIGURES + 20 });
+        if (!things && !how?.blend && list >= 0) this.people.push({ corners, skin, indices, count: w[a], many: w[a + 1], from: w[a + 2], first: list / 12 + w[a + 4], cull: how?.cull ?? 1, cuts: cuts[3], loose: pipeline % OWN_LIGHT >= CUT_FIGURES && pipeline % OWN_LIGHT < CUT_FIGURES + 20 });
         if (!things || how?.blend) this.passed.set(corners, how?.blend ? 'glass' : 'other');
-        else this.draws.push({ corners, indices, count: w[a], many: w[a + 1], from: w[a + 2], base: w[a + 3] | 0, first: w[a + 4], cull: how?.cull ?? 1, loose: loose(pipeline) });
+        else this.draws.push({ corners, indices, count: w[a], many: w[a + 1], from: w[a + 2], base: w[a + 3] | 0, first: w[a + 4], cull: how?.cull ?? 1, cuts: cuts[2], loose: loose(pipeline) });
       }
     }
   }
@@ -125,7 +125,7 @@ export function posed(reader, nameOf) {
       }
       const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
       for (let k = d.from; k < d.from + d.count; k++) for (let n = 0; n < 3; n++) { const at = mesh.corners[all[k] * CORNER + n]; if (at < lo[n]) lo[n] = at; if (at > hi[n]) hi[n] = at; }
-      if (lo[0] <= hi[0]) out.push({ name: nameOf(d.corners), number, lo, hi, draw: { mesh, body: true, from: d.from, count: d.count, base: 0, cull: d.cull, loose: d.loose } });
+      if (lo[0] <= hi[0]) out.push({ name: nameOf(d.corners), number, lo, hi, draw: { mesh, body: true, from: d.from, count: d.count, base: 0, cull: d.cull, cuts: d.cuts, loose: d.loose } });
     }
   }
   return out;
@@ -155,7 +155,8 @@ const STILL = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 /** Paints one placed shape. `depth` holds 1 / distance (larger is nearer), `put(point, nearness)` is told of each point it covers in front. */
 let room = new Float32Array(3 * 4096);
 export function paint(reader, one, v, put) {
-  const holes = one.holes ?? null;
+  // beside each corner of a plain cut-out stands how much of it is there, and how much there has to be (cut.blood)
+  const holes = one.holes ?? null, cut = holes && !holes.turn ? reader.buffers?.get(one.draw.cuts) : undefined, there = cut && new Float32Array(cut.buffer);
   const { corners, indices } = reader.mesh(one.draw), { rows: r, draw } = one, many = corners.length / CORNER | 0, { ahead: h, right: g, up: u, fx, near, wide, high } = v;
   if (room.length < many * 3) room = new Float32Array(many * 4);
   const c = room;
@@ -166,8 +167,8 @@ export function paint(reader, one, v, put) {
   }
   const cx = wide / 2, cy = high / 2;
   // the three corners in the picture of a cut-out, each divided by how far it is: so they can be mixed on the screen
-  const on = new Float64Array(6);
-  let card = 0;
+  const on = new Float64Array(6), solid = [1, 1, 1];
+  let card = 0, least = holes?.least;
   const flat = (x0, y0, w0, x1, y1, w1, x2, y2, w2) => {
     // clockwise on a screen whose y goes down is against the clock seen from the front
     const area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
@@ -188,7 +189,7 @@ export function paint(reader, one, v, put) {
       const b0 = ((x1 - px) * (y2 - py) - (x2 - px) * (y1 - py)) * s, b1 = ((x2 - px) * (y0 - py) - (x0 - px) * (y2 - py)) * s, b2 = 1 - b0 - b1;
       if (b0 < 0 || b1 < 0 || b2 < 0) continue;
       const w = b0 * w0 + b1 * w1 + b2 * w2;
-      if (holes && !covers(holes, (b0 * on[0] + b1 * on[2] + b2 * on[4]) / w, (b0 * on[1] + b1 * on[3] + b2 * on[5]) / w, size, card, one.year)) continue;
+      if (holes && !covers(holes, (b0 * on[0] + b1 * on[2] + b2 * on[4]) / w, (b0 * on[1] + b1 * on[3] + b2 * on[5]) / w, size, card, one.year, there ? least * w / (b0 * solid[0] + b1 * solid[1] + b2 * solid[2]) : least)) continue;
       put(y * wide + x, w);
     }
   };
@@ -201,22 +202,22 @@ export function paint(reader, one, v, put) {
     if (z[0] >= near && z[1] >= near && z[2] >= near) {
       const [A, B, C] = t.map((i) => to(c[i * 3], c[i * 3 + 1], c[i * 3 + 2]));
       if (Math.max(A[0], B[0], C[0]) < 0 || Math.min(A[0], B[0], C[0]) > wide || Math.max(A[1], B[1], C[1]) < 0 || Math.min(A[1], B[1], C[1]) > high) continue;
-      if (holes) { for (let n = 0; n < 3; n++) { on[n * 2] = corners[t[n] * CORNER + 6] / z[n]; on[n * 2 + 1] = corners[t[n] * CORNER + 7] / z[n]; } card = corners[t[0] * CORNER + 13]; }
+      if (holes) { for (let n = 0; n < 3; n++) { on[n * 2] = corners[t[n] * CORNER + 6] / z[n]; on[n * 2 + 1] = corners[t[n] * CORNER + 7] / z[n]; if (there) solid[n] = there[t[n] * 2] / z[n]; } card = corners[t[0] * CORNER + 13]; if (there) least = there[t[0] * 2 + 1]; }
       flat(...A, ...B, ...C);
       continue;
     }
-    if (holes) card = corners[t[0] * CORNER + 13];
+    if (holes) { card = corners[t[0] * CORNER + 13]; if (there) least = there[t[0] * 2 + 1]; }
     // cut at the near plane
     poly.length = 0;
     for (let i = 0; i < 3; i++) {
       const p = t[i] * 3, q = t[(i + 1) % 3] * 3, zp = c[p + 2], zq = c[q + 2];
       const P = t[i] * CORNER + 6, Q = t[(i + 1) % 3] * CORNER + 6;
-      if (zp >= near) poly.push([...to(c[p], c[p + 1], zp), corners[P] / zp, corners[P + 1] / zp]);
-      if ((zp >= near) !== (zq >= near)) { const m = (near - zp) / (zq - zp); poly.push([...to(c[p] + (c[q] - c[p]) * m, c[p + 1] + (c[q + 1] - c[p + 1]) * m, near), (corners[P] + (corners[Q] - corners[P]) * m) / near, (corners[P + 1] + (corners[Q + 1] - corners[P + 1]) * m) / near]); }
+      if (zp >= near) poly.push([...to(c[p], c[p + 1], zp), corners[P] / zp, corners[P + 1] / zp, there ? there[t[i] * 2] / zp : 1]);
+      if ((zp >= near) !== (zq >= near)) { const m = (near - zp) / (zq - zp); poly.push([...to(c[p] + (c[q] - c[p]) * m, c[p + 1] + (c[q + 1] - c[p + 1]) * m, near), (corners[P] + (corners[Q] - corners[P]) * m) / near, (corners[P + 1] + (corners[Q + 1] - corners[P + 1]) * m) / near, there ? (there[t[i] * 2] + (there[t[(i + 1) % 3] * 2] - there[t[i] * 2]) * m) / near : 1]); }
     }
     for (let i = 1; i + 1 < poly.length; i++) {
       const three = [poly[0], poly[i], poly[i + 1]];
-      if (holes) for (let n = 0; n < 3; n++) { on[n * 2] = three[n][3]; on[n * 2 + 1] = three[n][4]; }
+      if (holes) for (let n = 0; n < 3; n++) { on[n * 2] = three[n][3]; on[n * 2 + 1] = three[n][4]; solid[n] = three[n][5]; }
       flat(...three[0].slice(0, 3), ...three[1].slice(0, 3), ...three[2].slice(0, 3));
     }
   }

@@ -118,6 +118,16 @@ test('leaves have holes: what is behind them is in sight, as far as the card sho
   assert.ok(closed.unsure && closed.wall === 0, 'a card whose picture can\'t be read counts as closed, and that isn\'t sure');
   assert.ok(!open.unsure && Math.abs(open.twig / closed.twig - 0.5) < 0.03, `half of the card has to be there: ${open.twig} of ${closed.twig}`);
   assert.ok(open.wall > 0.1 * closed.twig, `the wall has to be in sight through the other half: ${open.wall}`);
+  // how much of a corner is there, and how much there has to be, stand beside it in the stream (cut.blood)
+  const cut = fs.readFileSync(path.join(REPO, 'kit/plain/cut.blood'), 'utf8');
+  for (const rule of ['b.push_u32_le((alpha * cut.0).to_bits())\n    b.push_u32_le(cut.1.to_bits())', 'if (paint.a * p.mask.z < p.mask.w)']) assert.ok(cut.includes(rule), `kit/plain/cut.blood says it in another way now: ${rule}. Change paint in cli/lib/seen.mjs with it`);
+  const thin = { wide: 8, high: 8, of: new Float32Array(64).fill(0.5) }, faint = (left, right, z = -4) => {
+    const r = new Reader(), twig = one('twig', z, 1, true); twig.draw.cuts = 9;
+    r.mesh = () => card(0.5); r.buffers.set(9, new Uint8Array(Float32Array.from([left, right, right, left].flatMap((x) => [x, 0.3])).buffer)); r.placed = () => [twig];
+    return picture(r, camera, (n) => n, { holesOf: () => ({ wide: 8, high: 8, alpha: [thin], turn: null, least: 0.9 }) }).things[0].points / closed.twig;
+  };
+  assert.deepEqual([faint(1, 1), faint(0.5, 0.5)], [1, 0], 'half a leaf of which all is there is above 0.3, and one of which half is there is not');
+  assert.ok(Math.abs(faint(1, 0.2) - 0.5) < 0.03, `from corner to corner it gets less: ${faint(1, 0.2)}`);
   // the same twig in summer and in deep winter: blue says that each point of it is a leaf; below lies the bare one, which has nothing here
   const leaf = { wide: 8, high: 8, of: new Float32Array(64).fill(0.5) }, above = { wide: 8, high: 8, of: Float32Array.from({ length: 64 }, (_, p) => (p < 32 ? 1 : 0)) }, year = { wide: 8, high: 8, alpha: [above], turn: [leaf], least: 0.5 };
   assert.ok(covers(year, 0.3, 0.2, 0, 0.5, 0.5) && !covers(year, 0.3, 0.2, 0, 0.5, 0.05) && !covers(year, 0.3, 0.2, 0, 0.5, 0.95), 'leaves are there in summer and gone in winter');
