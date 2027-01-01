@@ -297,9 +297,10 @@ export function validateInspect(v) {
   for (const k of ['thingCount', 'actorCount', 'lampCount', 'lampCap', 'solidCount']) {
     if (!isNonNegInt(v[k])) bad(`${k} must be a non-negative integer`);
   }
-  for (const k of ['seenThingCount', 'selectedLampCount']) {
+  for (const k of ['seenThingCount', 'selectedLampCount', 'rayCount']) {
     if (v[k] !== undefined && !isNonNegInt(v[k])) bad(`${k} must be a non-negative integer`);
   }
+  if (v.raysTruncated !== undefined && typeof v.raysTruncated !== 'boolean') bad('raysTruncated must be a boolean');
   const checkList = (name, maxLen, checkItem) => {
     const arr = v[name];
     if (!Array.isArray(arr)) bad(`${name} must be an array`);
@@ -326,6 +327,13 @@ export function validateInspect(v) {
   checkList('topTriangles', 64, (b, i) => {
     if (typeof b.name !== 'string' || typeof b.kind !== 'string' || !isNonNegInt(b.instances) || !isNonNegInt(b.triangles)) bad(`topTriangles[${i}] needs name, kind, instances, and triangles`);
   });
+  if (v.rays !== undefined) {
+    checkList('rays', 4096, (r, i) => {
+      if (!isVec3(r.from) || !isVec3(r.to) || typeof r.met !== 'boolean') bad(`rays[${i}] needs finite from, to, and boolean met`);
+      if (r.met && (!isVec3(r.normal) || !isNonNegInt(r.which))) bad(`rays[${i}] that met something needs finite normal and which`);
+      if (r.end !== undefined && !isVec3(r.end)) bad(`rays[${i}].end must be a finite 3-number vector`);
+    });
+  }
   return v;
 }
 
@@ -538,7 +546,9 @@ export class Game {
       && v.things.filter((t) => t.meant).length < 2;
     if (!good) throw new GameError('orc_senses does not have the form of the contract', 'See CONTRACT.md for orc_senses.');
     if (v.things.some((t) => [t.name, t.state, ...t.can.flatMap((c) => [c.verb, c.lacks])].some((x) => /[\0-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/.test(x)))) throw new GameError('orc_senses has a word with a control sign or a line end in it', 'Names, states and verbs are plain words.');
-    for (const t of v.things) for (const c of t.can) if (!this.about.actions[c.action]) throw new GameError(`"${c.verb}" for "${t.name}" is action ${c.action}, and the game has ${this.about.actions.length}`, 'Give .can(..) the number the action has in about(), counted from 0.');
+    const twice = v.things.find((t, i) => v.things.findIndex((x) => x.name === t.name) !== i);
+    if (twice) throw new GameError(v.things.some((t) => t.name === twice.name && t.secret) ? 'a secret thing has the name of another one' : `two things are called "${twice.name}", and nobody could tell which is meant`, 'Give each thing a name of its own.');
+    for (const t of v.things) for (const c of t.can) if (!this.about.actions[c.action]) throw new GameError(`${t.secret ? 'what one can do with a secret thing' : `"${c.verb}" for "${t.name}"`} is action ${c.action}, and the game has ${this.about.actions.length}`, 'Give .can(..) the number the action has in about(), counted from 0.');
     return v;
   }
   /** What is to be there again at the next visit: { text }, empty for nothing, or { wrong } with the reason why it can't be kept. */

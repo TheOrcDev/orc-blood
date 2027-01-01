@@ -1,0 +1,169 @@
+/// Picture.arrow_to: each row of the table, a walk once round the camera, and mend.
+namespace kit
+
+priv fn eye() -> Camera { camera(Vec3 {}, AHEAD, 50.0) }
+
+priv fn hud(cam: Camera, arrow: ArrowTo, aspect: f32) -> Picture {
+    let p = Picture.new()
+    p.camera = cam
+    p.arrow_to(arrow)
+    p.place_world_hud(aspect)
+    p
+}
+
+priv fn icons(p: Picture) -> Vec<(f32, f32, f32, str, str)> {
+    let out: Vec<(f32, f32, f32, str, str)> = []
+    let text = p.words.lines().to_owned()
+    for line in text.split("\n") {
+        if !line.starts_with("icon c ") { continue }
+        let parts = line.split(" ")
+        if parts.len() < 7 { continue }
+        let x = (std.num.parse_f64(parts[2]) ?? 0.0).to_f32()
+        let y = (std.num.parse_f64(parts[3]) ?? 0.0).to_f32()
+        let size = (std.num.parse_f64(parts[4]) ?? 0.0).to_f32()
+        let path = ""
+        for k in 6..parts.len() {
+            if k > 6 { path.push(" ") }
+            path.push(parts[k])
+        }
+        out.push((x, y, size, parts[5].clone(), path))
+    }
+    out
+}
+
+test "the place is in the picture: no arrow" {
+    let p = hud(eye(), ArrowTo { at: vec3(0.0, 0.0, -8.0) }, 16.0 / 9.0)
+    assert p.arrows.is_empty() && icons(p).is_empty()
+}
+
+test "in front, but outside: the arrow lies where the line from the middle crosses the rectangle" {
+    for aspect in [16.0f32 / 9.0, 1.0, 9.0 / 16.0] {
+        let arrow = ArrowTo { at: vec3(20.0, 0.0, -8.0) }
+        let p = hud(eye(), arrow, aspect)
+        let got = icons(p)
+        assert got.len() == 1 && p.arrows.is_empty()
+        let (cx, cy, size, _, _) = got[0]
+        assert size == 5.0 && cy.abs() < 0.05 && cx > 0.0
+        let .Some((ax, ay, dx, dy)) = arrow.aim(eye(), aspect) else { assert false ; return }
+        let half_w = if aspect >= 1.0 { 50.0 * aspect } else { 50.0 }
+        let half_h = if aspect >= 1.0 { 50.0 } else { 50.0 / aspect }
+        let margin = 3.0 + 2.5
+        let inner_w = half_w - margin
+        let inner_h = half_h - margin
+        assert (ax.abs() - inner_w).abs() < 0.02 || (ay.abs() - inner_h).abs() < 0.02
+        assert (cx - ax).abs() < 0.01 && (cy - ay).abs() < 0.01
+        assert dx > 0.0 && dy.abs() < 0.001
+    }
+}
+
+test "behind on the left: the arrow is on the left" {
+    let p = hud(eye(), ArrowTo { at: vec3(-8.0, 0.0, 10.0) }, 16.0 / 9.0)
+    let got = icons(p)
+    assert got.len() == 1
+    let (cx, cy, _, _, _) = got[0]
+    assert cx < 0.0 && cy.abs() < 0.05
+}
+
+test "straight behind, so no direction: at the bottom in the middle, pointing down" {
+    let p = hud(eye(), ArrowTo { at: vec3(0.0, 0.0, 10.0) }, 1.0)
+    let got = icons(p)
+    assert got.len() == 1
+    let (cx, cy, _, _, path) = got[0]
+    assert cx.abs() < 0.05 && cy > 0.0
+    // the tip of the triangle is the second point; down is a larger Y on the 100 by 100 field
+    let bits = path.split(" ")
+    assert bits.len() >= 7
+    let y0 = (std.num.parse_f64(bits[2]) ?? 0.0).to_f32()
+    let y1 = (std.num.parse_f64(bits[5]) ?? 0.0).to_f32()
+    let y2 = (std.num.parse_f64(bits[8]) ?? 0.0).to_f32()
+    assert y1 > y0 && y1 > y2
+}
+
+test "the place is the camera's own place: no arrow" {
+    let p = hud(eye(), ArrowTo { at: Vec3 {} }, 16.0 / 9.0)
+    assert icons(p).is_empty()
+}
+
+test "a rectangle that inset leaves empty: the arrow is in the middle of that side" {
+    let p = hud(eye(), ArrowTo { at: vec3(8.0, 0.0, -4.0), inset: 50.0 }, 1.0)
+    let got = icons(p)
+    assert got.len() == 1
+    let (cx, cy, _, _, _) = got[0]
+    assert cx > 40.0 && cy.abs() < 0.05
+}
+
+test "size or inset below 0 or not finite, or no real place: no arrow" {
+    let cam = eye()
+    let at = vec3(20.0, 0.0, -8.0)
+    for arrow in [
+        ArrowTo { at, size: -1.0 },
+        ArrowTo { at, size: 0.0 },
+        ArrowTo { at, size: std.f32.NAN },
+        ArrowTo { at, inset: -0.5 },
+        ArrowTo { at, inset: std.f32.NAN },
+        ArrowTo { at: vec3(std.f32.NAN, 0.0, -8.0) },
+        ArrowTo { at: vec3(0.0, std.f32.INFINITY, -8.0) },
+    ] {
+        assert hud(cam, arrow, 1.0).words.lines().is_empty()
+        assert arrow.aim(cam, 1.0).is_none()
+    }
+}
+
+test "more than 16: the first 16 in the order of the calls" {
+    let p = Picture.new()
+    p.camera = eye()
+    let white = Color { r: 255, g: 255, b: 255 }
+    let red = Color { r: 224, g: 32, b: 32 }
+    for _ in 0..16u32 { p.arrow_to(ArrowTo { at: vec3(20.0, 0.0, -8.0), color: white }) }
+    for _ in 0..8u32 { p.arrow_to(ArrowTo { at: vec3(-20.0, 0.0, -8.0), color: red }) }
+    p.place_world_hud(16.0 / 9.0)
+    let got = icons(p)
+    assert got.len() == 16 && p.arrows.is_empty()
+    for i in 0..got.len() {
+        assert got[i].3 == "FFFFFFFF" && got[i].0 > 0.0
+    }
+}
+
+test "place_world_hud returns at once when labels, bars and arrows are empty" {
+    let p = Picture.new()
+    p.words.text(.TopLeft, 3.0, 3.0, 5.0, rgb(0xFFFFFF), "Hi")
+    let before = p.words.lines().to_owned()
+    p.place_world_hud(16.0 / 9.0)
+    assert p.words.lines() == before
+}
+
+test "a place that goes once round the camera never jumps except past straight behind" {
+    let cam = eye()
+    let aside = camera_beside(Vec3 {}, AHEAD, 50.0, 0.5)
+    for (camera, aspect) in [(cam, 16.0f32 / 9.0), (cam, 1.0), (cam, 9.0 / 16.0), (aside, 16.0 / 9.0)] {
+        let last: Option<(f32, f32)> = .None
+        let placed = camera.placed(aspect)
+        for k in 0..360u32 {
+            let a = k.to_f32() * std.f32.PI / 180.0
+            let at = way_of(a, 0.0).times(10.0)
+            let d = at.minus(placed.at)
+            let side = d.dot(placed.right())
+            let lift = -d.dot(placed.up)
+            // past the point straight behind the arrow jumps; start the walk again there
+            if d.dot(placed.ahead) < 0.0 && side * side + lift * lift < 4.0 { last = .None ; continue }
+            let aimed = ArrowTo { at }.aim(camera, aspect)
+            let now: Option<(f32, f32)> = if aimed is .Some((x, y, _, _)) { .Some((x, y)) } else { .None }
+            if last is .Some((lx, ly)) && now is .Some((x, y)) {
+                let jump = (x - lx).abs().max((y - ly).abs())
+                assert jump <= 4.0
+            }
+            last = now
+        }
+    }
+}
+
+test "Picture.mend drops arrows that are no number, as it does for labels" {
+    let p = Picture.new()
+    p.arrow_to(ArrowTo { at: vec3(std.f32.NAN, 0.0, -8.0) })
+    p.arrow_to(ArrowTo { at: vec3(8.0, 0.0, -8.0) })
+    p.arrow_to(ArrowTo { at: vec3(0.0, 0.0, -8.0), size: std.f32.INFINITY })
+    let cam = p.camera
+    let why = p.mend(cam)
+    assert why.contains("Arrow 0") && why.contains("stands at") && p.arrows.len() == 1
+    assert p.arrows[0].at.x == 8.0
+}
