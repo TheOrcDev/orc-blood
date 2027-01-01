@@ -218,6 +218,7 @@ fn Cast.march(mut c: Cast, mut q: kit.Picture, mut p: Painter) {
                 if depth < q.camera.near || rel.dot(right).abs() > half * c.aspect + radius || rel.dot(q.camera.up).abs() > half + radius { continue }
             }
             c.marches[k].walkers += 1
+            c.low = c.low.min(at.y - a.tall * c.marches[k].extent)
             let lift = ((h - 22.0) / 45.0).clamp(0.0, 1.0)
             let tint = a.color.light().times(1.0 + lift * 0.18)
             let fade = if edge > 0.0 { ((h / edge - 0.8) * 5.0).clamp(0.0, 1.0) } else { 1.0f32 }

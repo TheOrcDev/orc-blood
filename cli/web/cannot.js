@@ -20,3 +20,21 @@ export function cannotDraw({ ua = '', touch = 0, none = true } = {}) {
   if (chromebook) return 'This browser has no WebGPU, which the game needs: bring ChromeOS up to date, or open this page on another computer.';
   return `This browser has no WebGPU, which the game needs: open this page in a current Chrome or Edge${mac ? ', or in Safari on macOS 26 or newer.' : /Windows/.test(ua) ? ', on Windows 10 or newer.' : '.'}`;
 }
+
+/** The stop page where the browser has WebGPU and gives no card, also when asked again: { title, text }. `seen` and `name` come from card.js.
+ *  `later`: whether the page tries once more by itself. */
+export function noCard({ ua = '', touch = 0, seen = 'none', name = null, later = false } = {}) {
+  const general = cannotDraw({ ua, touch, none: false });
+  // A phone, a tablet or a headset has neither settings nor a driver to look after.
+  if (/^This device/.test(general)) return { title: 'This game can’t start here', text: general };
+  const mac = /Macintosh/.test(ua), chromebook = /CrOS/.test(ua), linux = /Linux/.test(ua) && /Chrome\//.test(ua);
+  const again = 'Close the browser completely and open it again.', fresh = `bring the browser and ${mac ? 'macOS' : chromebook ? 'ChromeOS' : 'the graphics driver'} up to date`, soon = later ? ' This page tries once more by itself in two minutes.' : '';
+  if (seen === 'held') {
+    return {
+      title: 'Your browser keeps the graphics card to itself',
+      text: `It sees ${name ? `the card (${name})` : 'a card'} and doesn’t let the game use it. ${linux ? `On Linux, Chrome may need two switches for that: open chrome://flags and set “Unsafe WebGPU Support” and “Vulkan” to Enabled. If they are, it helps after a crash to close the browser completely and open it again.` : `That often happens after a crash. ${again} If you still see this, ${fresh}.`}${soon}`,
+    };
+  }
+  if (seen === 'soft') return { title: 'Your browser draws without the graphics card', text: `That often happens after a crash. ${again} If you still see this, turn on hardware acceleration (also called graphics acceleration) in its settings.${soon}` };
+  return { title: 'Your browser finds no graphics card', text: `After a crash it may keep the card back for two minutes. If it stays like this, close the browser completely and open it again, turn on hardware acceleration (also called graphics acceleration) in its settings, and ${fresh}. A remote or virtual computer may have no card at all.${soon}` };
+}

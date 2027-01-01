@@ -18,10 +18,35 @@ expect lamp = true
 expect waits = false
 tap coin
 expect paid = false
+# the player types: the words go to her whole, and no rule changes
+type runa WHO ARE YOU, and do you like cats?
+wait 2
+expect waits = true
+tell answer runa 3 Herons. Cats don't row.
+wait 1s
+expect lost = false
+expect bell = false
+# no answer comes, and that is no answer
+type runa And dogs?
+wait 2
+tell answer runa 4
+wait 1s
+expect lost = true
+# away in the middle of an answer: nobody waits for it any more
+type runa Are you ever afraid out there?
+wait 10
+leave runa
+wait 2
+expect waits = false
+expect away = true
 tap bell
-tell answer runa 3
+expect bell = false
+tap speak
+expect away = false
+tap bell
+tell answer runa 6
 wait 1s
 tap coin
-tell answer runa 4
+tell answer runa 7
 until rowing >= 1 within 2s
 until state = won within 6s

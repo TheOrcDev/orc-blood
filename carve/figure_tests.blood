@@ -109,6 +109,69 @@ test "both sides of a figure do the same, half a round apart" {
     }
 }
 
+test "the hand follows the forearm a little later, on either side and through the end of the round" {
+    let r = whole(person())?
+    let (l, h, n) = (index(r, "arm.L.hand"), index(r, "arm.R.hand"), r.names.len())
+    let along = v(r.bones[l].at).sub(v(r.bones[l - 1].at)).unit()
+    for t in [tracked(r, "Walk", .Walk, 1.3)?, tracked(r, "Run", .Trot, 3.2)?] {
+        let round = t.moments - 1
+        let (fore, hand): (Vec<f32>, Vec<f32>) = ([], [])
+        let most: f32 = 0.0
+        for k in 0..round {
+            let (a, b) = (t.turns[k * n + l], t.turns[(k + round / 2) % round * n + h])
+            assert apart(a, Turn { x: b.x, y: -b.y, z: -b.z, w: b.w }) < 0.2
+            most = high(most, apart(a, Turn {}))
+            let all = put_together(r, t, k)
+            let (u, tip) = (all[l - 1].q.of(along), all[l].q.of(along))
+            fore.push(std.f32.atan2(u.z, -u.y))
+            hand.push(std.f32.atan2(tip.z, -tip.y))
+        }
+        let later = part(wave_of(hand).1 - wave_of(fore).1)
+        assert most > 10.0 && most < 22.2 && later > 0.01 && later < 0.1
+        for j in [l, h] { assert same_turn(t.turns[j], t.turns[round * n + j]) }
+    }
+}
+
+test "a hand comes after what its arm really does, and what hangs on a hand stays on it" {
+    let lines = person()
+    lines.push(Line { name: "ribbon", on: "arm.L", does: .Follow, points: [(0.22, 0.76, 0.03), (0.22, 0.75, -0.12)], thick: 0.02 })
+    let (r, tied) = (whole(person())?, whole(lines)?)
+    // an author has the right arm wave: its hand goes along with that, and the left one doesn't care
+    let (plain, waves) = (tracked(r, "Go", .Walk, 1.3)?, tracked(r, "Wave", .Walk, 1.3, [.Swing("arm.R.lower", (25.0, 0.0, 0.0), 2, 0.2)])?)
+    let other: f32 = 0.0
+    for k in 0..plain.moments {
+        let (left, right) = (k * r.names.len() + index(r, "arm.L.hand"), k * r.names.len() + index(r, "arm.R.hand"))
+        assert apart(plain.turns[left], waves.turns[left]) < 0.5
+        other = high(other, apart(plain.turns[right], waves.turns[right]))
+    }
+    assert other > 4.0
+    let run = tracked(tied, "Run", .Trot, 3.2)?
+    for k in 0..run.moments { assert run.by[k * tied.names.len() + index(tied, "ribbon")].length() < 0.00001 }
+}
+
+test "a hand that holds stays in line even when the other swings" {
+    let r = whole(person())?
+    let a: Do = .Hold("arm.L", "chest", (0.10, -0.05, 0.30))
+    let b: Do = .Hold("arm.R", "chest", (-0.05, -0.10, 0.30))
+    let (l, h) = (index(r, "arm.L.hand"), index(r, "arm.R.hand"))
+    for (t, free) in [
+        (tracked(r, "Left", .Walk, 1.3, [a.clone()])?, h),
+        (tracked(r, "Right", .Trot, 3.2, [b.clone()])?, l),
+        (tracked(r, "Both", .Trot, 3.2, [a.clone(), b.clone()])?, 0u64),
+        (rested(r, "Idle", [a.clone(), b.clone()])?, 0u64),
+    ] {
+        for j in [l, h] {
+            let most: f32 = 0.0
+            // Near zero the sine of half the angle tells more than the cosine.
+            for k in 0..t.moments {
+                let q = t.turns[k * r.names.len() + j]
+                most = high(most, at3(q.x, q.y, q.z).length())
+            }
+            if free == j { assert most > 0.035 } else { assert most < 0.000001 }
+        }
+    }
+}
+
 priv fn why(lines: Vec<Line>, speed: f32) -> str {
     try { let r = rig(Figure { lines: lines.clone(), moves: [] })? ; let _ = tracked(r, "Go", .Walk, speed)? ; "" } catch { Error { detail, .. } => detail }
 }
@@ -438,7 +501,7 @@ test "free arms go against the leg of their side, further back than ahead, and t
                     assert at3(wrist[i].x - hips[i].x, 0.0, wrist[i].z - hips[i].z).length() > 0.15 * r.tall
                     assert inside[i] > 0.10
                 }
-                assert if runs { ahead - back > 38.0 && ahead - back < 62.0 } else { ahead - back > 14.0 && ahead - back < 32.0 }
+                assert if runs { ahead - back > 50.0 && ahead - back < 85.0 } else { ahead - back > 28.0 && ahead - back < 58.0 }
                 assert back.abs() > ahead.abs()
                 assert if runs { fold > 75.0 && fold < 115.0 } else { fold > 25.0 && fold < 50.0 }
                 assert together(swing, leg) < -0.6
@@ -467,4 +530,43 @@ test "who holds something with both hands runs without throwing it from side to 
     // walking they turn no further than the hips either way, and stay as they are
     let walks = turns_of(r, tracked(r, "Walk", .Walk, 1.3)?, "chest", false).0
     assert (turns_of(r, tracked(r, "Walk", .Walk, 1.3, two)?, "chest", false).0 - walks).abs() < 0.1
+}
+
+/// Upper-arm pitch from vertical, in degrees: 0 hanging, + ahead (figure +z), − back.
+priv fn arm_pitch(top: V3, elbow: V3) -> f32 { std.f32.atan2(elbow.z - top.z, top.y - elbow.y) * 57.29578 }
+/// Empty-hand walk and run: the forward arm is clearly ahead of vertical, it goes against its own-side leg, left and right match half a round apart, and the chest rolls against the hips.
+test "empty-hand walk and run swing the upper arms ahead of hanging, against the same-side leg, and the chest rolls" {
+    let r = rig(Figure { lines: person(), moves: [] })?
+    for (gait, speed, least_fwd, most_back, least_range, most_range, least_dy, least_chest) in [
+        (Gait.Walk, 0.8f32, 8.0f32, -12.0f32, 22.0f32, 35.0f32, 0.008f32, 3.0f32),
+        (Gait.Walk, 1.4, 16.0, -20.0, 38.0, 55.0, 0.012, 4.0),
+        (Gait.Trot, 3.6, 12.0, -40.0, 55.0, 85.0, 0.008, 2.5),
+    ] {
+        let t = tracked(r, "Go", gait, speed)?
+        let n = t.moments - 1
+        assert n % 2 == 0
+        let (l_top, l_elb, r_top, r_elb, l_heel, hips) = (way_through(r, t, "arm.L.upper"), way_through(r, t, "arm.L.lower"), way_through(r, t, "arm.R.upper"), way_through(r, t, "arm.R.lower"), way_through(r, t, "leg.L.heel"), way_through(r, t, "hips"))
+        let (fwd, back, dy_most, mirror): (f32, f32, f32, f32) = (-1.0e9, 1.0e9, 0.0, 0.0)
+        let (swing, leg): (Vec<f32>, Vec<f32>) = ([], [])
+        for i in 0..n {
+            let pitch = arm_pitch(l_top[i], l_elb[i])
+            swing.push(pitch) ; fwd = high(fwd, pitch) ; back = low(back, pitch)
+            leg.push(l_heel[i].z - hips[i].z)
+            dy_most = high(dy_most, (l_top[i].y - r_top[i].y).abs())
+            let j = (i + n / 2) % n
+            mirror = high(mirror, at3(-l_top[i].x, l_top[i].y, l_top[i].z).distance(r_top[j]))
+            mirror = high(mirror, at3(-l_elb[i].x, l_elb[i].y, l_elb[i].z).distance(r_elb[j]))
+        }
+        let strike = 0
+        let opposite = n / 2
+        // same-side heel strike: that arm is back, not hanging; the other foot's strike brings it clearly ahead
+        assert arm_pitch(l_top[strike], l_elb[strike]) < most_back * 0.7
+        assert arm_pitch(l_top[opposite], l_elb[opposite]) > least_fwd * 0.7
+        assert fwd > least_fwd && back < most_back
+        assert fwd - back > least_range && fwd - back < most_range
+        assert together(swing, leg) < -0.6
+        assert mirror < 0.002
+        assert dy_most > least_dy
+        assert turns_of(r, t, "chest", true).0 > least_chest
+    }
 }

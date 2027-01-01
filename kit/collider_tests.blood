@@ -199,3 +199,255 @@ test "a ball stops at a triangle even when the last gap rounds away" {
     assert (h.far - 99999.597).abs() < 0.01 && h.normal == UP
     assert near3(h.at, vec3(1.0, 100000.0, -1.0))
 }
+
+test "heightfield edits move the surface under a walker, a ray and a swept ball" {
+    let .Some(g) = heightfield(vec3(-9.0, 3.0, -9.0), 1.0, 19, 19, Vec.filled(361, 0.0f32), Surface { tag: 4 }) else { assert false ; return }
+    assert g.cols() == 19 && g.rows() == 19
+    assert g.set_height(9, 9, 1.0) && g.height_at(9, 9) == .Some(1.0)
+    assert g.tall == 4.0
+    let down = ray(UP.times(5.0), DOWN)
+    let .Some(sample) = g.sample(0.0, 0.0) else { assert false ; return }
+    let .Some(hit) = g.ray(down, 5.0) else { assert false ; return }
+    assert near(sample.at.y, 4.0) && near3(hit.at, sample.at)
+    assert g.set_height(9, 9, 0.0)
+    let w = walker(UP.times(3.0))
+    w.step_on(Vec3 {}, false, false, [], g)
+    assert w.on_ground()
+    assert g.dent(Vec3 {}, 8.0, 1.0, 0.25)
+    assert g.height_at(9, 9) == .Some(-1.0)
+    assert g.height_at(16, 9) == .Some(0.25)
+    assert g.height_at(17, 9) == .Some(0.0) && g.height_at(18, 9) == .Some(0.0)
+    let .Some(floor) = g.sample(0.0, 0.0) else { assert false ; return }
+    let .Some(next) = g.ray(down, 5.0) else { assert false ; return }
+    let .Some(ball_hit) = g.first_ball(down, 0.2, 5.0) else { assert false ; return }
+    assert near(floor.at.y, 2.0) && near3(next.at, floor.at)
+    assert ball_hit.far > 2.7 && ball_hit.far <= 2.81
+    for _ in 0..90u64 { w.step_on(Vec3 {}, false, false, [], g) }
+    assert w.on_ground() && w.at.y < 2.1 && w.at.y >= 1.99 && w.ground_surface.tag == 4
+    assert g.dent(Vec3 {}, 0.25, 0.12, 0.0) && g.height_at(9, 9) == .Some(-1.12)
+}
+
+test "walkers lifted onto a new crater rim stay on the ground" {
+    let .Some(hills) = heightfield(vec3(-5.0, 0.0, -5.0), 0.5, 21, 21, Vec.filled(441, 0.0f32), Surface {}) else { assert false ; return }
+    let heroes: Vec<Walker> = []
+    for i in 0..24u32 {
+        let a = i.to_f32() * std.f32.PI / 12.0
+        let hero = walker(vec3(2.5 * a.cos(), 0.0, 2.5 * a.sin()))
+        hero.step_on(Vec3 {}, false, false, [], hills)
+        assert hero.on_ground()
+        heroes.push(hero)
+    }
+    assert hills.dent(Vec3 {}, 3.0, 0.9, 0.6)
+    let above_radius = false
+    for hero in mut heroes {
+        if hills.sample(hero.at.x, hero.at.z) is .Some(s) && hero.at.y < s.at.y {
+            if s.at.y - hero.at.y > hero.radius { above_radius = true }
+            let start = s.at.plus(UP.times(2.0))
+            let .Some(hit) = hills.first_ball(ray(start, DOWN), hero.radius, 2.0) else { assert false ; return }
+            hero.at.y = start.y - hit.far - hero.radius
+        }
+        for _ in 0..90u32 { hero.step_on(Vec3 {}, false, false, [], hills) }
+        assert hero.on_ground()
+    }
+    assert above_radius
+}
+
+test "heightfield mesh has the same faces as collision and paints the bottom darker" {
+    let .Some(g) = heightfield(vec3(2.0, 4.0, -1.0), 0.5, 3, 2, [0.0, -0.5, 0.0, -0.25, 0.0, 0.0], Surface {}) else { assert false ; return }
+    let m = g.mesh(rgb(0), rgb(0xFFFFFF))
+    assert m.corners.len() == 6 && m.triangles() == 4
+    assert m.indices == [0, 3, 4, 0, 4, 1, 1, 4, 5, 1, 5, 2]
+    assert m.paints[1] == (Vec3 {}) && near(m.paints[3].x, 0.5) && near(m.paints[4].x, 1.0)
+    for i in 0..m.corners.len() {
+        let v = m.corners[i]
+        assert vec3(v[0], v[1], v[2]) == grid_point(g, i % 3, i / 3)
+        assert v[4] > 0.0 && near(vec3(v[3], v[4], v[5]).length(), 1.0)
+    }
+}
+
+test "heightfield dents outside the grid or with bad numbers leave it alone" {
+    let .Some(g) = heightfield(Vec3 {}, 1.0, 2, 2, Vec.filled(4, 0.0f32), Surface {}) else { assert false ; return }
+    assert !g.set_height(std.u64.MAX, 0, 1.0) && g.height_at(0, 2).is_none()
+    for x in [std.f32.NAN, std.f32.INFINITY] {
+        assert !g.set_height(1, 1, x)
+        assert !g.dent(vec3(0.0, x, 0.0), 2.0, 1.0, 0.0)
+        assert !g.dent(Vec3 {}, x, 1.0, 0.0)
+        assert !g.dent(Vec3 {}, 2.0, x, 0.0)
+        assert !g.dent(Vec3 {}, 2.0, 1.0, x)
+    }
+    assert !g.dent(Vec3 {}, -1.0, 1.0, 0.0) && !g.dent(Vec3 {}, 0.0, 1.0, 0.0)
+    assert !g.dent(RIGHT.times(50.0), 1.0, 1.0, 0.0)
+    assert !g.dent(Vec3 {}, 1.0, 0.0, 0.0)
+    assert g.heights == [0.0, 0.0, 0.0, 0.0]
+    assert g.dent(Vec3 {}, 1.0, 10.0, 0.0) && g.tall == 10.0
+}
+
+/// Hills with squares of 0.7 m, so an 8 by 6 box does not fit the squares.
+priv fn flatten_hills() -> Option<Heightfield> {
+    let (cols, rows, cell) = (41u64, 41u64, 0.7f32)
+    let origin = vec3(-14.0, 1.0, -14.0)
+    let values: Vec<f32> = []
+    for j in 0..rows {
+        for i in 0..cols {
+            let x = origin.x + i.to_f32() * cell
+            let z = origin.z + j.to_f32() * cell
+            values.push((x * 0.4).sin() * 2.2 + (z * 0.35).cos() * 1.6)
+        }
+    }
+    heightfield(origin, cell, cols, rows, values, Surface {})
+}
+
+priv fn flatten_spot() -> Vec3 { vec3(1.3, 0.0, -2.4) }
+
+test "flatten: any place inside the box is as high as at, with a normal straight up" {
+    let .Some(g) = flatten_hills() else { assert false ; return }
+    let spot = flatten_spot()
+    let .Some(floor) = g.sample(spot.x, spot.z) else { assert false ; return }
+    let at = floor.at
+    assert g.flatten(at, 8.0, 6.0, 3.0)
+    let r = dice(7, "flatten box")
+    for _ in 0..200u32 {
+        let x = r.range_f32(at.x - 4.0, at.x + 4.0)
+        let z = r.range_f32(at.z - 3.0, at.z + 3.0)
+        let .Some(h) = g.sample(x, z) else { assert false ; return }
+        assert (h.at.y - at.y).abs() < 0.001 && h.normal == UP
+        let .Some(hit) = g.ray(ray(vec3(x, at.y + 20.0, z), DOWN), 40.0) else { assert false ; return }
+        assert (hit.at.y - at.y).abs() < 0.001
+    }
+}
+
+test "flatten: farther than the box, one square and edge, the heights stay to the bit" {
+    let .Some(g) = flatten_hills() else { assert false ; return }
+    let spot = flatten_spot()
+    let .Some(floor) = g.sample(spot.x, spot.z) else { assert false ; return }
+    let before = g.heights.clone()
+    assert g.flatten(floor.at, 8.0, 6.0, 3.0)
+    let cell = 0.7f32
+    let (x0, x1) = (floor.at.x - 4.0 - cell, floor.at.x + 4.0 + cell)
+    let (z0, z1) = (floor.at.z - 3.0 - cell, floor.at.z + 3.0 + cell)
+    for row in 0..g.rows() {
+        for col in 0..g.cols() {
+            let v = grid_point(g, col, row)
+            if flatten_far(v.x, v.z, x0, z0, x1, z1) >= 3.0 {
+                assert g.heights[row * g.cols() + col] == before[row * g.cols() + col]
+            }
+        }
+    }
+}
+
+test "flatten: edge 0 is a step down to the old ground within one square" {
+    let .Some(g) = flatten_hills() else { assert false ; return }
+    let spot = flatten_spot()
+    let .Some(floor) = g.sample(spot.x, spot.z) else { assert false ; return }
+    let before = g.heights.clone()
+    assert g.flatten(floor.at, 8.0, 6.0, 0.0)
+    let cell = 0.7f32
+    let (x0, x1) = (floor.at.x - 4.0 - cell, floor.at.x + 4.0 + cell)
+    let (z0, z1) = (floor.at.z - 3.0 - cell, floor.at.z + 3.0 + cell)
+    let .Some(h) = g.sample(floor.at.x, floor.at.z) else { assert false ; return }
+    assert (h.at.y - floor.at.y).abs() < 0.001 && h.normal == UP
+    let stepped = false
+    for row in 0..g.rows() {
+        for col in 0..g.cols() {
+            let v = grid_point(g, col, row)
+            let far = flatten_far(v.x, v.z, x0, z0, x1, z1)
+            let now = g.heights[row * g.cols() + col]
+            if far == 0.0 {
+                assert now == floor.at.y - g.origin.y
+            } else {
+                assert now == before[row * g.cols() + col]
+            }
+            if far == 0.0 && col + 1 < g.cols() && g.heights[row * g.cols() + col + 1] == before[row * g.cols() + col + 1] { stepped = true }
+            if far == 0.0 && row + 1 < g.rows() && g.heights[(row + 1) * g.cols() + col] == before[(row + 1) * g.cols() + col] { stepped = true }
+        }
+    }
+    assert stepped
+}
+
+test "flatten: a box that sticks out over the end of the ground levels the part that is there" {
+    let values: Vec<f32> = []
+    for j in 0..6u64 { for i in 0..6u64 { values.push(i.to_f32() * 0.4 + j.to_f32() * 0.2) } }
+    let .Some(g) = heightfield(Vec3 {}, 1.0, 6, 6, values, Surface {}) else { assert false ; return }
+    let at = vec3(-1.0, 1.5, 2.0)
+    assert g.flatten(at, 4.0, 4.0, 0.0)
+    let .Some(h) = g.sample(0.2, 2.0) else { assert false ; return }
+    assert (h.at.y - 1.5).abs() < 0.001 && h.normal == UP
+    assert g.height_at(0, 2) == .Some(1.5)
+    assert g.height_at(5, 5) != .Some(1.5)
+}
+
+test "flatten: a box wholly beside the ground changes nothing" {
+    let .Some(g) = flatten_hills() else { assert false ; return }
+    let before = g.heights.clone()
+    assert !g.flatten(vec3(80.0, 2.0, 80.0), 4.0, 4.0, 2.0)
+    assert g.heights == before
+}
+
+test "flatten: done twice, the box changes nothing more and the rim may still mix" {
+    let .Some(g) = flatten_hills() else { assert false ; return }
+    let spot = flatten_spot()
+    let .Some(floor) = g.sample(spot.x, spot.z) else { assert false ; return }
+    assert g.flatten(floor.at, 8.0, 6.0, 3.0)
+    let once = g.heights.clone()
+    let cell = 0.7f32
+    let (x0, x1) = (floor.at.x - 4.0 - cell, floor.at.x + 4.0 + cell)
+    let (z0, z1) = (floor.at.z - 3.0 - cell, floor.at.z + 3.0 + cell)
+    let _ = g.flatten(floor.at, 8.0, 6.0, 3.0)
+    let rim = false
+    for row in 0..g.rows() {
+        for col in 0..g.cols() {
+            let v = grid_point(g, col, row)
+            let far = flatten_far(v.x, v.z, x0, z0, x1, z1)
+            let now = g.heights[row * g.cols() + col]
+            if far == 0.0 {
+                assert now == once[row * g.cols() + col]
+            } else if now != once[row * g.cols() + col] {
+                rim = true
+            }
+        }
+    }
+    assert rim
+}
+
+test "flatten: already level is false" {
+    let .Some(g) = heightfield(Vec3 {}, 1.0, 8, 8, Vec.filled(64, 2.0f32), Surface {}) else { assert false ; return }
+    let before = g.heights.clone()
+    assert !g.flatten(vec3(3.5, 2.0, 3.5), 2.0, 2.0, 1.0)
+    assert g.heights == before
+}
+
+test "flatten: wide or deep not above 0, edge below 0, or a number that is none, changes nothing" {
+    let .Some(g) = flatten_hills() else { assert false ; return }
+    let before = g.heights.clone()
+    let spot = vec3(1.3, 2.0, -2.4)
+    for x in [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY] {
+        assert !g.flatten(vec3(x, 2.0, -2.4), 8.0, 6.0, 3.0)
+        assert !g.flatten(spot, x, 6.0, 3.0)
+        assert !g.flatten(spot, 8.0, x, 3.0)
+        assert !g.flatten(spot, 8.0, 6.0, x)
+    }
+    assert !g.flatten(spot, 0.0, 6.0, 3.0) && !g.flatten(spot, -1.0, 6.0, 3.0)
+    assert !g.flatten(spot, 8.0, 0.0, 3.0) && !g.flatten(spot, 8.0, -2.0, 3.0)
+    assert !g.flatten(spot, 8.0, 6.0, -0.1)
+    assert g.heights == before
+}
+
+test "flatten: a height that would not be finite is left alone, as set_height does" {
+    let origin = vec3(0.0, 2.0e38, 0.0)
+    let .Some(g) = heightfield(origin, 1.0, 3, 3, Vec.filled(9, 0.0f32), Surface {}) else { assert false ; return }
+    let before = g.heights.clone()
+    assert !g.flatten(vec3(1.0, -2.0e38, 1.0), 2.0, 2.0, 0.0)
+    assert g.heights == before
+    assert !g.set_height(1, 1, std.f32.NAN) && !g.set_height(1, 1, std.f32.INFINITY)
+    assert g.height_at(1, 1) == .Some(0.0)
+}
+
+test "an even slope is lit evenly to the edge of the ground" {
+    // up by 1 for each metre to the right: 45 degrees
+    let .Some(g) = heightfield(Vec3 {}, 1.0, 4, 3, [(k % 4).to_f32() for k in 0..12u64], Surface {}) else { assert false ; return }
+    for v in g.mesh(rgb(0), rgb(0xFFFFFF)).corners { assert near(v[3], -(0.5f32).sqrt()) && near(v[4], (0.5f32).sqrt()) && near(v[5], 0.0) }
+    // two opposite peaks as high as numbers go still have a normal
+    let top = std.f32.MAX
+    let .Some(far) = heightfield(Vec3 {}, 1.0, 2, 2, [top, -top, -top, top], Surface {}) else { return }
+    for v in far.mesh(rgb(0), rgb(0xFFFFFF)).corners { assert near(vec3(v[3], v[4], v[5]).length(), 1.0) }
+}

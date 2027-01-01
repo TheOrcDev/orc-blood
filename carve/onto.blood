@@ -71,6 +71,7 @@ priv fn behind(hips: [f32], feet: [f32], a: u64, b: u64, near: f32) -> bool {
     feet[a] < feet[b] || feet[a] == feet[b] && a < b
 }
 
+priv fn blade_of(limb: Does) -> str { if limb == .Arm { "collarbone" } else { "shoulder blade" } }
 /// Maps a `Figure` with `joints: [..]` onto an external skeleton, returning `(Rig, rig_to_sk)`.
 priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
     if c.lines.len() == 0 || c.lines.len() > 40 { fail beyond("it has ${c.lines.len()} lines: 1 to 40") }
@@ -92,7 +93,13 @@ priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
             let found_b: Option<u64> = .None
             for si in 0..sk.names.len() { if sk.names[si] == l.blade { found_b = .Some(si) ; break } }
             let .Some(bi) = found_b else { fail beyond("its line ${l.name} names blade ${l.blade}, which is not in the file. It has: ${join_names(sk.names.view_of())}") }
-            if used[bi] { fail beyond("joint ${l.blade} is used in more than one place") }
+            let holder = ""
+            for o in c.lines { if (o.joints.any { j => j == l.blade }) { holder = o.name.clone() ; break } }
+            let bone = blade_of(l.does)
+            if holder == l.name { fail beyond("its line ${l.name} names blade ${l.blade}, which is one of its own joints, too: take it out of joints if it is the $bone, or leave out blade") }
+            // most files have no such bone, and then it is often the chest that is named here
+            if holder != "" { fail beyond("its line ${l.name} names blade ${l.blade}, which is already a joint of its line $holder: if the file has no $bone between the back and the limb, leave out blade") }
+            if used[bi] { fail beyond("its line ${l.name} names blade ${l.blade}, and another line names it as blade, too: each limb has a $bone of its own") }
             used[bi] = true
             b_idx = .Some(bi)
         }
@@ -125,14 +132,20 @@ priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
         let (l, leg) = (c.lines[i].name.clone(), line_sk[i][0])
         let limb = if c.lines[i].does == .Arm { "arm" } else { "leg" }
         let hangs_on = if sk.up[leg] < 0 { "nothing" } else { sk.names[sk.up[leg].to_u64()].clone() }
-        if sk.up[leg] != bi.to_i32() { fail beyond("its line $l names blade ${sk.names[bi]}, but ${sk.names[leg]}, where that $limb begins, hangs on $hangs_on in the file: the blade is the joint that the $limb hangs on") }
-        if c.lines[i].does == .Arm && sk.at[bi].distance(sk.at[leg]) < 0.0001 { fail beyond("its line $l names blade ${sk.names[bi]}, which lies in the same place as ${sk.names[leg]}: a collarbone has a length") }
+        if sk.up[leg] != bi.to_i32() {
+            let fix = if sk.up[leg] < 0 { "leave out blade" } else { "name $hangs_on as blade if it is the ${blade_of(c.lines[i].does)}, or leave out blade" }
+            fail beyond("its line $l names blade ${sk.names[bi]}, but ${sk.names[leg]}, where that $limb begins, hangs on $hangs_on in the file: $fix")
+        }
+        if c.lines[i].does == .Arm && sk.at[bi].distance(sk.at[leg]) < 0.0001 { fail beyond("its line $l names blade ${sk.names[bi]}, which lies too close to ${sk.names[leg]}: a collarbone has a length of at least 0.0001 m. Move the joints apart in the model or leave out blade") }
         let (p, found) = (sk.up[bi], false)
         while p >= 0 && !found {
             for k in 0..c.lines.len() { if c.lines[k].does == .Back { for si in line_sk[k] { if si.to_i32() == p { found = true } } } }
             p = sk.up[p.to_u64()]
         }
-        if !found { fail beyond("its line $l names blade ${sk.names[bi]}, and that hangs on no joint of a .Back line in the file: a shoulder blade glides on the back, and a collarbone begins there") }
+        if !found {
+            let parent = if sk.up[bi] < 0 { "has no parent joint" } else { "hangs on ${sk.names[sk.up[bi].to_u64()]}" }
+            fail beyond("its line $l names blade ${sk.names[bi]}, which $parent and has no joint of a .Back line above it. Hang it below a .Back joint in the model or leave out blade")
+        }
     }
 
     let (names, bones, rows, rig_to_sk): (Vec<str>, Vec<Bone>, Vec<Row>, Vec<u64>) = ([], [], [], [])
@@ -237,7 +250,7 @@ priv fn rig_onto(c: Figure, sk: Skeleton) -> (Rig, Vec<u64>) fails { Error } {
         for a in 0..legs.len() { for b in 0..legs.len() { if behind(hips.view_of(), feet.view_of(), b, a, 0.1 * tall) { rows[legs[a]].pair += 1 } } }
         if legs.len() > pairs { pairs = legs.len() }
     }
-    (Rig { names, bones, rows, pairs, tall, upright }, rig_to_sk)
+    (Rig { names, bones, rows, pairs, tall, upright, like: c.like }, rig_to_sk)
 }
 
 priv fn push_quat(mut b: std.bytes.Bytes, q: Turn) {
@@ -409,6 +422,26 @@ priv fn quartered(p: V3, quarter: u64) -> V3 {
     match quarter { 1 => at3(p.z, p.y, -p.x), 2 => at3(-p.x, p.y, -p.z), 3 => at3(-p.z, p.y, p.x), _ => p }
 }
 
+/// What each bone of a body whose back lies is to the skin; nothing for all others, whose skin is found by the nearest bone. A shoulder blade lies on the bone of the back that its leg
+/// hangs on, or on the one before if that is the last: the chest is only the end of the back.
+priv fn parts_of(r: Rig) -> Vec<Part> {
+    if r.upright || !(r.rows.any { row => row.does == .Back }) { return [] }
+    let parts = Vec.filled<Part>(r.bones.len(), .Plain)
+    for row in r.rows {
+        match row.does {
+            .Back => { for j in row.first..row.first + joints_of(row) { parts[j] = .Trunk } }
+            .Leg | .Arm => {
+                if row.blade is .Some(b) {
+                    let last = r.rows.any { x => x.does == .Back && row.on + 1 == x.first + joints_of(x) && row.on > x.first }
+                    parts[b] = .Blade(if last { row.on - 1 } else { row.on })
+                } else { parts[row.first] = .Top }
+            }
+            _ => {}
+        }
+    }
+    parts
+}
+
 /// A still model gets its skeleton, its weights and its movements. First how it was put up: quarter turns, size, how far it was lifted. Then its joints, as `read_rest`
 /// reads them, or none, and then nothing more, while its figure has no lines yet; which
 /// of them lie outside the body, how many of its pieces no joint sees, and whether its skin has a hole; for each place four joints and how much; and last the movements, as `moved_onto` tells them.
@@ -424,6 +457,7 @@ pub fn moved_still<F: Moves + std.Copy>(f: F, skin: [u8]) -> std.bytes.Bytes fai
     let size = if stands.tall > 0.0 { stands.tall / (top - floor) } else { 1.0 }
     let places: Vec<V3> = [quartered(at3(p.x, p.y - floor, p.z), quarter).mul(size) for p in raw]
 
+    for p in places { if !is_finite_v3(p) || p.length() > 10000.0 { fail beyond("made ${stands.tall} m tall, it reaches further than 10000 m: its file is nearly flat, or tall is wrong") } }
     let b = std.bytes.Bytes.with_capacity(places.len() * 20 + 4096)
     b.push_u32_le(quarter.to_u32())
     b.push_u32_le(size.to_bits())
@@ -456,7 +490,8 @@ pub fn moved_still<F: Moves + std.Copy>(f: F, skin: [u8]) -> std.bytes.Bytes fai
         for j in row.first..row.first + joints_of(row) { numbers[j] = k ; if measured { wide[j] = 0.0 } }
         if measured && row.blade is .Some(j) { wide[j] = 0.0 }
     }
-    let w = worn_by_heat(places.view_of(), corners.view_of(), r.bones.view_of(), wide.view_of(), numbers.view_of())?
+    let parts = parts_of(r)
+    let w = worn_by_heat(places.view_of(), corners.view_of(), r.bones.view_of(), wide.view_of(), numbers.view_of(), parts.view_of())?
 
     b.push_u32_le(r.bones.len().to_u32())
     for j in 0..r.bones.len() {

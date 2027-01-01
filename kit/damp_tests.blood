@@ -1,0 +1,111 @@
+/// A number that comes after another one: softly, and without swinging past.
+namespace kit
+
+priv fn damp_after(d: Damp, goal: f32, time: f32, n: u32) -> Damp {
+    let s = d
+    for _ in 0..n { let _ = s.step(goal, time) }
+    s
+}
+
+test "damp: from rest to a goal that stays, never past, and nine tenths after time" {
+    let d = damp_after(damp(0.0), 1.0, 0.5, 30)
+    assert (d.value - 0.9).abs() < 0.002
+    assert d.value <= 1.0
+    let u = damp_after(damp(0.0), 1.0, 2.0, 120)
+    assert (u.value - 0.9).abs() < 0.002
+    assert u.value <= 1.0
+
+    let s = damp(0.0)
+    let prev = 0.0f32
+    for _ in 0..200u32 {
+        let v = s.step(1.0, 0.5)
+        assert v >= prev && v <= 1.0
+        prev = v
+    }
+
+    let r = dice(1, "damp pairs")
+    for _ in 0..50u32 {
+        let from = r.range_f32(-100.0, 100.0)
+        let goal = r.range_f32(-100.0, 100.0)
+        let p = damp(from)
+        for _ in 0..600u32 {
+            let v = p.step(goal, 0.5)
+            if from <= goal { assert v <= goal } else { assert v >= goal }
+        }
+        assert (p.value - goal).abs() < 0.001
+    }
+}
+
+test "damp: a new goal on the way keeps the speed and bends towards it" {
+    let d = damp_after(damp(0.0), 1.0, 0.5, 15)
+    assert d.value > 0.0 && d.value < 1.0 && d.speed > 0.0
+    let before = d.value
+    let v = d.step(2.0, 0.5)
+    assert v > before && d.speed > 0.0
+    d = damp_after(d, 2.0, 0.5, 300)
+    assert (d.value - 2.0).abs() < 0.001
+}
+
+test "damp: a goal behind it while it is fast turns round softly" {
+    let d = damp_after(damp(0.0), 1.0, 1.0, 15)
+    assert d.speed > 0.0
+    let at = d.value
+    let v = d.step(0.0, 1.0)
+    assert v > at
+    d = damp_after(d, 0.0, 1.0, 400)
+    assert d.value.abs() < 0.001
+
+    let p = damp_after(damp(0.0), 10.0, 0.4, 25)
+    let front = p.value + 0.05
+    let _ = p.step(front, 0.4)
+    p = damp_after(p, front, 0.4, 300)
+    assert (p.value - front).abs() < 0.001
+}
+
+test "damp: time 0, below 0 or no number is at the goal at once, speed 0" {
+    for t in [0.0f32, -1.0, std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY] {
+        let d = damp(5.0)
+        d.speed = 3.0
+        assert d.step(1.0, t) == 1.0 && d.value == 1.0 && d.speed == 0.0
+    }
+}
+
+test "damp: a very short time is the same as 0: finite, no swinging" {
+    let d = damp(0.0)
+    d.speed = 100.0
+    let v = d.step(1.0, 0.0001)
+    assert v.is_finite() && d.speed.is_finite()
+    assert (v - 1.0).abs() < 0.001 && d.speed.abs() < 0.001
+    let _ = d.step(1.0, 0.0001)
+    assert (d.value - 1.0).abs() < 0.001 && d.speed == 0.0
+}
+
+test "damp: a goal that is no number changes nothing" {
+    let d = damp(3.0)
+    d.speed = 2.0
+    let before = d
+    for bad in [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY] {
+        assert d.step(bad, 0.3) == 3.0
+        assert d == before
+    }
+}
+
+test "damp: at the goal with speed 0 it stays there to the bit" {
+    let d = damp(1.0)
+    assert d.step(1.0, 0.3) == 1.0 && d.value == 1.0 && d.speed == 0.0
+    let again = d
+    let _ = d.step(1.0, 0.3)
+    assert d == again && d.value == 1.0 && d.speed == 0.0
+}
+
+test "damp: value set by the game goes on from there" {
+    let d = damp(0.0)
+    d = damp_after(d, 1.0, 0.5, 20)
+    d.value = 5.0
+    d.speed = 0.0
+    let v = d.step(0.0, 0.5)
+    assert v < 5.0 && v > 0.0
+    d.value = 0.0
+    d.speed = 0.0
+    assert d.step(1.0, 0.5) > 0.0 && d.value < 1.0
+}

@@ -1,0 +1,43 @@
+/// What things say of themselves, as the host gets it.
+namespace kit
+
+test "a thing says its name, its place, its state and what one can do with it" {
+    let s = Senses.new()
+    s.me(vec3(1.0, 0.0, 2.0), 0.5)
+    s.thing(sensed("cellar door", vec3(3.0, 0.0, -2.0), 2.0).is_now("closed").can("open", 7, 1.5).cannot("lock", 8, 1.5, "a key"))
+    assert s.json() == "{\"me\":[1.0,0.0,2.0],\"yaw\":0.5,\"things\":[{\"name\":\"cellar door\",\"at\":[3.0,0.0,-2.0],\"high\":2.0,\"state\":\"closed\",\"secret\":false,\"can\":[{\"verb\":\"open\",\"action\":7,\"reach\":1.5,\"lacks\":\"\"},{\"verb\":\"lock\",\"action\":8,\"reach\":1.5,\"lacks\":\"a key\"}]}]}"
+}
+test "who says nothing says that there is nothing" { assert Senses.new().json() == "{\"things\":[]}" }
+test "what the player isn't to know is marked" {
+    let s = Senses.new()
+    s.thing(sensed("loose stone", Vec3 {}, 0.4).hidden())
+    assert s.json().contains("\"secret\":true")
+}
+test "what is wrong with a secret is told without its name" {
+    for bad in [sensed("mimic", UP, 0.0f32 / 0.0), sensed("mimic", UP, 1.0).can("bite", 1, 0.0f32 / 0.0), sensed("chest", UP, 1.0)] {
+        let s = Senses.new()
+        s.thing(sensed("chest", Vec3 {}, 1.0))
+        s.thing(bad.clone().hidden())
+        let said = s.json()
+        assert said.starts_with("{\"wrong\":\"") && said.contains("a secret thing") && !said.contains("mimic") && !said.contains("bite")
+    }
+}
+test "a name twice, no name and a number that is none are told, and the thing is left out" {
+    let nan = 0.0f32 / 0.0
+    for (bad, why) in [
+        (sensed("door", UP, 1.0), "two things are called"),
+        (sensed("", UP, 1.0), "no name"),
+        (sensed("well", vec3(nan, 0.0, 0.0), 1.0), "\\\"well\\\" is infinite"),
+        (sensed("box", UP, nan), "\\\"box\\\" is infinite"),
+        (sensed("box", UP, 1.0).can("pick up", 1, 1.0), "one word"),
+        (sensed("box", UP, 1.0).can("take", 1, nan), "one word and a reach"),
+    ] {
+        let s = Senses.new()
+        s.thing(sensed("door", Vec3 {}, 2.0))
+        s.thing(bad.clone())
+        assert s.json().starts_with("{\"wrong\":\"") && s.json().contains(why) && s.things.len() == 1
+    }
+    let s = Senses.new()
+    s.me(UP, nan)
+    assert s.json().contains("who plays") && !s.json().contains("\"me\"")
+}
