@@ -51,6 +51,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `daylight.blood` | Sun, moon, sky, horizon and shade by hour of the day | `p.daylight(g.hour, kit.Day {})`, `kit.daylight(hour, shape)` |
 | `weather.blood` | Rain, snow, wind and storms | `kit.WeatherKind`, `kit.Weather`, `kit.weather(seed)`, `sky.set(kind, steps)`, `sky.step()`, `sky.apply(mut p, focus)` |
 | `words.blood` | Text, boxes, bars, key tags, icons, images and pointer hit-testing fixed to corners, never to pixels; `width(size, text)` for a box that fits its words | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")`, `p.words.key(.BottomLeft, 3.0, 3.0, 3.5, "Q")`, `p.words.image(.TopLeft, 3.0, 3.0, 9.0, 9.0, "ui/badge.webp", 1.0)`, `kit.over(i.now, x, y, 11.4, 11.4)`, `p.words.tap(.Bottom, 0.0, 6.0, 40.0, 10.0, ASK, "Ask")` for a button, `p.words.field(..)` for a line to type into |
+| `phrases.blood` | A game's texts in several languages | `kit.phrases("en", [kit.Phrase { key: "menu.play", lang: "en", text: "Play" }])`, `t.say("menu.play")`, `t.speak("es")`, `t.langs()`, `t.find`, `t.wrong()`, `t.lang()` |
 | `radar.blood` | Map and hit directions | `kit.Radar`, `radar.project(target, true)`, `kit.damage_angle(at, yaw, source)`, `kit.damage_offset(at, yaw, source, radius)` |
 | `recipe.blood` | Sounds of your own out of numbers: a motor, a pan, a string | `.recipe("stone", kit.once(0.1).strike(kit.Strike { of: .Stone, hz: 900.0 }))` |
 | `tempo.blood` | Notes in time, for your own music | `if g.tempo.step() is .Some(t) { .. }` |
@@ -611,6 +612,24 @@ if bought && bag.take(COIN, 5) { let _ = bag.add(POTION, 1, 10) }
 ```
 
 Keys and a pad move the cursor; a click or a tap on a `.Middle` box selects a slot, with `.mouse(.Point).even()` in `about`. Save with `bag.save("bag", mut s)` and restore with `bag.load("bag", saved, 16, 99)`. A damaged save leaves the bag empty. So does one with more slots than the bag has, with a stack above the last number or an item above the one before it: once somebody has saves of your game, never make the bag smaller and never lower those two.
+
+## Texts in several languages
+
+Keep every line in one table. The game asks for a key, never for a finished sentence in one language. Write `{n}` in the text and use `.replace("{n}", "$n")`, so that each language can put the number where it belongs.
+
+```blood
+let t = kit.phrases("en", [
+    kit.Phrase { key: "menu.play", lang: "en", text: "Play" },
+    kit.Phrase { key: "menu.play", lang: "es", text: "Jugar" },
+    kit.Phrase { key: "coins", lang: "en", text: "{n} left" },
+    kit.Phrase { key: "coins", lang: "es", text: "Quedan {n}" },
+])
+p.words.text(.Middle, 0.0, 0.0, 5.0, kit.rgb(0xFFFFFF), g.t.say("menu.play"))
+let n: u64 = 3
+p.words.text(.TopLeft, 3.0, 3.0, 5.0, kit.rgb(0xFFFFFF), g.t.say("coins").replace("{n}", "$n"))
+```
+
+`t.speak("es")` is false when no line has that language, and the one from before stays. `t.wrong()` names a missing or doubled line; empty means every key has one text in every language, so a unit test can `assert texts().wrong().is_empty()`. Keep the choice with `s.text("lang", g.t.lang())` and `saved.text("lang", 16)` into `speak`. It is not read from the browser: the same seed and the same keys have to give the same game.
 
 ## Saves
 
