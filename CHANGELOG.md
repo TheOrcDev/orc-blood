@@ -11,6 +11,9 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `kit.Spacing` gives places at even distances along the way of something. `kit.spacing(0.5)` then `for at in g.dust.step(g.cart.at)`. A cart that stands still leaves none; one that jumps uses `jump_to`.
+- `kit.Hint` says when to show a short explanation for what the player rests on. `kit.hint()` then `g.hint.step(over)` and `g.hint.shown()`. `hide` sends it away until they go elsewhere. Drawing stays with the game.
+- `kit.Frames` says which of some pictures is due: `kit.frames([90, 3, 5])` then `f.at(g.steps)`. A picture with 0 steps is never due. Without `again` the last one stays.
+- `kit.Slider` is a value from 0 to 1 in whole steps, for an options screen. Keys use `move_by`, the mouse uses `drag` with the box of the bar, and `share` is what `p.words.bar` draws. The same value again is false, so a click sound does not rattle.
 - `kit.in_outline` says whether a point lies inside a flat shape given by its corners. `kit.in_outline((g.hero.at.x, g.hero.at.z), SWAMP)`. A point on an edge or a corner counts as inside.
 - `kit.hsv` and `Color.shifted` change only the hue of a colour, or only how strong it is. `kit.hsv(h, s, v)`, `c.hsv()`, `c.shifted(0.5)`. A turned hue doesn't keep how bright a colour looks.
 - `Vec3.snapped` pulls a place to the nearest grid, and `kit.snap_yaw` a yaw to a whole multiple of a step. A distance of 0 leaves that direction as it is. Halfway goes up, also below 0.
