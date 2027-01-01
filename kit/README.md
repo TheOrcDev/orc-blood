@@ -188,7 +188,7 @@ table(mut p, kit.pose(kit.vec3(-2.0, 0.0, -4.0), kit.Turn {}))
 table(mut p, kit.pose(kit.vec3(2.0, 0.0, -4.0), kit.turn_about(kit.UP, kit.degrees(90.0))))
 ```
 
-A lift people stand on moves its solid in `step`, with `at(1.0)`:
+Call `g.lift.reverse()` to turn a `kit.Tween` round where it is. With `long = 60`, `runs = 0` and `back = true`, a full trip takes 120 steps in either direction. A lift people stand on moves its solid in `step` with `at(1.0)`.
 
 ```blood
 let from = kit.vec3(0.0, 0.25, -6.0)
@@ -990,7 +990,7 @@ fn load(mut g: Self, s: kit.Saved) -> bool { g.fires.load("fires", s, 200.0, 9) 
 if g.fires.last() is .Some(spot) { g.hero.at = spot.at }
 ```
 
-Load is all or nothing. A prefix uses the signs of a save field, 52 at most. A save from before the game had them is missing the fields: begin empty, or look at `s.version()`.
+Load is all or nothing. An older save can have fewer spots, but it must list at least one, even if none are lit. A prefix uses the signs of a save field, 52 at most. A save from before the game had them is missing the fields: begin empty, or look at `s.version()`.
 
 ## Fire and electricity
 
@@ -1055,7 +1055,7 @@ Keep one `kit.Press` per action. Start it with `kit.press()`. In each step read 
 
 ### Hold or tap
 
-Keep one `kit.Latch` per action. `kit.latch(false)` is on while the key is held. `kit.latch(true)` changes on each tap. The game's options set `g.aim.toggle` at any time. In each step, `g.aim.step(i, AIM)` is true while it is on. Save the choice (`s.flag("aim.toggle", g.aim.toggle)`), not what is on. `g.aim.clear()` turns it off until the key is pressed anew.
+Keep one `kit.Latch` per action. `kit.latch(false)` is on while the key is held. `kit.latch(true)` changes on each tap. The game's options set `g.aim.toggle` at any time. In each step, `g.aim.step(i, AIM)` is true while it is on. Save the choice (`s.flag("aim.toggle", g.aim.toggle)`), not what is on. `g.aim.clear()` turns it off until the key is pressed anew. A new press counts even on the first step after clearing or changing `toggle`.
 
 ```blood
 let aims = g.aim.step(i, AIM)
@@ -1223,7 +1223,7 @@ p.lamp_on(g.man, "hand.L", kit.Lamp { at: kit.vec3(0.0, -0.2, 0.0), color: kit.r
 - `g.fox.point("shoulder.R", "hand.R", ball)` turns the arm so the hand points at the ball. It keeps the bend of the elbow. Call again when the ball moves, and `g.fox.stop_point("shoulder.R")` to let go.
 - For steps, call `g.fox.ground(floors.view_of())` before `g.fox.step`. It keeps the nearest 32 solids by their bounds. Ramps and other tilted solids count as they lie. For ground that is no solid, such as a hill, add up to four planes with `g.fox.slope(place, up)`. The next `ground` replaces the whole set, so `ground([])` clears it. Call again as the fox moves. Only the picture bends the legs and lowers the hips. Move the actor and check collisions as before.
 - To put a hand at a place, use `g.fox.reach("upperarm.L", "hand.L", place)`. Give the joint where the limb starts and the joint at its end. It bends near the middle and stretches softly when the place is too far. With `g.fox.bend("upperarm.L", way)` choose which way the elbow points in the actor's axes (ahead is -z). Zero lets the clip decide.
-- To take another actor's hand, give the other actor a unique `reach_id` in the picture, for example `friend.reach_id = .Some(7)`. Before `hero.step`, call `hero.reach_to("shoulder.R", "hand.R", 7, "hand.L", kit.Vec3 {})` and `hero.bend("shoulder.R", kit.vec3(0.0, -1.0, 0.0))`. Draw both with `p.actor` in either order. Each can hold the other's chest. Two hands cannot both drive each other. If the partner or file is missing, the hand follows the clip.
+- To take another actor's hand, give the other actor a unique `reach_id` in the picture, for example `friend.reach_id = .Some(7)`. Before `hero.step`, call `hero.reach_to("shoulder.R", "hand.R", 7, "hand.L", kit.Vec3 {})` and `hero.bend("shoulder.R", kit.vec3(0.0, -1.0, 0.0))`. Draw both with `p.actor` in either order. If the hand you take follows another hand with `reach_on`, that other hand can reach for a third actor too. Each can hold the other's chest. Two hands cannot both drive each other. If the partner or file is missing, the hand follows the clip.
 - Start reaching 15 steps before contact. After `hero.stop_reach("shoulder.R")`, keep the partner in the picture for the 15 steps it takes to let go. Wait that long before taking someone else's hand.
 - For a shared frame and a single contact, use `let hold = kit.pair(at, way, 24, 53)`. Call `hold.step(paused)` once per step. Begin reaching on step 9. Count only steps that run. `hold.hits()` fires once on step 24 and `hold.holding()` lasts from then until step 53 or `hold.let_go()`. `hold.place(offset)` keeps both offsets in the frame where the pair met.
 - To hold a tool in two hands, attach it with `p.held` and use `g.fox.reach_on("upperarm.L", "hand.L", "hand.R", kit.vec3(0.0, 0.0, -0.3))` in the step. The offset is in metres along the same axes as the thing in the right hand. The other hand follows after clips, looks and reaches in the world. The joint it follows must be outside its own arm. The reach stays until `g.fox.stop_reach("upperarm.L")`. Use the joint names from your file.
@@ -1352,6 +1352,7 @@ fn senses(g: Self, mut s: kit.Senses) {
 
 Then `orc sense walk --do "open cellar door"` walks there, turns to it, presses the key of `USE` and says what changed.
 
+- `s.me(feet, yaw)` says where the player stands and looks. Without it the camera counts, so a game whose camera goes round the hero needs it, or `go` measures from the camera.
 - **Never say more than the player could know.** A locked door is "closed" until somebody has tried it. What they aren't to know gets `.hidden()`: only `orc sense --all` tells it, for tests. A secret drawn with the same model file as others is called like them, so nothing marks it.
 - `at` is the foot of the thing, where it is drawn. Each name is there once: "left lever", "right lever".
 - The verb is one word, and the last number is from how near it works, in metres: over the floor, and up or down only what is missing between feet and eyes, foot and top. So a bell on a gallery is out of reach. Use the same rule in `step`, best in one function that both ask, or the text says what isn't so.
@@ -1502,7 +1503,7 @@ p.reflect = .Some(kit.Reflect { room: .Some(room) })
 
 **Lamps:** what glows lights what is near it, by itself, so a gate, a flame or a lamp in a model needs nothing more. The light grows with the size of what glows: a small lantern that is to light the ground needs a lamp beside it. `p.lamp(at, color, reach, bright)` is for light without a body; reach in metres. With `bright` 1 its light has half its greatest strength 2.5 m away, with 2 at 3.6 m and with 4 at 5 m; it ends at `reach`, so make that at least twice as far. More than `bright` 1 makes the lit ground wider, hardly brighter in its middle. In a figure's hand it is `p.lamp_on(g.man, "hand.L", kit.Lamp { .. })`, because only the picture knows where the hand is; its `at` is by the same axes as in `p.hangs`. Put it 0.2 m further out from the body than the lantern, or the outer side of the arm stays dark. The sixteen lights that count most for what the camera sees are used, twelve on the medium level and four on low. They throw no shadow unless they are told to.
 
-**What the camera can't see** isn't painted: neither in the picture nor in a wet floor's mirror, and you do nothing for it. Figures are tested in their pose, except those with changes of shape (morph targets), which are always drawn. It goes by whole things: a level that is one large mesh is always painted whole, so make it out of pieces of a room's or a street corner's size. Whatever you put into the picture still throws its shadow and its light from behind the camera, so leave that in: what is too far away for its shadow to fall near the camera is left out of the shadows by itself. `orc see` says how many things were in sight, `5/220 things in sight`. The sun's shadow maps leave out what can't throw its shadow into the picture or the wet floor's mirror, so a wood behind the player costs little when the sun stands in front of them. To look at it: `orc see --left-out --from 0,60,0.1 --to 0,0,0` shows from above what the player's own camera keeps, `orc see --whole` leaves out nothing, and `orc see --unseen` counts the things and triangles that went to the card and never became a point of the picture.
+**What the camera can't see** isn't painted: neither in the picture nor in a wet floor's mirror, and you do nothing for it. Figures are tested in their pose, except those with changes of shape (morph targets), which are always drawn. It goes by whole things: a level that is one large mesh is always painted whole, so make it out of pieces of a room's or a street corner's size. Whatever you put into the picture still throws its shadow and its light from behind the camera, so leave that in: what is too far away for its shadow to fall near the camera is left out of the shadows by itself. `orc see` says how many things were in sight, `5/220 things in sight`. The sun's shadow maps leave out what can't throw its shadow into the picture or the wet floor's mirror, so a wood behind the player costs little when the sun stands in front of them. To look at it: `orc see --left-out --from 0,60,0.1 --to 0,0,0` shows from above what the player's own camera keeps, `orc see --whole` leaves out nothing, and `orc see --unseen` says how many of the things and triangles that went to the card are seen, and why the rest isn't: outside, smaller than a point, turned away or behind others.
 
 **A light that must not go out:** many things that glow near the camera can push a lamp out of those four on the low level, a red warning light too. `priority: true` on a `kit.Lamp` keeps it: lamps with priority come before everything else, and of more of them than there is room for, those that count most for what the camera sees. A lamp with `casts: true` has priority by itself. A lamp whose reach lies wholly behind the camera keeps no priority place, so torches in another room don't push out what is seen. For the other side, `lights: false` on a `kit.Thing` or a `kit.Actor` keeps its glow and its bloom, and lets it light nothing: panels, signs and screens that are only to be seen. A glowing model is up to six lights; with `lights: false` it is none. `orc see` shows how many lights were kept, how many were left out, and whether any with priority were left out.
 
