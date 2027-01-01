@@ -224,8 +224,7 @@ priv fn chance_at(of: [u8], x: u32, y: u32) -> u8 { of[(y % TABLE_SIDE * TABLE_S
 fn harm_place(of: [u8], number: u32) -> kit.Vec3 {
     if number == 0 || of.is_empty() { return kit.Vec3 {} }
     let (x, y) = (number * 2 + 185, 587u32)
-    let far = (c: u8) => c.to_f32() / 255.0 * 8.0
-    kit.vec3(far(chance_at(of, x, y + 1)), far(chance_at(of, x + 1, y + 1)), far(chance_at(of, x + 1, y)))
+    kit.vec3(chance_at(of, x, y + 1).to_f32(), chance_at(of, x + 1, y + 1).to_f32(), chance_at(of, x + 1, y).to_f32()).times(8.0 / 255.0)
 }
 /// Hands over a row for each harmed part of the picture.
 fn Painter.send_harms(mut p: Painter, rows: [u8]) {

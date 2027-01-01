@@ -129,8 +129,8 @@ struct Coal { high: f32, crack: f32, heat: f32, groove: f32, tick: f32, top: f32
 fn coal_of(plain: vec2f, coal: f32, near: f32, many: bool) -> Coal {
   // What is smaller than a pixel would only flicker: it gives way to its mean. So large a pixel is, in metres
   let dot_ = (1.0 - near) / 40.0;
-  let dust = select(0.0, 1.0 - smoothstep(0.0026, 0.0045, dot_), many);
-  let hairs = select(0.0, 1.0 - smoothstep(0.0030, 0.0050, dot_), many);
+  let dust = select(0.0, 1.0 - smoothstep(0.0019, 0.0026, dot_), many);
+  let hairs = select(0.0, 1.0 - smoothstep(0.0021, 0.0029, dot_), many);
   // here and there a knot, too hard to burn. The grain flows round it
   let square = floor(plain / vec2f(0.11, 0.19));
   let any = lucky(vec3f(square, 97.0));
@@ -193,8 +193,8 @@ fn coal_of(plain: vec2f, coal: f32, near: f32, many: bool) -> Coal {
   let strong = 0.12 + 0.88 * smoothstep(0.46, 0.68, misty_flat(vec2f(year * 1.7 + own * 19.0, uv.y * 15.0 + own * 3.0), 23.0));
   let groove = smoothstep(0.66, 0.90, slope) * (1.0 - smoothstep(0.97, 1.0, slope)) * strong;
   // the mean of ticks and lines, for where they are too fine to see
-  var tick = 0.08;
-  var line_ = 0.09;
+  var tick = select(0.0, 0.08, many);
+  var line_ = select(0.0, 0.09, many);
   if (hairs > 0.0) {
     let t = rows(uv.y / 0.0025 + 0.9 * tiny.z + 9.0 * jump.x, year + 40.0);
     tick = mix(tick, (1.0 - ramp(0.05, 0.24, t.x)) * smoothstep(0.35, 0.95, t.z) * near, hairs);
@@ -203,12 +203,17 @@ fn coal_of(plain: vec2f, coal: f32, near: f32, many: bool) -> Coal {
     let deep_ = smoothstep(0.40, 0.66, misty(vec3f(l.y * 3.1, uv.y * 62.0, 23.0 + first.y)));
     line_ = mix(line_, (1.0 - ramp(0.06, 0.30, l.x)) * deep_ * near, hairs);
   }
+  // it is brittle, and falls to crumbs finer than a millimetre. From further off the same from coarser ones, or it would look like planks
   var fibre = 0.5;
   var crumb = 0.5;
+  if (many && dust < 1.0) {
+    let far_off = grit4(uv * vec2f(390.0, 210.0), 12.0);
+    fibre = far_off.x;
+    crumb = far_off.y;
+  }
   if (dust > 0.0) {
-    fibre = mix(0.5, grit(uv * vec2f(1300.0, 95.0), 7.0), dust);
-    // it is brittle, and falls to crumbs finer than a millimetre
-    crumb = mix(0.5, grit(vec2f(uv.x * 820.0 + uv.y * 310.0, uv.y * 560.0 - uv.x * 240.0), 9.0) * 0.6 + grit(uv * vec2f(1900.0, 1500.0), 12.0) * 0.4, dust);
+    fibre = mix(fibre, grit(uv * vec2f(1300.0, 95.0), 7.0), dust);
+    crumb = mix(crumb, grit(vec2f(uv.x * 820.0 + uv.y * 310.0, uv.y * 560.0 - uv.x * 240.0), 9.0) * 0.6 + grit(uv * vec2f(1900.0, 1500.0), 12.0) * 0.4, dust);
   }
   var c: Coal;
   // cracks go round a knot, and only a thin one runs from its middle outwards
