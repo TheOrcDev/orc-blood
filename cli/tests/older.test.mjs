@@ -41,6 +41,7 @@ impl kit.Game for Play {
     fn refracts() -> bool { true }
     fn filters() -> bool { true }
     fn depth_of_field() -> bool { true }
+    fn highlights() -> bool { true }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
     fn figures() -> Vec<str> { ["strider.glb", "holes.glb"] }
     fn crowds() -> Vec<(str, str)> { [("strider.glb", "Walk")] }
@@ -86,7 +87,13 @@ impl kit.Game for Play {
         p.warp(kit.Warp { at: kit.vec3(-0.8, 2.0, 3.6), kind: .Lens, radius: 0.35, strength: 0.8 })
         p.warp(kit.Warp { at: kit.vec3(-2.4, 1.2, 1.4), radius: 0.5, tall: 1.8 })
         p.filter = .Some(kit.ScreenFilter { vignette: 0.6, vignette_color: kit.rgb(0x901818), desaturate: 0.2, raindrops: 0.5 })
-        p.actor(g.walker)
+        // a warm ball that the box hides shows its shape through it, and so does what of the walker is behind something
+        p.thermal = 0.5
+        p.add(kit.Thing { shape: .Ball, at: kit.vec3(-4.4, 0.5, -3.4), size: kit.vec3(0.5, 0.5, 0.5), heat: 0.9, highlight: .Some(kit.rgb(0xFF8030)) })
+        let warm = g.walker.clone()
+        warm.heat = 0.8
+        warm.highlight = .Some(kit.rgb(0x40C0FF))
+        p.actor(warm)
         p.actor(g.holes)
         let cloaked = kit.actor("strider.glb", 1.8, kit.vec3(2.4, 0.0, -1.6))
         cloaked.opacity = 0.5
