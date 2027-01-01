@@ -63,7 +63,19 @@ priv fn hue(v: [V3], w: u64, h: u64, x: f32, y: f32) -> V3 {
     blend(blend(v[o], v[o + 1], s), blend(v[o + w], v[o + w + 1], s), t)
 }
 
-priv fn Room.spot(r: Room, i: u64, j: u64, k: u64) -> V3 { r.lo.add(at3(i.to_f32(), j.to_f32(), k.to_f32()).mul(r.step)) }
+fn Room.spot(r: Room, i: u64, j: u64, k: u64) -> V3 { r.lo.add(at3(i.to_f32(), j.to_f32(), k.to_f32()).mul(r.step)) }
+/// From where to where the part reaches that a side sees at one dot, the far end first; nothing there: the first is more than the second. Two legs behind each other are two parts: only the one
+/// round the deepest place counts, never the air between them. And of two the one nearer to the axis, unless the other is clearly deeper: behind an arm the outlines can leave
+/// a lump that is only hidden by the back beside it.
+fn Room.piece(r: Room, c: Side, x: f32, y: f32, half: f32) -> (f32, f32) {
+    let (least, at, z): (f32, f32, f32) = (9.0, 0.0, -half)
+    while z < half { let d = r.at(c.back(x, y, z)) ; if d < 0.0 && d + 0.25 * z.abs() < least { least = d + 0.25 * z.abs() ; at = z } ; z += r.step }
+    if least >= 9.0 { return (1.0, -1.0) }
+    let (a, b) = (at, at)
+    while a > -half && r.at(c.back(x, y, a - r.step)) < 0.0 { a -= r.step }
+    while b < half && r.at(c.back(x, y, b + r.step)) < 0.0 { b += r.step }
+    (a, b)
+}
 fn Room.at(r: Room, p: V3) -> f32 {
     let q = p.sub(r.lo).mul(1.0 / r.step)
     let c = at3(held(q.x, 0.0, r.nx.to_f32() - 1.01), held(q.y, 0.0, r.ny.to_f32() - 1.01), held(q.z, 0.0, r.nz.to_f32() - 1.01))
@@ -470,13 +482,8 @@ priv fn body_in(sides: Vec<Side>, lo: V3, hi: V3, step: f32, slack: f32, soft: f
         let (thick, deep, mid) = (thick_of(c), Vec.filled(c.d.len(), 0.0f32), Vec.filled(c.d.len(), 0.0f32))
         for o in 0..c.d.len() {
             if c.d[o] > 0.0 { continue }
-            // two legs behind each other are two parts: only the one round the deepest place counts, never the air between them
-            let (least, at, z): (f32, f32, f32) = (0.0, 0.0, -half)
-            while z < half { let d = bound.at(c.back((o % c.w).to_f32(), (o / c.w).to_f32(), z)) ; if d < least { least = d ; at = z } ; z += step }
-            if least >= 0.0 { continue }
-            let (a, b) = (at, at)
-            while a > -half && bound.at(c.back((o % c.w).to_f32(), (o / c.w).to_f32(), a - step)) < 0.0 { a -= step }
-            while b < half && bound.at(c.back((o % c.w).to_f32(), (o / c.w).to_f32(), b + step)) < 0.0 { b += step }
+            let (a, b) = bound.piece(c, (o % c.w).to_f32(), (o / c.w).to_f32(), half)
+            if a > b { continue }
             deep[o] = (b - a + step) * 0.5
             mid[o] = (a + b) * 0.5
         }
@@ -484,8 +491,10 @@ priv fn body_in(sides: Vec<Side>, lo: V3, hi: V3, step: f32, slack: f32, soft: f
         // much deeper than it is thick, and its middle lies in the air. So what has more room than it needs moves towards the axis, as far as the room has play
         for o in 0..mid.len() { let free = high(deep[o] - thick[o] / c.s, 0.0) ; mid[o] = held(0.0, mid[o] - free, mid[o] + free) }
         let there: Vec<f32> = [if x > 0.0 { -1.0f32 } else { 1.0 } for x in deep]
-        let soft = washed([at3(deep[o], mid[o], 0.0) for o in 0..deep.len()].view_of(), there.view_of(), c.w, c.h, c.h.to_f32() * 0.010)
-        (move thick, [if deep[o] > 0.0 { soft[o].x } else { 0.0 } for o in 0..deep.len()], [x.y for x in soft])
+        let soft = washed([at3(deep[o], 0.0, 0.0) for o in 0..deep.len()].view_of(), there.view_of(), c.w, c.h, c.h.to_f32() * 0.010)
+        // from a back to an arm that lies further ahead the middle goes over softly, as muscle does: a step there would tear the skin
+        let over = washed([at3(x, 0.0, 0.0) for x in mid].view_of(), there.view_of(), c.w, c.h, c.h.to_f32() * 0.030)
+        (move thick, [if deep[o] > 0.0 { soft[o].x } else { 0.0 } for o in 0..deep.len()], [x.x for x in over])
     }
     let v = bound.v.clone()
     std.tasks.par_for_chunks_mut(mut v.slice_mut(0, r.v.len()), slab) { k, mut out =>

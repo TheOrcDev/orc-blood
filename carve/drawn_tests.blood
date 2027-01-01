@@ -129,3 +129,19 @@ test "the head's sheet begins at the chin in front and at the nape behind, and a
     let last: f32 = 0.0
     for i in 0..21u64 { let y = seam_at(1.70, 1.82, 2.05, 0.10 - i.to_f32() * 0.01) ; assert y >= last ; last = y }
 }
+/// Two balls behind each other: one on the axis, 6 cm in radius, and one behind it.
+priv fn two_behind(far: f32, big: f32) -> Room {
+    let r = Room.empty(at3(-0.2, 0.8, -0.6), at3(0.2, 1.2, 0.3), 0.01)
+    for o in 0..r.v.len() { let p = r.spot(o % r.nx, o / r.nx % r.ny, o / (r.nx * r.ny)) ; r.v[o] = low(p.distance(at3(0.0, 1.0, 0.0)) - 0.06, p.distance(at3(0.0, 1.0, far)) - big) }
+    r
+}
+test "of two parts behind each other the one near the axis counts, unless the other is clearly deeper" {
+    let c = blank_side(0, 0.0)
+    let q = c.see(at3(0.0, 1.0, 0.0))
+    let (a, b) = two_behind(-0.22, 0.08).piece(c, q.x, q.y, 0.5)
+    assert (a + 0.06).abs() < 0.021 && (b - 0.06).abs() < 0.021
+    let (a, b) = two_behind(-0.30, 0.18).piece(c, q.x, q.y, 0.5)
+    assert (a + 0.48).abs() < 0.021 && (b + 0.12).abs() < 0.021
+    let (a, b) = two_behind(-0.22, 0.08).piece(c, q.x + 9.0, q.y, 0.5)
+    assert a > b
+}
