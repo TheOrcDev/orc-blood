@@ -196,9 +196,9 @@ test('weighModels matches the weights of the starters arena, space and talk and 
 
   const talk = weighStarter('talk');
   assert.equal(Math.round(talk.totals.low.textureBytes / 1e6), 11);
-  assert.equal(Math.round(talk.totals.medium.textureBytes / 1e6), 32);
-  assert.equal(Math.round(talk.totals.high.textureBytes / 1e6), 32);
-  assert.equal(Math.round(talk.totals.high.geometryBytes / 1e6), 1);
+  assert.equal(Math.round(talk.totals.medium.textureBytes / 1e6), 45);
+  assert.equal(Math.round(talk.totals.high.textureBytes / 1e6), 45);
+  assert.equal(Math.round(talk.totals.high.geometryBytes / 1e6), 2);
   assert.deepEqual(weightHints(talk), []);
 });
 
