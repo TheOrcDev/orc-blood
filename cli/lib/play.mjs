@@ -15,7 +15,7 @@ orc play --forget FILE...
   orc plays it twice to be sure. A play that passed is kept: orc check plays it again from then on. --forget ends that.
   --watch score,ship.x   shows these numbers every second, or every --every steps
   --auto                 the game's own simple player plays until the game is won or lost, 5 minutes at most
-  --seeds 1,7,42         with --auto: each seed in turn, after one build; not with --seed or --write
+  --seeds 1,7,42         with --auto: each seed in turn, after one build; not with --seed, --write or --forget
   --scene NAME           with --auto: begin in one of the game's named scenes
   --write FILE           writes what it did as a play. Written again, it keeps the expect and wait lines that you put at its end
 What a play can say:
@@ -95,6 +95,7 @@ export async function play(argv) {
   const { named, plain } = options(argv, { watch: true, every: true, auto: false, for: true, seed: true, seeds: true, level: true, scene: true, write: true, forget: false });
   if (named.seeds !== undefined) {
     if (named.seed !== undefined) throw stopped('--seeds does not go with --seed', 'Use --seed 7 for one, or --seeds 1,7,42 for many.');
+    if (named.forget) throw stopped('--seeds does not go with --forget', 'Forget a play separately with orc play --forget FILE.');
     if (named.write !== undefined) throw stopped('--seeds does not go with --write', 'Write one play with --auto --seed N --write FILE.');
     if (!named.auto) throw stopped('--seeds goes only with --auto', 'For example: orc play --auto --seeds 1,7,42');
   }
