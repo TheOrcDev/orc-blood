@@ -132,7 +132,6 @@ fn Painter.lamp_floats(p: Painter, lamps: [Light], slots: [Option<u64>]) -> Vec<
 }
 /// Draws every side on which something is new.
 fn lamp_passes<G: kit.Game, O: Others>(mut p: Painter, others: O, lamps: [Light], slots: [Option<u64>], casters: [Caster], eye: kit.Vec3) {
-    let stand = others.stand()
     for i in 0..lamps.len() {
         let .Some(s) = slots[i] else { continue }
         let l = lamps[i]
@@ -144,15 +143,12 @@ fn lamp_passes<G: kit.Game, O: Others>(mut p: Painter, others: O, lamps: [Light]
         for side in 0..faces {
             let axes = if cone { spot.axes() } else { SIDE_WAYS[side] }
             // somebody who moves is another in every picture
-            let alive = false
-            for (at, size) in stand {
-                let body = Block { middle: at, halves: [kit.vec3(size * 0.6, 0.0, 0.0), kit.vec3(0.0, size * 0.6, 0.0), kit.vec3(0.0, 0.0, size * 0.6)] }
-                if body.in_light(axes, l.at, l.reach, narrow) { alive = true }
-            }
+            let view = View.Side(axes, l.at, l.reach, narrow)
+            let alive = others.throws_on(view)
             let (here, sways): (Vec<Caster>, bool) = ([], false)
             let mark = marked(MARK, [l.reach, l.clear])
             if cone { mark = marked(mark, [spot.way.x, spot.way.y, spot.way.z, narrow]) }
-            for c in casters { if c.block.in_light(axes, l.at, l.reach, narrow) { here.push(c) ; mark = mark_both(mark, c.mark) ; if c.sways { sways = true } } }
+            for c in casters { if view.sees(c.block) { here.push(c) ; mark = mark_both(mark, c.mark) ; if c.sways { sways = true } } }
             // 0 says that it has to be drawn
             if mark == 0 { mark = 1 }
             if !alive && !sways && p.lamp_maps.slots[s].drawn[side] == mark { continue }
@@ -179,7 +175,7 @@ fn lamp_passes<G: kit.Game, O: Others>(mut p: Painter, others: O, lamps: [Light]
                     k += many
                 }
             }
-            if alive { others.shade_lamp(mut p) }
+            if alive { others.shade_lamp(view, mut p) }
             p.out.end_pass()
         }
     }

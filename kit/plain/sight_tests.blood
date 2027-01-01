@@ -79,7 +79,7 @@ test "the mirror leaves out what its own eye can't see, and what is wholly below
         let eye = kit.vec3(r.range_f32(-300.0, 300.0), r.range_f32(1.0, 12.0), r.range_f32(-300.0, 300.0))
         q.camera = kit.camera(eye, eye.plus(kit.vec3(r.range_f32(-1.0, 1.0), r.range_f32(-0.6, 0.3), r.range_f32(-1.0, 1.0))), 60.0)
         q.wet = .Some(kit.Wet { level: 0.5, much: 0.6 })
-        let (s, m) = (mirror_sight(q, 1.6), mirrored(q.camera.matrix(1.6), 0.5 - eye.y))
+        let (s, m) = (mirror_sight(q, q.camera, 1.6), mirrored(q.camera.matrix(1.6), 0.5 - eye.y))
         for _ in 0..60u32 {
             let (t, room) = (some_thing(mut r, eye), some_room(mut r))
             let places = corners(t, room, eye)
@@ -139,6 +139,8 @@ test "a mesh is one draw of what is seen, from the list itself where that stands
 test "what stands apart is sent once more, in the same order, behind the whole list" {
     let p = ready([])
     let q = sight_row([true, false, true, false, true])
+    // low behind the camera: also the two behind it throw their shadows into the picture
+    q.sun = kit.vec3(0.0, 0.1, 1.0)
     for i in 0..5u64 { q.things[i].color = kit.rgb(0x101010 * (i.to_u32() + 1)) }
     let all = painted(mut p, q, 640, 360)
     assert lit_draws(all) == [(3, 5)]
@@ -171,6 +173,7 @@ test "a thing behind the camera still lights and still throws its shadow" {
     let p = Painter.new(1)
     p.prepare([])
     let q = sight_row([true, false])
+    q.sun = kit.vec3(0.0, 0.1, 1.0)
     q.things[1].glow = 6.0
     q.lamps.push(kit.Lamp { at: kit.vec3(0.0, 0.0, 10.0), color: kit.rgb(0xFFA040), reach: 6.0, casts: true })
     let all = painted(mut p, q, 640, 360)
@@ -206,7 +209,7 @@ test "a wide floor leaves the mirror but a lip reaching the cut stays" {
     let q = kit.Picture.new()
     q.camera = kit.camera(kit.vec3(0.0, 2.0, 10.0), kit.Vec3 {}, 50.0)
     q.wet = .Some(kit.Wet { level: 0.0, much: 1.0 })
-    let s = mirror_sight(q, 1.6)
+    let s = mirror_sight(q, q.camera, 1.6)
     let t = kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.5, 0.0), size: kit.vec3(1000.0, 1.0, 1000.0) }
     assert !s.sees(block_of(t, UNIT))
     t.at.y += 0.004
@@ -240,7 +243,7 @@ test "what a map of the sun leaves out lies wholly beyond one side of it, and ne
                 for s in 0..5u64 { if out[s] { any = true } else { beyond_one[s] = false } }
                 if !any { within = true }
             }
-            let drawn = may_shade(k, block_of(t, room), eye)
+            let drawn = may_shade(chart_of(k, eye), block_of(t, room), eye)
             if !drawn { gone += 1 ; assert beyond_one[0] || beyond_one[1] || beyond_one[2] || beyond_one[3] || beyond_one[4] }
             if within { inside += 1 ; assert drawn }
         }
@@ -248,7 +251,7 @@ test "what a map of the sun leaves out lies wholly beyond one side of it, and ne
     assert gone > 200 && inside > 200
     // no number at all: it is drawn
     let k = sun.Cascade.aim(r3(kit.UP), r3(kit.Vec3 {}), 8.0, 1024, r3(kit.Vec3 {}))
-    assert may_shade(k, Block { middle: kit.vec3(std.f32.NAN, 0.0, 0.0), halves: [kit.UP, kit.UP, kit.UP] }, kit.Vec3 {})
+    assert may_shade(chart_of(k, kit.Vec3 {}), Block { middle: kit.vec3(std.f32.NAN, 0.0, 0.0), halves: [kit.UP, kit.UP, kit.UP] }, kit.Vec3 {})
 }
 /// How many things each of the sun's maps draws, near to far.
 priv fn in_maps(all: [Command]) -> Vec<u32> {
@@ -286,4 +289,166 @@ test "what throws no shadow and stands between others isn't in the maps" {
     assert in_maps(all) == [2]
     let sent = things_sent(all)
     assert sent.len() == 1
+}
+
+/// Whether the light that goes on from `p` comes into the picture anywhere: a line against the five sides.
+priv fn comes_in(s: Sight, p: kit.Vec3, way: kit.Vec3) -> bool {
+    let (first, last) = (0.0f32, 100000.0f32)
+    for b in s.bounds {
+        let (here, change) = (b.way.dot(p.minus(s.eye)) + b.off, b.way.dot(way))
+        if change.abs() < 0.0000001 { if here < 0.0 { return false } else { continue } }
+        if change > 0.0 { first = first.max(-here / change) } else { last = last.min(-here / change) }
+    }
+    first <= last
+}
+test "a map of the sun keeps whatever may throw a shadow into the picture, and what it leaves out never does" {
+    let r = kit.dice(314, "shade")
+    let (gone, kept, hits) = (0u32, 0u32, 0u32)
+    for n in 0..80u32 {
+        let eye = kit.vec3(r.range_f32(-90.0, 90.0), r.range_f32(-5.0, 30.0), r.range_f32(-90.0, 90.0))
+        let way = kit.vec3(r.range_f32(-1.0, 1.0), r.range_f32(-1.0, 1.0), r.range_f32(-1.0, 1.0)).unit_or(kit.AHEAD)
+        let c = kit.camera(eye, eye.plus(way), r.range_f32(20.0, 100.0))
+        let aspect = r.range_f32(0.4, 3.0)
+        // every fourth sun stands straight above, and every fifth looks along the camera
+        let to_sun = aside(if n % 4 == 0 { kit.UP } else if n % 5 == 0 { c.ahead } else { kit.vec3(r.range_f32(-1.0, 1.0), r.range_f32(-0.2, 1.0), r.range_f32(-1.0, 1.0)).unit_or(kit.UP) })
+        let light = to_sun.times(-1.0)
+        // the eye below a wet floor as well
+        let m = c.matrix(aspect)
+        let s = sight_of(if n % 3 == 0 { mirrored(m, 1.0 - eye.y) } else { m }, eye)
+        let shade = s.in_shade_of(to_sun, 0.0)
+        assert shade.bounds.len() <= 9
+        for _ in 0..60u32 {
+            let (t, room) = (some_thing(mut r, eye), some_room(mut r))
+            let b = block_of(t, room)
+            let drawn = shade.sees(b)
+            if drawn { kept += 1 } else { gone += 1 }
+            for _ in 0..12u32 {
+                let p = b.middle.plus(b.halves[0].times(r.range_f32(-1.0, 1.0))).plus(b.halves[1].times(r.range_f32(-1.0, 1.0))).plus(b.halves[2].times(r.range_f32(-1.0, 1.0)))
+                if comes_in(s, p, light) { hits += 1 ; assert drawn }
+            }
+        }
+        // a small thing on the way of the light to a point that is seen
+        for _ in 0..30u32 {
+            let at = eye.plus(kit.vec3(r.range_f32(-60.0, 60.0), r.range_f32(-60.0, 60.0), r.range_f32(-60.0, 60.0)))
+            if !s.sees(Block { middle: at, halves: [kit.Vec3 {}, kit.Vec3 {}, kit.Vec3 {}] }) { continue }
+            let up = at.plus(to_sun.times(r.range_f32(0.0, 300.0)))
+            assert shade.sees(Block { middle: up, halves: [kit.vec3(0.01, 0.0, 0.0), kit.vec3(0.0, 0.01, 0.0), kit.vec3(0.0, 0.0, 0.01)] })
+        }
+    }
+    assert gone > 800 && kept > 800 && hits > 800
+    // nothing known, nothing left out
+    let none = sight_of([0.0; 16], kit.Vec3 {}).in_shade_of(kit.UP, 0.0)
+    assert none.sees(Block { middle: kit.vec3(0.0, 0.0, 900.0), halves: [kit.UP, kit.UP, kit.UP] })
+}
+/// A pillar on each side of the eye and one behind it.
+priv fn pillars(sun_at: kit.Vec3) -> kit.Picture {
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 2.0, 0.0), kit.vec3(0.0, 1.0, -8.0), 50.0)
+    q.sun = sun_at
+    for at in [kit.vec3(-12.0, 2.0, 1.0), kit.vec3(12.0, 2.0, 1.0), kit.vec3(0.0, 2.0, 5.0)] { q.box(at, kit.vec3(1.0, 4.0, 1.0), kit.rgb(0xFFFFFF)) }
+    q
+}
+test "the sun's maps leave out a pillar whose shadow falls away from the picture, and take it again when the camera turns" {
+    let p = Painter.new(1)
+    p.prepare([])
+    // low from the right, a little from behind: only the right pillar's shadow comes in
+    let q = pillars(kit.vec3(1.0, 0.1, 0.3))
+    let first = in_maps(painted(mut p, q, 640, 360))
+    p.leaves = .Nothing
+    let all = in_maps(painted(mut p, q, 640, 360))
+    p.leaves = .Usual
+    assert all[1] == 3 && first[0] <= 1 && first[1] <= 1 && first[0] + first[1] >= 1
+    // a sudden turn: the very next picture has what throws a shadow into it
+    q.camera = kit.camera(kit.vec3(0.0, 2.0, 0.0), kit.vec3(-8.0, 1.0, 0.0), 50.0)
+    let turned = in_maps(painted(mut p, q, 640, 360))
+    // now all three do, each in one map at least
+    assert std.num.max(turned[0], turned[1]) == 3
+    // held at the turned camera, wherever the picture is drawn from
+    p.leaves = .By(q.camera)
+    q.camera = kit.camera(kit.vec3(0.0, 40.0, 0.1), kit.Vec3 {}, 50.0)
+    let above = painted(mut p, q, 640, 360)
+    p.leaves = .Usual
+    assert lit_draws(above).len() == 1 && lit_draws(painted(mut p, q, 640, 360)) == [(3, 0)]
+}
+
+test "what a far map leaves to a nearer one throws no shade that the far map is asked for" {
+    let r = kit.dice(315, "nearer")
+    let (left, asked) = (0u32, 0u32)
+    for n in 0..80u32 {
+        let eye = kit.vec3(r.range_f32(-90.0, 90.0), r.range_f32(1.0, 12.0), r.range_f32(-90.0, 90.0))
+        let to_sun = aside(if n % 4 == 0 { kit.UP } else { kit.vec3(r.range_f32(-1.0, 1.0), r.range_f32(0.02, 1.0), r.range_f32(-1.0, 1.0)).unit_or(kit.UP) })
+        let near = r.range_f32(8.0, 64.0)
+        let k = sun.Cascade.aim(r3(to_sun), r3(eye.plus(kit.vec3(near * 0.5, 0.0, 0.0))), near, 1536, r3(eye))
+        let bytes = std.bytes.Bytes.new()
+        k.put(r3(eye), 0, mut bytes)
+        let low = r.range_f32(-8.0, 0.0)
+        let wide = beside(8.0 * near / 1536.0)
+        let inner = inner_of(chart_of(k, eye), to_sun, low - eye.y)
+        for _ in 0..50u32 {
+            let t = some_thing(mut r, eye)
+            t.size = t.size.times(0.3)
+            let b = block_of(t, UNIT)
+            let held = if inner is .Some(i) { i.holds(b, eye, wide) } else { false }
+            if held { left += 1 }
+            for _ in 0..8u32 {
+                let p = b.middle.plus(b.halves[0].times(r.range_f32(-1.0, 1.0))).plus(b.halves[1].times(r.range_f32(-1.0, 1.0))).plus(b.halves[2].times(r.range_f32(-1.0, 1.0)))
+                // anywhere on its way down to the lowest place, and as far beside it as a point looks
+                let far = (p.y - low) / to_sun.y
+                if !(far > 0.0) { continue }
+                let on = p.minus(to_sun.times(far * r.unit_f32())).plus(kit.vec3(r.range_f32(-0.57, 0.57), 0.0, r.range_f32(-0.57, 0.57)).times(wide))
+                if on.y < low { continue }
+                let q = on_map(bytes.view_of(), on.minus(eye))
+                // the shader asks the next map from 0.87 on, as the dither has it
+                if q[0].abs().max(q[1].abs()) >= 0.87 || q[2] >= 0.999 { asked += 1 ; assert !held }
+            }
+        }
+    }
+    assert left > 300 && asked > 300
+}
+test "a picture that lies in the near map alone sends nothing to the far one, and a deep place brings it back" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 3.0, 6.0), kit.vec3(0.0, 0.0, 0.0), 40.0)
+    q.sun = kit.vec3(0.3, 1.0, 0.2)
+    q.box(kit.vec3(0.0, 1.0, 0.0), kit.vec3(1.0, 2.0, 1.0), kit.rgb(0xFFFFFF))
+    q.box(kit.vec3(1.6, 0.5, 0.6), kit.vec3(0.6, 1.0, 0.6), kit.rgb(0xFFFFFF))
+    assert in_maps(painted(mut p, q, 640, 360)) == [2, 0]
+    p.leaves = .Nothing
+    assert in_maps(painted(mut p, q, 640, 360)) == [2, 2]
+    p.leaves = .Usual
+    // a pool is no thing, and reads the maps all the same
+    q.pool(kit.Pool { at: kit.vec3(0.0, -300.0, 0.0), size: kit.vec3(900.0, 0.0, 900.0) })
+    assert in_maps(painted(mut p, q, 640, 360)) == [2, 2]
+    q.pools.clear()
+    assert in_maps(painted(mut p, q, 640, 360)) == [2, 0]
+    // the ground of a gorge far below: the near map doesn't reach down there
+    q.box(kit.vec3(0.0, -300.0, 0.0), kit.vec3(900.0, 1.0, 900.0), kit.rgb(0x808080))
+    q.things[2].casts = false
+    assert in_maps(painted(mut p, q, 640, 360)) == [2, 2]
+    // a sun on the horizon throws shadows without end
+    q.things.truncate(2)
+    q.sun = kit.vec3(1.0, 0.01, 0.0)
+    assert in_maps(painted(mut p, q, 640, 360)) == [2, 2]
+}
+
+test "a monitor's camera keeps the shadows that it alone sees" {
+    let p = Painter.new(1)
+    p.prepare([])
+    // low from the right: the left pillar's shadow falls away from the player's picture
+    let q = pillars(kit.vec3(1.0, 0.1, 0.3))
+    let alone = in_maps(painted(mut p, q, 640, 360))
+    q.screen(kit.Screen { at: kit.vec3(0.0, 1.5, -6.0), wide: 2.0, high: 1.2, camera: kit.camera(kit.vec3(-20.0, 2.0, 8.0), kit.vec3(-20.0, 1.5, -8.0), 50.0) })
+    let watched = in_maps(painted(mut p, q, 640, 360))
+    assert watched[0] + watched[1] > alone[0] + alone[1]
+    // a monitor that nobody can see asks for nothing
+    q.screens[0].at = kit.vec3(0.0, 1.5, 600.0)
+    assert in_maps(painted(mut p, q, 640, 360)) == alone
+    // with nothing left out the floor still mirrors by its own camera
+    q.screens.clear()
+    q.wet = .Some(kit.Wet { level: 0.0, much: 1.0 })
+    p.leaves = .Nothing
+    let all = painted(mut p, q, 640, 360)
+    p.leaves = .Usual
+    assert lit_draws(all) == [(3, 0)]
 }
