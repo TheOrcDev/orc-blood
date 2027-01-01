@@ -1297,7 +1297,9 @@ let two = four(vec2f(r, seed), 71.0);
 let low = r + 0.62 * (two.w - 0.5);
 let top = r + 1.0 + 0.62 * (two.z - 0.5);
 let on = select(0.0, 1.0, y >= top) - select(0.0, 1.0, y < low);
-return vec3f(min(abs(y - low), abs(top - y)), r + on, select(two.x, two.y, on > 0.0));
+var chance = select(two.x, two.y, on > 0.0);
+if (on < 0.0) { chance = luck(vec3f(r - 1.0, seed + 1.0, 71.0)); }
+return vec3f(min(abs(y - low), abs(top - y)), r + on, chance);
 }
 fn grain_of(h: vec3f) -> vec3f { return select(select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), h.x * 1.001 >= h.z), vec3f(0.0, 1.0, 0.0), h.y * 1.001 >= max(h.x, h.z)); }
 struct Harmed {
@@ -1526,8 +1528,8 @@ let spark = glint * smoothstep(0.10, 0.45, rime) * sharp;
 let film = begun * select(select(0.45, 0.90, is_hide), 0.85 * patch_, is_metal);
 let white = rime * 0.7 + 0.5 * (dust - 0.3) + crystals * 0.6 + hem;
 ice_a = pack4x8unorm(vec4f(film, begun, white, crystals));
-ice_b = pack2x16unorm(vec2f(covers, covers * select(0.94, 0.66 + 0.40 * smoothstep(0.35, 0.60, dust), is_metal)));
-grown = near * (rime * (dust - 0.5) * 0.0009 + crystals * 0.0007) + 2.0 * spark;
+ice_b = pack4x8unorm(vec4f(covers, covers * select(0.94, 0.66 + 0.40 * smoothstep(0.35, 0.60, dust), is_metal), spark, 0.0));
+grown = near * (rime * (dust - 0.5) * 0.0009 + crystals * 0.0007);
 }
 let burnt = much.x;
 if (burnt > 0.0) {
@@ -1706,13 +1708,13 @@ o.metal = mix(o.metal, vec2f(0.0, 0.0), smooth_ * select(0.0, 0.45, is_metal));
 }
 if (cold > 0.0) {
 let ice = unpack4x8unorm(ice_a);
-let covers = unpack2x16unorm(ice_b);
-let spark = step(1.0, grown);
+let covers = unpack4x8unorm(ice_b);
+let spark = covers.z;
 o.rough = mix(o.rough, vec2f(0.0, select(select(0.34, 0.92, is_hide), 0.62, is_metal)), ice.x);
 o.tint *= mix(vec3f(1.0), vec3f(0.80, 0.87, 0.95), ice.y * 0.7);
 lay(&o, mix(vec3f(0.56, 0.67, 0.78), vec3f(0.92, 0.95, 0.98), ice.z), mix(0.68, 0.40, ice.w), 0.0, covers.y);
 o.glow *= 1.0 - covers.x;
-o.high += grown - 2.0 * spark;
+o.high += grown;
 o.rough = mix(o.rough, vec2f(0.0, 0.06), spark);
 o.color += vec3f(0.55, 0.62, 0.70) * spark * 1.7;
 o.high *= 1.0 - 0.45 * covers.x;

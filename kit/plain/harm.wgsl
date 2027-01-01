@@ -89,7 +89,10 @@ fn rows(y: f32, seed: f32) -> vec3f {
   let low = r + 0.62 * (two.w - 0.5);
   let top = r + 1.0 + 0.62 * (two.z - 0.5);
   let on = select(0.0, 1.0, y >= top) - select(0.0, 1.0, y < low);
-  return vec3f(min(abs(y - low), abs(top - y)), r + on, select(two.x, two.y, on > 0.0));
+  var chance = select(two.x, two.y, on > 0.0);
+  // the cell before these two isn't among the four
+  if (on < 0.0) { chance = luck(vec3f(r - 1.0, seed + 1.0, 71.0)); }
+  return vec3f(min(abs(y - low), abs(top - y)), r + on, chance);
 }
 
 // Which way wood grows in a thing of this size: along its longest side. A model has three that are the same, and as it turns the last digit of
@@ -381,13 +384,12 @@ fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: 
     let patch_ = smoothstep(0.42, 0.60, wide * 0.35 + mid * 0.40 + dust * 0.25 + 0.45 * min(rime, 0.36) - select(0.05, 0.155, is_metal) + 0.25 * edge);
     let covers = saturate(patch_ * begun * (0.02 + 0.13 * dust + select(0.0, 0.30, is_metal)) + patch_ * rime * (0.22 + 0.70 * dust) + crystals * 0.45 + hem * select(0.5, 0.25, is_metal));
     let spark = glint * smoothstep(0.10, 0.45, rime) * sharp;
-    // eleven numbers are kept as three, or the rain and the fire would have to hold them all
+    // twelve numbers are kept as three, or the rain and the fire would have to hold them all
     let film = begun * select(select(0.45, 0.90, is_hide), 0.85 * patch_, is_metal);
     let white = rime * 0.7 + 0.5 * (dust - 0.3) + crystals * 0.6 + hem;
     ice_a = pack4x8unorm(vec4f(film, begun, white, crystals));
-    ice_b = pack2x16unorm(vec2f(covers, covers * select(0.94, 0.66 + 0.40 * smoothstep(0.35, 0.60, dust), is_metal)));
-    // above 1: a spark
-    grown = near * (rime * (dust - 0.5) * 0.0009 + crystals * 0.0007) + 2.0 * spark;
+    ice_b = pack4x8unorm(vec4f(covers, covers * select(0.94, 0.66 + 0.40 * smoothstep(0.35, 0.60, dust), is_metal), spark, 0.0));
+    grown = near * (rime * (dust - 0.5) * 0.0009 + crystals * 0.0007);
   }
 
   // --- fire
@@ -603,13 +605,13 @@ fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: 
   // --- frost
   if (cold > 0.0) {
     let ice = unpack4x8unorm(ice_a);
-    let covers = unpack2x16unorm(ice_b);
-    let spark = step(1.0, grown);
+    let covers = unpack4x8unorm(ice_b);
+    let spark = covers.z;
     o.rough = mix(o.rough, vec2f(0.0, select(select(0.34, 0.92, is_hide), 0.62, is_metal)), ice.x);
     o.tint *= mix(vec3f(1.0), vec3f(0.80, 0.87, 0.95), ice.y * 0.7);
     lay(&o, mix(vec3f(0.56, 0.67, 0.78), vec3f(0.92, 0.95, 0.98), ice.z), mix(0.68, 0.40, ice.w), 0.0, covers.y);
     o.glow *= 1.0 - covers.x;
-    o.high += grown - 2.0 * spark;
+    o.high += grown;
     // here and there a side of ice throws the light straight back
     o.rough = mix(o.rough, vec2f(0.0, 0.06), spark);
     o.color += vec3f(0.55, 0.62, 0.70) * spark * 1.7;
