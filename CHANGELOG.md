@@ -98,6 +98,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- A figure with `like: .Cat` trots more like a cat: lower, its head carried ahead instead of up, and its paws come down with the ground instead of skimming over it. Its walk stays as it was. Make the model again to get it, and take out a neck that you turned down in the trot yourself, or the skin folds more under the chin.
 - `orc move` names the parent joint and says how to fix a misplaced or too short collarbone on an arm with `blade`.
 - The soft shade in corners costs about half as much on the medium and high level, and looks the same. On a small graphics card that is 1.5 to 2.6 ms less for a picture on medium and 8 to 13 ms less on high.
 - `kit.Ways` leads straight to a goal on the edge of a grid cell. Over open ground it could point up to 15 degrees beside such a goal, for example the middle of the world, and a crowd there trembled more.
