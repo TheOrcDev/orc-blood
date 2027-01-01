@@ -248,7 +248,7 @@ priv fn loose_hands(r: Rig, told: [Do]) -> Vec<bool> {
     loose
 }
 /// A loose hand comes after its forearm. Two equal stages damp it, so it never bounces and lies in line again soon after the forearm rests.
-/// `free`: for each line and moment, whether its hand is empty. Before it takes hold it comes back into line, and while it holds nothing here touches it.
+/// `free`: for each line and moment, whether its hand is empty. Before it takes hold and by the end of an act it comes back into line, and while it holds nothing here touches it.
 /// `round`: the moments close, and the last is the first again.
 priv fn hands_trail(r: Rig, loose: [bool], free: [Vec<bool>], round: bool, mut moments: Vec<Vec<Stand>>) {
     let count = if round { moments.len() - 1 } else { moments.len() }
@@ -273,8 +273,8 @@ priv fn hands_trail(r: Rig, loose: [bool], free: [Vec<bool>], round: bool, mut m
             by = mix(by, first, 0.5)
             if round && k < 2 * count { continue }
             let left: u64 = 0
-            while left < 6 && at + left < count && free[i][at + left] { left += 1 }
-            let bend = by * if round || at + left == count { 1.0 } else { ramp(0.0, 6.0, left.to_f32()) }
+            while left < 6 && at + left + 1 < count && free[i][at + left] { left += 1 }
+            let bend = by * if round { 1.0 } else { ramp(0.0, 6.0, left.to_f32()) }
             if bend.abs() > 0.00001 { let a = axis.mul((0.5 * bend).sin()) ; moments[at][j].q = fore.after(Turn { x: a.x, y: a.y, z: a.z, w: (0.5 * bend).cos() }) }
         }
         if round { moments[count][j].q = moments[0][j].q }

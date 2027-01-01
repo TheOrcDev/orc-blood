@@ -514,6 +514,25 @@ test "a free wrist trails both ways in a swing and comes to rest" {
     }
 }
 
+test "a free hand lies as its last key says when an act ends with the arm only just there" {
+    let r = whole(person())?
+    let (j, n) = (index(r, "arm.L.hand"), r.names.len())
+    for (up, down) in [(0.45f32, 0.9f32), (0.75, 0.9)] {
+        let keys = [
+            Key { at: up, does: [.Turn("arm.L.upper", -70.0, 0.0, 0.0)] },
+            Key { at: down, does: [.Turn("arm.L.upper", 0.0, 0.0, 0.0)] },
+        ]
+        let a = acted(r, "Strike", 0.9, keys)?
+        keys[0].does.push(.Turn("arm.L.hand", 0.0, 0.0, 0.0))
+        let still = acted(r, "Still", 0.9, keys)?
+        let most: f32 = 0.0
+        for k in 0..a.moments { most = high(most, apart(a.turns[k * n + j], Turn {})) }
+        let last = (a.moments - 1) * n + j
+        assert most > 4.0 && same_turn(a.turns[last], still.turns[last])
+        assert apart(a.turns[last], a.turns[last - n]) < 6.8
+    }
+}
+
 test "a hand that takes hold is left alone, and comes after its forearm again once it has let go" {
     let r = whole(person())?
     let keys = [
