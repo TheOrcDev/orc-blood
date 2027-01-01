@@ -49,8 +49,6 @@ struct Frame {
   filter_a: vec4f,
   filter_b: vec4f,
   filter_c: vec4f,
-  // Share of thermal vision in x.
-  thermal: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 

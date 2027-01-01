@@ -14,12 +14,6 @@ priv const SKIN_MASK: u32 = 288
 priv const MARK_IDS: u32 = 289
 priv const MARK_GROUP: u32 = 299
 
-/// Red is in 0..1. Each pair of units above it carries one step of heat, keeping the same instance size.
-fn warm_red(red: f32, heat: f32) -> f32 {
-    if !heat.is_finite() || heat <= 0.0 { return red }
-    red + (heat.clamp(0.0, 1.0) * 255.0 + 0.5).to_u32().to_f32() * 2.0
-}
-
 fn mark_slot() -> render.VertexSlot { render.VertexSlot { stride: 16, per_instance: true, attrs: [(15, 0, .F32x4)] } }
 
 /// The picture order lets all parts of a model find the same colour even after sorting by shape and shadow.

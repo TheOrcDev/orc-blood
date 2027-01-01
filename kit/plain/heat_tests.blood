@@ -1,0 +1,73 @@
+/// Heat has to come through every shader that lights a thing or a figure, and none of it into a game without the word.
+namespace plain
+
+test "each place that heat changes is there once" {
+    assert FRAME_WGSL.split("\n}\n@group(0) @binding(0) var<uniform> frame: Frame;").len() == 2
+    for (at, _) in HEAT_CHANGES {
+        let there = [c.split(at).len() - 1 for c in [THING_WGSL.clone(), FIGURE_WGSL.clone(), FOCUS_WGSL.clone(), FINISH_WGSL.clone(), filtered_finish()]]
+        assert there.any({ n => n == 1 }) && there.all({ n => n < 2 }) && there[3] == there[4]
+    }
+}
+test "heat goes through every shader that lights a thing or a figure, in both lights" {
+    // in the order of its pieces: a leaf, a cutout, a harmed thing and a figure change the same text in their own ways
+    for warm in [false, true] {
+        let p = Painter.new(1)
+        p.has_harms()
+        if warm { p.has_heat() }
+        let s = stage_with(move p)
+        s.p.season_pipelines()
+        s.p.harm_pipelines(15)
+        s.p.own_light.again = true
+        s.p.light_pipelines()
+        s.cast.pipelines(mut s.p)
+        let all = s.p.out.bytes()
+        let lit = times(all, "fn light_at(p: Point)")
+        assert lit > 12 && s.p.wrong.is_empty()
+        assert times(all, "light.a == 1.0)") == (if warm { lit } else { 0 })
+        assert times(all, "@location(8) warm: vec4f") == (if warm { lit } else { 0 })
+        let sides = times(all, "out.side_x = a / long.x;")
+        assert sides > lit && times(all, "out.kind.w |= warmth << 2u;") == (if warm { sides } else { 0 })
+        let looks = times(all, "figure_looks[number]")
+        assert looks == sides - lit && times(all, "let warm = figure_looks[number];") == (if warm { looks } else { 0 })
+        assert times(all, "array<vec3f, 5>") == (if warm { 1 } else { 0 })
+        assert s.p.frame_bytes == (if warm { FRAME_BYTES + 16 } else { FRAME_BYTES })
+    }
+}
+test "a game that doesn't say `highlights` draws the same picture, whatever is hot or marked in it" {
+    for warm in [false, true] {
+        let pictures: Vec<Vec<u8>> = []
+        for marked in [false, true] {
+            let (p, nobody) = (Painter.new(1), Nobody {})
+            if warm { p.has_heat() }
+            p.prepare([])
+            let q = both_boxes()
+            if marked {
+                q.thermal = 1.0
+                for t in mut q.things { t.heat = 1.0 ; t.highlight = .Some(kit.rgb(0xFF8822)) }
+            }
+            paint_game<Unharmed, Nobody>(mut p, mut nobody, q, 640, 360)
+            assert p.wrong.is_empty() && !p.marked_things
+            pictures.push(p.out.bytes().to_vec())
+        }
+        assert pictures[0] == pictures[1]
+    }
+}
+test "thermal vision sees the room behind a held thing sharp, and without heat the blur is what it was" {
+    for warm in [false, true] {
+        let p = Painter.new(1)
+        if warm { p.has_heat() }
+        p.prepare_with_focus([])
+        assert p.frame_bytes == FRAME_BYTES + 16
+        assert times(p.out.bytes(), "(1.0 - frame.focus.y)") == (if warm { 1 } else { 0 })
+        assert times(p.out.bytes(), "${with_last_row(FRAME_WGSL)}$FOCUS_WGSL") == (if warm { 0 } else { 1 })
+        assert times(p.out.bytes(), FINISH_WGSL) == (if warm { 0 } else { 1 })
+        let q = lit_room()
+        q.sharp_at = 0.46
+        for thermal in [0.0f32, 0.5, 1.0, 0.0] {
+            q.thermal = thermal
+            let used = of(painted(mut p, q, 640, 360), 13)
+            let passes = if warm && thermal == 1.0 { 0u64 } else { 3 }
+            assert used.filter({ w => w[0] == FOCUS_PASS || w[0] == FOCUS_ON }).len() == passes && p.wrong.is_empty()
+        }
+    }
+}

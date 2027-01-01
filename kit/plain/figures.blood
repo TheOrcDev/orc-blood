@@ -215,7 +215,9 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     for r in 0..c.roles.len() { if !c.roles[r].guest.is_empty() { c.roles[r].guest[0].casting = 0 ; c.roles[r].guest[0].boxes.clear() ; c.roles[r].guest[0].actors.clear() ; c.roles[r].guest[0].shared.clear() } }
     if !c.marches.is_empty() || !picture.crowds.is_empty() { c.march(mut picture, mut p) }
     // those that throw a shadow first, so that they are one draw as well
-    for casts in [true, false] { for i in 0..picture.actors.len() { if picture.actors[i].casts == casts { c.put(picture.actors[i], i, picture.between, picture.thermal, mut p) } } }
+    // only shaders with heat in them take it off the red again
+    let thermal = if p.heat_changes.is_empty() { 0.0 } else { picture.thermal }
+    for casts in [true, false] { for i in 0..picture.actors.len() { if picture.actors[i].casts == casts { c.put(picture.actors[i], i, picture.between, thermal, mut p) } } }
     for h in picture.held {
         let .Some((place, turn)) = c.hand(h.by, h.joint, h.hangs, picture.between) else { continue }
         let t = h.thing
@@ -341,7 +343,6 @@ priv fn Guest.box_now(g: Guest) -> Option<Block> {
 
 priv fn Cast.put(mut c: Cast, a: kit.Actor, index: u64, between: f32, thermal: f32, mut p: Painter) {
     let .Some(r) = c.stand_up(a, between) else { return }
-    if a.highlight.is_some() && !p.marked_figures { c.prepare_highlights(mut p) }
     let number = (c.looks.len() / 4).to_u32()
     let g = c.roles[r].guest[0]
     if !c.crew.put(g.kind, g.body, g.figure, number) { p.says("There are more figures in the picture than a graphics card can hold.") ; return }

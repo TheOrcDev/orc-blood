@@ -27,8 +27,10 @@ fn a_guest() -> model.Model {
     }
 }
 struct Set2 { p: Painter, cast: Cast }
-fn a_stage(level: u32) -> Set2 {
-    let p = Painter.new(level)
+fn a_stage(level: u32) -> Set2 { stage_with(Painter.new(level)) }
+/// The same for a game that says `highlights`.
+fn a_warm_stage(level: u32) -> Set2 { let p = Painter.new(level) ; p.has_heat() ; stage_with(move p) }
+priv fn stage_with(move p: Painter) -> Set2 {
     p.prepare([])
     let cast = cast_of(["post.glb", "late.glb"], mut p)
     match try figure.of(a_guest()) { .Ok(b) => cast.enters(0, move b, 0, mut p), .Err(t) => p.says("${t.what} ${t.fix}") }

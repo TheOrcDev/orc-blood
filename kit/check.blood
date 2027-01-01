@@ -32,11 +32,10 @@ priv fn odd_thing(t: Thing) -> str {
     if !(whole(t.turn.x) && whole(t.turn.y) && whole(t.turn.z) && whole(t.turn.w)) { return "has a turn of (${t.turn.x}, ${t.turn.y}, ${t.turn.z}, ${t.turn.w})" }
     if !(whole(t.glow) && whole(t.rough) && whole(t.metal)) { return "has a glow of ${t.glow}, rough ${t.rough} and metal ${t.metal}" }
     if !whole(t.sway) { return "has a sway of ${t.sway}" }
-    if t.wear.shows() {
-        let w = t.wear
-        if !(whole(w.burnt) && whole(w.embers) && whole(w.wet) && whole(w.frost)) { return "has a wear of burnt ${w.burnt}, embers ${w.embers}, wet ${w.wet} and frost ${w.frost}" }
-        if !whole3(w.from) || !whole(w.reach) { return "has a wear that burns from ${say(w.from)} as far as ${w.reach}" }
-        if w.cut is .Some(c) { if !(whole3(c.from) && whole3(c.to) && whole3(c.into) && whole(c.wide) && whole(c.deep)) { return "has a wear with a cut from ${say(c.from)} to ${say(c.to)}, into ${say(c.into)}, ${c.wide} wide and ${c.deep} deep" } }
+    if t.harm.shows() {
+        let w = t.harm
+        if !(whole(w.burnt) && whole(w.embers) && whole(w.wet) && whole(w.frost)) { return "has a harm of burnt ${w.burnt}, embers ${w.embers}, wet ${w.wet} and frost ${w.frost}" }
+        if !whole3(w.from) || !whole(w.reach) { return "has a harm that burns from ${say(w.from)} as far as ${w.reach}" }
     }
     if !whole(t.season) { return "has a season of ${t.season}" }
     ""
@@ -141,11 +140,11 @@ priv fn odd_mesh(m: Mesh) -> str {
     ""
 }
 
-/// Leaves out what can't be drawn and keeps the last whole camera. Gives a sentence about the first thing it found, or
-/// nothing.
-pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
-    let why = odd_camera(p.camera)
-    if !why.is_empty() { p.camera = last }
+/// The parts that a game has to ask for (`Game.meshes_change`, `decals`, `monitors`, `filters`) are looked through by themselves, so that a game
+/// without them has nothing of it.
+/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
+pub fn Picture.mend_meshes(mut p: Picture) -> str {
+    let why = ""
     for update in p.mesh_updates {
         let odd = odd_mesh(update.mesh)
         if !odd.is_empty() {
@@ -154,6 +153,42 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
         }
     }
     if !why.is_empty() { p.mesh_updates.retain { u => odd_mesh(u.mesh).is_empty() } }
+    why
+}
+/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
+pub fn Picture.mend_screens(mut p: Picture) -> str {
+    let why = ""
+    for i in 0..p.screens.len() {
+        if !valid_screen(p.screens[i]) { complain(mut why, "Screen $i needs a valid camera and finite numbers for its place, turn, size, reach and display.") }
+    }
+    p.screens.retain { s => valid_screen(s) && s.wide > 0.0 && s.high > 0.0 && s.reach > 0.0 }
+    why
+}
+/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
+pub fn Picture.mend_decals(mut p: Picture) -> str {
+    let why = ""
+    for i in 0..p.decals.len() {
+        if odd_decal(p.decals[i]) {
+            complain(mut why, "Decal $i needs a finite place, turn, size and fade.")
+        }
+    }
+    p.decals.retain { d => !odd_decal(d) }
+    why
+}
+/// Not for games: the kit alone calls it. It stops being `pub` in 0.12.0.
+pub fn Picture.mend_filter(mut p: Picture) -> str {
+    let why = ""
+    if p.filter is .Some(f) && !(whole(f.vignette) && whole(f.desaturate) && whole(f.tint_mix) && whole(f.night_vision) && whole(f.raindrops)) {
+        complain(mut why, "The picture's `filter` has a strength that is infinite or none at all (NaN). Give each a number from 0 to 1. $WHY")
+        p.filter = .None
+    }
+    why
+}
+/// Leaves out what can't be drawn and keeps the last whole camera. Gives a sentence about the first thing it found, or
+/// nothing.
+pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
+    let why = odd_camera(p.camera)
+    if !why.is_empty() { p.camera = last }
     let bad = 0u64
     for i in 0..p.things.len() {
         let odd = odd_thing(p.things[i])
@@ -178,21 +213,11 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     // one between two places in the world needs no figure
     for l in p.lines { if l.from.by.is_none() && l.to.by.is_none() { p.sprites.push(l.sprite(l.from.at, l.to.at)) } }
     p.lines.retain { l => l.from.by.is_some() || l.to.by.is_some() }
-    for i in 0..p.screens.len() {
-        if !valid_screen(p.screens[i]) { complain(mut why, "Screen $i needs a valid camera and finite numbers for its place, turn, size, reach and display.") }
-    }
-    p.screens.retain { s => valid_screen(s) && s.wide > 0.0 && s.high > 0.0 && s.reach > 0.0 }
     for i in 0..p.signs.len() {
         let s = p.signs[i]
         if odd_sign(s) { complain(mut why, "Sign $i in the picture stands at ${say(s.at)}, is ${s.wide} by ${s.high} m, size ${s.size} and glow ${s.glow}. $WHY") }
     }
     p.signs.retain { s => !odd_sign(s) }
-    for i in 0..p.decals.len() {
-        if odd_decal(p.decals[i]) {
-            complain(mut why, "Decal $i needs a finite place, turn, size and fade.")
-        }
-    }
-    p.decals.retain { d => !odd_decal(d) }
     for i in 0..p.labels.len() {
         let l = p.labels[i]
         if odd_label(l) { complain(mut why, "Label $i in the picture stands at ${say(l.at)} with size ${l.size}. $WHY") }
@@ -212,12 +237,9 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     p.bloom = mended(mut why, "bloom", p.bloom, 1.0)
     p.time = mended(mut why, "time", p.time, 0.0)
     p.haze = mended(mut why, "haze", p.haze, 0.0)
-    if !p.thermal.is_finite() { complain(mut why, "Picture.thermal needs a finite number.") ; p.thermal = 0.0 }
     p.vivid = mended(mut why, "vivid", p.vivid, 0.0)
-    if p.filter is .Some(f) && !(whole(f.vignette) && whole(f.desaturate) && whole(f.tint_mix) && whole(f.night_vision) && whole(f.raindrops)) {
-        complain(mut why, "The picture's `filter` has a strength that is infinite or none at all (NaN). Give each a number from 0 to 1. $WHY")
-        p.filter = .None
-    }
+    p.sharp_at = mended(mut why, "sharp_at", p.sharp_at, 0.0).max(0.0)
+    p.thermal = mended(mut why, "thermal", p.thermal, 0.0).clamp(0.0, 1.0)
     p.mist = mended(mut why, "mist", p.mist, 0.0)
     p.mist_level = mended(mut why, "mist_level", p.mist_level, 0.0)
     p.mist_high = mended(mut why, "mist_high", p.mist_high, 2.0)
@@ -237,6 +259,7 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     if p.words.is_odd() { complain(mut why, "A text, a box or a bar (or an icon or image) in the picture has a place or a size that is infinite or no number. $WHY") }
     if p.words.has_bad_icon() { complain(mut why, "An icon in the picture has a path that isn't allowed. Use only MLHVCSQTAZ (upper or lower), digits, space, comma, point and minus, at most 1,500 signs.") }
     if p.words.has_bad_image() { complain(mut why, "An image in the picture has a file name that isn't allowed. Use a path below assets/ with only small letters, digits, _, - and /, ending in .webp, .jpg or .png.") }
+    if p.words.has_bad_tap() { complain(mut why, "A `p.words.tap` in the picture is for an action that doesn't exist. Give it the number of one in `about`, counted from 0.") }
     why
 }
 

@@ -10,19 +10,66 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
-- `wear` on a `kit.Thing`: `kit.Wear { burnt, embers, wet, frost, from, reach, cut }` makes any model or shape look burnt, wet, frozen or cut, without a picture for it. Names of materials such as `larch_wood`, `iron`, `hide` or `tusk` say how each part takes it (`engine/kit/README.md`, "Wear"). It only changes the look: when and where something burns or rains is the game's. Without it a game sends the same drawing commands as before.
-- In `about`, `.priority("hit", 2)` keeps a quiet one-shot sound ahead of louder ones at the 24-voice limit. Dialogue still comes first.
-- `Picture.update_mesh` replaces a shape from `meshes` before shadows. Give its current shape in every `draw` after a change. A version number lets the painter skip repeated uploads.
-- `Picture.filter` takes a `kit.ScreenFilter` for coloured edges, desaturation, a tint, night vision and drops on the lens. Words and boxes stay clear.
-- `Thing` and `Actor` can show a coloured shape behind walls with `highlight`. Give them `heat` from 0 to 1 and raise `Picture.thermal` to see warm bodies in a cold room.
-- Use `Picture.decal` to lay footprints, tyre tracks, splashes, scorch marks, cracks and puddles across uneven surfaces.
-- `s.muffle(.Sfx, 650.0)` cuts high frequencies on one channel for this step, in play and in films. Leave it out to hear the full range again.
-- `s.hush(who)` ends sounds started with `s.play` and that number in `kit.How.who`. Other voices of the same sound keep playing.
-- `Picture.screen` shows another camera on a monitor in the world.
+- `highlight` on a `Thing` or an `Actor` shows its coloured shape behind walls, and `heat` with `Picture.thermal` shows warm bodies in a cold room, both in a game that says `fn highlights() -> bool { true }`.
+- Say `fn depth_of_field() -> bool { true }` in `impl kit.Game` and set `p.sharp_at` to the distance in metres of a thing in the hand to soften the room behind it. Leave the distance at 0 for the usual picture.
+- Run `node tools/check-all.mjs` for seven checks of the engine. Use `--fast` for a shorter run.
 
 ### Mended
 
+- Empty-hand walk and run on two legs swing the upper arms further, so they no longer hang when the same-side leg steps ahead, and the chest rolls a little more against the hips.
+
+## 0.11.1 (2026-12-31)
+
+### Mended
+
+- `orc sense --do` writes only inside the game's own folder, also when a file there is a link. The same goes for every other command that writes into a game: `check`, `play`, `see`, `sound`, `model`, `publish`, `upgrade`. A path that you name yourself with `--out` or `--write` may lie anywhere, as before.
+- `orc upgrade --back` puts back only what an upgrade changes, and stops when the notes of the last one name anything else.
+- Control signs in a game's names and words are shown as `?` in the terminal.
+- `kit.SkillTree`: a save from before the game got more nodes keeps its ranks and points, and the new nodes begin at 0. Before, `load` threw all of it away. Add new nodes only at the end of the list.
+- `kit.SlowMo`: at full speed `between` is the picture's own share of a step. Before, it was always 0, and whoever drew with it was one step late and jerked on fast screens. In slow motion the picture no longer goes back or hops at an even speed, setting `rate` to 1 ends slow motion, and `ramp_steps` also holds after `rate` was changed. The guide says how a camera glides along, and where loops, `mix` and `muffle` belong.
+- `kit.Combo`: a press too many at the beginning no longer spoils the sequence: up, up, up, down, down, left, right fires for up, up, down, down, left, right. Of several actions pressed in one step, as by a key that two actions share, the wanted one counts. Before, that was a wrong press.
+- `kit.Inventory`: up and down stay in their column when the last row isn't full. The guide says which later changes to a bag make old saves come back empty.
+- `Heightfield.mesh`: the outermost points of a slope are lit like the rest. Before, they had half its steepness, and the ground had a seam of light round its edge.
+- `kit.Harm`: a `reach` below 0 means the fire has reached nothing yet, so one that spreads can start there. 0 is still everywhere at once, so let it go on from 0.01, or the whole thing is burnt for one picture. In 0.11.0 all below 0.0001 was everywhere.
+- `hawthorn_wood` burns like wood, not like horn, and `furniture_oak` not like fur: `kit.Harm` no longer finds hide, horn, bone, cord and the like in the middle of another word in a material's name.
+- `Picture.mend_meshes`, `mend_screens`, `mend_decals` and `mend_filter` are not for games, and their comments say so now. The kit alone calls them. They stop being public in 0.12.0, so please don't use them.
+
+## 0.11.0 (2026-12-31)
+
+### New
+
+- `orc sense` says in words what the player has before them: what is in sight, how far, which way, behind what, what the screen says and what was heard. It needs no browser. `orc sense walk --do "go birch"` goes on with the player's own keys, says what changed and writes it into `plays/walk.play`, an ordinary play. It says where, what and in which state. Colour, light, surfaces, movement and beauty still need `orc see`.
+- `harm` on a `kit.Thing`: `kit.Harm { burnt, embers, wet, frost, from, reach }` makes a model or shape look burnt, wet or frozen, without a picture for it. Glass, cutouts, leaves with seasons and figures don't take it. Names of materials such as `larch_wood`, `iron`, `hide` or `tusk` say how each part takes it (`engine/kit/README.md`, "Harm"). A game that uses it says `fn harms() -> bool { true }` in `impl kit.Game`. It only changes the look: when and where something burns or rains is the game's.
+- `fn senses` in `impl kit.Game` lets things say what they are, their state and what one can do with them: `s.thing(kit.sensed("cellar door", DOOR, 2.0).is_now("closed").can("open", USE, 1.5))`. Then `orc sense --do "open cellar door"` goes there and does it. A game without it plays as before. `game/web.blood` has one export more, `orc_senses`: `orc upgrade` shows it.
+- `kit.Focus` chooses which thing the key means: the one the player looks at, in reach, with nothing in between. One list, `fn Play.things(g: Play) -> Vec<kit.Sensed>`, then serves the key (`g.focus.deed(i)`), the hint on the screen (`g.focus.on()`, `m.words(24)`) and `orc sense` (`s.all(g.things(), g.focus)`), so none of them says what another doesn't do. See "Doors, things to take, people" in `engine/kit/README.md`.
+- `kit.HingeDoor` says what it is and what one can do with it: `g.cellar.sensed("cellar door", USE, g.has_key)`. `use_by` does just that, turns a moving door round, and finds out that one is locked. `step_by([g.hero])` never goes through anybody: the door waits. `save` and `load` keep it. `toggle` and `step` are as they were.
+- `kit.Talk` has a beginning and an end: `meet`, `end`, `is_open`, `speaking`, and `ends_beyond` for whoever walks off. `g.baker.sensed("baker", BAKER, USE)` tells whether they are silent, listening, thinking or speaking. Without `meet` everything, saves too, is as it was.
+- `mesh.called("bridge")` names a shape of your own for `orc sense` and `orc speed --prices`, which said `shape 0` before.
+- The player may type to the people in a game. `p.words.field(..)` shows the line, `g.baker.typed()` gives the words, and `g.baker.ask_free("talk", words, "Say that again?")` hands them on whole; the card has a moment with `"free": true` and all that this person openly knows. The line is there only while somebody can answer, so not in a published game. Escape and a cross leave it, and on a phone it keeps above the keyboard. In a play: `type baker How old are you?` and `leave baker`.
+- `p.words.tap(..)` makes a place on the screen a button for an action, for a mouse and for a finger.
+- `carve.Figure { like: .Cat, .. }`: a figure on four legs walks and trots like a cat, with its steps, paws and shoulder blades. The legs of the walk were measured on films of real cats. Without the word every figure goes as before.
+- The marching example `kit/example/march` looks richer. Six kinds of soldiers lead the column, drawn one by one in front of the crowd. Their cloaks hang, grass and stones cover the ground beside the road, and the salute of the troops there runs down the lines as a wave of fire. This costs some speed: on an integrated graphics chip (Radeon 610M, 1920 x 1080, medium quality) it ran at 27 pictures a second over the army, 33 before, at 27 among the soldiers, 28 before, and at 36 at the gate, 35 before. At high quality it was 12 to 15.
+- In `about`, `.priority("hit", 2)` keeps a quiet one-shot sound ahead of louder ones at the 24-voice limit. Dialogue still comes first.
+- `Picture.update_mesh` replaces a shape from `meshes` before shadows, in a game that says `fn meshes_change() -> bool { true }`. Give its current shape in every `draw` after a change. A version number lets the painter skip repeated uploads.
+- `Picture.filter` takes a `kit.ScreenFilter` for coloured edges, desaturation, a tint, night vision and drops on the lens, in a game that says `fn filters() -> bool { true }`. Words and boxes stay clear.
+- Use `Picture.decal` to lay footprints, tyre tracks, splashes, scorch marks, cracks and puddles across uneven surfaces, in a game that says `fn decals() -> bool { true }`.
+- `s.muffle(.Sfx, 650.0)` cuts high frequencies on one channel for this step, in play and in films. Leave it out to hear the full range again.
+- `s.hush(who)` ends sounds started with `s.play` and that number in `kit.How.who`. Other voices of the same sound keep playing.
+- `Picture.screen` shows another camera on a monitor in the world, in a game that says `fn monitors() -> bool { true }`.
+- A game carries only the parts it asks for. Without its word (`harms`, `meshes_change`, `decals`, `monitors`, `filters`) a game has none of a part's shaders and next to nothing of its program, and a picture that uses it anyway says which line to write.
+- `Heightfield.set_height` and `Heightfield.dent` change the ground during play. `Heightfield.mesh` makes matching triangles.
+- `kit.SkillTree` spends points on a branching skill tree. Ranks, exclusions and refunds are checked, and a save that breaks those is refused.
+- `kit.SlowMo` skips world steps for slow motion, each still 1/60 s, so a jump is as high. What is pressed on a skipped tick is not lost.
+- `kit.Combo` matches an ordered sequence of actions. `kit.Prompt` is a timed press or a mash-or-hold struggle.
+- `Ray.all`, `Ray.all_spans` and `Ray.all_balls` hit every solid along a ray, nearest first. `all_spans` also gives how thick each solid is, so a shot can lose power as it goes through a wall.
+- `kit.Inventory` stacks items in a row of slots. `add` fills matching stacks then empty ones, `take` is all or nothing, and `step_cursor` wraps across a grid.
+- `kit.Prop` bounces, rolls and comes to rest. Hold it in the air, throw it or let it fall about a hinge. `kit.Vortex` draws things into a rising wind.
+
+### Mended
+
+- A text with one of the two rare line-end signs in it (U+2028, U+2029), which pasted text can bring along, no longer stops the page. It becomes a space.
 - `orc make` and `orc move` say FAIL to a figure whose skin is torn to pieces. Before, that was a remark beside a PASS.
+- `orc move --onto` with a still four-legged model: its belly now goes with the trunk and no longer with the thighs, the rump not with the thigh either, and the flank up to the withers with the shoulder blade. In a walk the skin tore out in points between the legs. Run the command once more for a model you made before. Upright figures, snakes and files with a skeleton stay as they are.
 
 ## 0.10.0 (2026-12-31)
 
