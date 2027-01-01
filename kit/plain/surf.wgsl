@@ -51,7 +51,8 @@ fn shore_at(world: vec2f, still: f32) -> vec3f {
 
 // Where the thing at a pixel is, from the eye.
 fn thing_at(pixel: vec2f) -> vec3f {
-  let at = clamp(pixel, vec2f(0.0), frame.size.xy - 1.0);
+  // a pixel's own place ends in .5: left in, every neighbour stands half a pixel too high, and flat sand looks like a wall
+  let at = floor(clamp(pixel, vec2f(0.0), frame.size.xy - 1.0));
   let uv = (at + 0.5) * frame.size.zw * 2.0 - 1.0;
   return (frame.ahead.xyz + frame.right.xyz * uv.x - frame.up.xyz * uv.y) * (frame.matrix[3].z / max(textureLoad(depth_picture, vec2i(at), 0), 0.0000001));
 }

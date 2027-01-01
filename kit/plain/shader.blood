@@ -2742,7 +2742,7 @@ let front = smoothstep(0.80, 0.97, behind) * (1.0 - smoothstep(0.97, 1.0, behind
 return vec3f(wash_at(world).run * exp(-still / surf), strong * smoothstep(0.0, 0.015, behind) * exp(-behind * 8.0), strong * front);
 }
 fn thing_at(pixel: vec2f) -> vec3f {
-let at = clamp(pixel, vec2f(0.0), frame.size.xy - 1.0);
+let at = floor(clamp(pixel, vec2f(0.0), frame.size.xy - 1.0));
 let uv = (at + 0.5) * frame.size.zw * 2.0 - 1.0;
 return (frame.ahead.xyz + frame.right.xyz * uv.x - frame.up.xyz * uv.y) * (frame.matrix[3].z / max(textureLoad(depth_picture, vec2i(at), 0), 0.0000001));
 }
