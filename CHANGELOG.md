@@ -11,10 +11,6 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - `orc new my-game --from talk` begins with a person to talk to: an orchard, and Maren the beekeeper, with a name, a mood, two things she knows, ready questions with written answers and a line to type into. It plays at once and offline. `PERSON.md` in it says how to put somebody else there.
-
-### Mended
-
-- `orc sense --do "talk Maren"` also works in a game that doesn't look with the mouse, when the thing is in reach. Going there by name still needs such a game.
 - `kit.decibels(db)` is the loudness for so many decibels: 0 as it was made, -6 about half the swing, -80 and below silence. `loud: kit.decibels(-12.0)`.
 - `kit.turn_to_eye(at, camera)` is the turn that shows a thing's front to the camera, top up. `upright` (the usual) turns only about the vertical, like a tree; `false` also leans, like a name plate seen from above. Only for drawing.
 - `Heightfield.flatten` makes the ground level in a box, as high as `at`, and runs out softly at the edge. `hills.flatten(at, 8.0, 6.0, 3.0)`. Rebuild the mesh as for `dent`.
@@ -82,6 +78,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- `orc sense --do "talk Maren"` also works in a game that doesn't look with the mouse, when the thing is in reach. Going there by name still needs such a game.
 - `orc move` names the parent joint and says how to fix a misplaced or too short collarbone on an arm with `blade`.
 
 ## 0.12.0 (2027-01-01)
