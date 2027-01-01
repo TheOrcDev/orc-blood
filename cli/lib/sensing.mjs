@@ -78,7 +78,7 @@ export class Session {
   async play(orders, { until = Infinity, watch = 2 * STEPS } = {}) {
     const p = new Player(this.g, { orders });
     p.point = this.point;
-    for (let i; this.g.steps < until && (i = p.input());) { await this.step(i); if (watch && (this.g.steps % watch === 0 || this.looks.has(this.g.steps))) await this.look(); }
+    for (let i; this.g.steps < until && (i = p.input());) { await this.step(i); if (watch && (this.g.steps % watch === 0 || this.looks.has(this.g.steps))) await this.look(true); }
     this.point = p.point;
     return p.judged.filter((j) => !j.ok);
   }
@@ -98,7 +98,7 @@ export class Session {
     return { at, eye: c.eye, body, way: wrap(on + this.aside[0]), on, tilt: up(c.ahead) + this.aside[1] };
   }
   /** What is before the camera now, as numbers. */
-  async look() {
+  async look(passing = false) {
     const { g } = this;
     this.beat();
     this.looked.push(g.steps);
@@ -166,7 +166,7 @@ export class Session {
     }
     // a small thing counts, too, when the game says that one stands before it
     const counts = (t) => t.points >= KNOWN || (t.points > 0 && !!t.told && (!!t.told.meant || t.told.can.some((c) => c.near)));
-    const named = groups.filter((t) => !t.plain), large = named.filter(counts), stands = standsOut(this.reader, pic, lightOf(this.reader), large, nameOf, (name) => this.holesOf(name)), fresh = [], faint = [], dim = [];
+    const named = groups.filter((t) => !t.plain), large = named.filter(counts), stands = standsOut(this.reader, pic, lightOf(this.reader), large, nameOf, (name) => this.holesOf(name), passing), fresh = [], faint = [], dim = [];
     // What is there and large enough may still be too dark, or too like what is behind it. Only what stands out is in sight; of the rest, one may or may not make it out.
     const now = large.filter((t, i) => {
       t.stands = stands[i];

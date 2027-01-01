@@ -115,8 +115,8 @@ const ENOUGH = 40, HARDLY = 25;
 /** So many points of a thing are looked at, and no more. */
 const LOOKS_AT = 160;
 /** For each of these things whether it stands out from what is behind it: 'seen', 'dark' (hardly a point of it does, even with the error that the sums have) or 'unsure' between the two.
- *  Null where the commands don't say what light there is. */
-export function standsOut(reader, pic, light, things, nameOf, holesOf) {
+ *  Null where the commands don't say what light there is. `passing`: a glance on the way, which takes every place for shady instead of working the shade out: it may miss something, and never claims too much. */
+export function standsOut(reader, pic, light, things, nameOf, holesOf, passing = false) {
   const asked = things.map((t) => {
     // who is only a box here has no surface that one could look at
     if (!light || t.parts.some((one) => one.draw.mesh && !one.draw.body)) return null;
@@ -132,8 +132,8 @@ export function standsOut(reader, pic, light, things, nameOf, holesOf) {
     const pairs = (sunny) => { let i = 0; return both.map(([a, b]) => [shown(light, a, sunny(i++)), b ? shown(light, b, sunny(i++)) : skyAt(light, a.place, a.edge)]); };
     const count = (sunny) => { const far = pairs(sunny).map(([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])), many = (least) => far.filter((d) => d >= least).length / both.length * points; return [many(APART), many(ALIKE)]; };
     // where it is plain in the sun and in the shade, nobody has to know which of them it is
-    const least = Math.min(count(() => 1)[0], count(() => 0)[0]);
-    return { count, points: t.points, at: [least, least], sure: least >= 2 * ENOUGH, places: both.flat().filter(Boolean) };
+    const shady = count(() => 0), least = Math.min(count(() => 1)[0], shady[0]);
+    return { count, points: t.points, at: shady, sure: passing || least >= 2 * ENOUGH, places: both.flat().filter(Boolean) };
   });
   const open = asked.filter((x) => x && !x.sure), lit = open.length ? sunAt(reader, light, open.flatMap((x) => x.places), nameOf, holesOf) : [];
   let from = 0;

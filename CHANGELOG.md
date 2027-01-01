@@ -12,7 +12,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 - `orc check` says so when a kept play shows nothing of the game for two seconds or more while somebody plays, such as with a camera below the ground, and where the camera stands then. `orc see` says it of its pictures. It is a remark and never a fault: games with only words and flat shapes, menus and ends get none.
 - `orc check` has a hint when a picture shows `harm` otherwise than it will have been meant: something that a figure holds has `harm` and the game doesn't say `harms`, or more than 4,095 parts have it. Both are drawn whole, as before, and the game still passes.
-- `orc sense` no longer names what is too dark to make out, or looks just like what is behind it. It works out sun, shade, lamps and haze from the game's own drawing and then says "in sight", "not sure" or only "too dark to make out" with the place. `--json` has `dim`, `manySure` and `dark` for it. A look takes about a tenth of a second longer.
+- `orc sense` no longer names what is too dark to make out, or looks just like what is behind it. It works out sun, shade, lamps and haze from the game's own drawing and then says "in sight", "not sure" or only "too dark to make out" with the place. `--json` has `dim`, `manySure` and `dark` for it. An answer takes up to a quarter of a second longer, and a minute of play one to two seconds.
 - The guide in every new game points to free models, pictures, sounds and music that people gave for such games: `docs/resources.md`.
 
 ### Mended
