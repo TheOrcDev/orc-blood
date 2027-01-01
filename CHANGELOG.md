@@ -19,6 +19,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.focus_within(13.0)` means only what lies at most 13 degrees beside the middle of the view, and `kit.focus_outside()` is for a hero who is seen from outside. Both can be the default of a field, `focus: kit.Focus = kit.focus_within(13.0)`, where the chain `kit.focus().within(..)` doesn't compile. `kit.focus()` stays as it was.
 - `surf` on `kit.Sea`: waves break in the shallows, run up a beach and leave foam and dark sand: `p.sea = .Some(kit.Sea { level: 0.0, surf: 0.35 })`, in metres above `level`, in a game that says `fn pools() -> bool { true }`. Without `surf` the sea looks as before.
 - `orc crack NAME --as clay|stone|wood|glass` prepares the pieces of any solid model, and `kit.wreck` breaks it where it is struck: a vase, a pane in its frame, a rock, a door along its grain. Cracks show before anything breaks, pieces fall and come to rest, `news` tells what happened for sound and dust, and saves keep all of it. A game that has such things says `fn breaks() -> bool { true }` in its `impl kit.Game` (`engine/kit/README.md`, "Things that break").
 - `fine` on a `kit.Heap` brings chips, splinters and thin panes to rest. Without it nothing changes.
@@ -103,6 +104,9 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc sense --do "go .."` no longer runs past a goal that is near when something holds it up there, and it says when the game went to another state on the way, such as `lost`.
 - `orc sense`: a thing in the air has "nothing under it" also when something touches it from above, such as the thigh or a flying coat over a boot in a leap.
 - `orc sense`: a shape without a name that stands near a thing without touching it, such as a box on the shelf over a chest, is no longer taken for a part of it.
+- A figure with `like: .Cat` trots more like a cat: lower, its head carried ahead instead of up, and its paws skim less before they land. Its walk stays as it was. Make the model again to get it, and take out a neck that you turned down in the trot yourself, or the skin folds more under the chin.
+- What is burnt, wet or frozen costs a small graphics card about half of what it did. For a shield that fills much of the picture at medium: burning 1.8 ms instead of 3.6, charred 1.8 instead of 3.1, wet 1.4 instead of 2.3, frosted 1.0 instead of 1.7. Cracks in charcoal lie a little differently.
+- In a game that says `harms` the shaders for harmed things are begun with the first picture, behind the loading screen. They were begun in the game's first second, and on a small graphics card one picture there came late.
 - `orc move` names the parent joint and says how to fix a misplaced or too short collarbone on an arm with `blade`.
 - The soft shade in corners costs about half as much on the medium and high level, and looks the same. On a small graphics card that is 1.5 to 2.6 ms less for a picture on medium and 8 to 13 ms less on high.
 - `kit.Ways` leads straight to a goal on the edge of a grid cell. Over open ground it could point up to 15 degrees beside such a goal, for example the middle of the world, and a crowd there trembled more.
