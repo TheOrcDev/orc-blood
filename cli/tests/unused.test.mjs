@@ -25,7 +25,7 @@ async function built(word) {
 // The word, a name that only its shader has, and how many bytes (not packed) saying yes brings at least: about two thirds of what it was when
 // this was written, and more than the shader's text alone, or program code that is in every game wouldn't show. If every game carries the part, yes brings nothing any more, and this turns red: then somewhere a way into it
 // stands without the question `G.word()`, or the question is asked while the game runs. How to do it: `paint_game` in kit/plain/plain.blood.
-const PARTS = [['meshes_change', '', 6500], ['decals', 'fn mask(', 8500], ['cones', 'fn shaft(', 6500], ['soft_shadows', 'const LAMP_DISK', 1500], ['pools', 'struct Patch', 5000], ['rooms', 'fn wall_ray(', 1400], ['monitors', 'p: Display', 12000], ['filters', 'fn on_lens(', 28000], ['harms', 'fn harmed_by(', 42000]];
+const PARTS = [['meshes_change', '', 6500], ['decals', 'fn mask(', 8500], ['cones', 'fn shaft(', 6500], ['soft_shadows', 'const LAMP_DISK', 1500], ['pools', 'struct Patch', 5000], ['rooms', 'fn wall_ray(', 1400], ['monitors', 'p: Display', 12000], ['wall_mirrors', 'fn env_uv(', 15500], ['refracts', 'fn behind(', 11600], ['depth_of_field', 'struct FocusPoint', 4000], ['filters', 'fn on_lens(', 28000], ['harms', 'fn harmed_by(', 42000]];
 const none = built('');
 for (const [word, name, least] of PARTS) {
   test(`a game that doesn't say \`${word}\` has nothing of it`, async (t) => {

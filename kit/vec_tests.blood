@@ -30,6 +30,70 @@ test "on_plane keeps the part of a velocity along a slope" {
     assert near3(v.on_plane(vec3(-3.0, 3.0, 0.0)), vec3(3.0, 3.0, -5.0))
     assert v.on_plane(Vec3 {}) == v
 }
+test "bounce_off with bounce 1 keeps the speed" {
+    let v = vec3(3.0, -4.0, 5.0)
+    let out = v.bounce_off(UP, 1.0)
+    assert near3(out, vec3(3.0, 4.0, 5.0))
+    assert near(out.length(), v.length())
+}
+test "bounce_off with bounce 0 slides along the surface, as on_plane" {
+    let v = vec3(4.0, -2.0, -5.0)
+    assert v.bounce_off(UP, 0.0) == v.on_plane(UP)
+    assert v.bounce_off(vec3(-3.0, 3.0, 0.0), 0.0) == v.on_plane(vec3(-3.0, 3.0, 0.0))
+}
+test "bounce_off with bounce 0.5, straight down on a floor, comes up at half the speed" {
+    let down = vec3(0.0, -8.0, 0.0)
+    assert near3(down.bounce_off(UP, 0.5), vec3(0.0, 4.0, 0.0))
+}
+test "bounce_off with bounce above 1 comes off faster" {
+    let down = vec3(0.0, -2.0, 0.0)
+    let out = down.bounce_off(UP, 2.0)
+    assert near3(out, vec3(0.0, 4.0, 0.0))
+    assert out.length() > down.length()
+}
+test "bounce_off treats bounce below 0 or no number as 0" {
+    let v = vec3(4.0, -2.0, -5.0)
+    assert v.bounce_off(UP, -1.0) == v.on_plane(UP)
+    assert v.bounce_off(UP, std.f32.NAN) == v.on_plane(UP)
+    assert v.bounce_off(UP, std.f32.INFINITY) == v.on_plane(UP)
+    assert v.bounce_off(UP, -std.f32.INFINITY) == v.on_plane(UP)
+}
+test "bounce_off leaves a vector that already leads away or along the surface as it is" {
+    let away = vec3(1.0, 2.0, 3.0)
+    let along = vec3(3.0, 0.0, -4.0)
+    assert away.bounce_off(UP, 1.0) == away
+    assert along.bounce_off(UP, 1.0) == along
+    assert away.bounce_off(UP, 0.5) == away
+}
+test "bounce_off makes a normal that is not 1 long into one that is" {
+    let v = vec3(3.0, -4.0, 5.0)
+    assert v.bounce_off(vec3(0.0, 2.0, 0.0), 1.0) == v.bounce_off(UP, 1.0)
+    assert near3(v.bounce_off(vec3(0.0, 1.0001, 0.0), 1.0), v.bounce_off(UP, 1.0))
+}
+test "bounce_off with a normal without a direction leaves the vector, as on_plane does" {
+    let v = vec3(4.0, 2.0, -5.0)
+    assert v.bounce_off(Vec3 {}, 1.0) == v
+    assert v.bounce_off(Vec3 {}, 1.0) == v.on_plane(Vec3 {})
+}
+test "bounce_off keeps a NaN in the vector, so the picture can tell of it" {
+    let a = vec3(std.f32.NAN, -4.0, 1.0)
+    let out = a.bounce_off(UP, 1.0)
+    assert !out.x.is_finite() && out.y == -4.0 && out.z == 1.0
+    let all = vec3(std.f32.NAN, std.f32.NAN, std.f32.NAN)
+    let same = all.bounce_off(UP, 1.0)
+    assert !same.x.is_finite() && !same.y.is_finite() && !same.z.is_finite()
+}
+test "1000 bounces with bounce 1 between two walls keep the speed within one in a thousand" {
+    let v = vec3(3.0, 2.0, -4.0)
+    let start = v.length()
+    let left = false
+    for _ in 0..1000u32 {
+        v = v.bounce_off(if left { vec3(1.0001, 0.0, 0.0) } else { vec3(-1.0001, 0.0, 0.0) }, 1.0)
+        left = !left
+    }
+    assert (v.length() - start).abs() < start / 1000.0
+    assert near(v.y, 2.0)
+}
 test "towards never goes past" {
     let (a, b) = (vec3(0.0, 0.0, 0.0), vec3(3.0, 0.0, 4.0))
     assert near(a.towards(b, 1.0).length(), 1.0)
@@ -69,6 +133,92 @@ test "turns after each other" {
     for _ in 0..1000u64 { many = many.then(turn_about(UP, 0.01)).tidy() }
     assert near(many.apply(AHEAD).length(), 1.0)
 }
+test "snapped: exactly halfway goes up, also below 0" {
+    let step = vec3(1.0, 1.0, 1.0)
+    assert vec3(0.5, 0.0, 0.0).snapped(step) == vec3(1.0, 0.0, 0.0)
+    assert vec3(-0.5, 0.0, 0.0).snapped(step) == vec3(0.0, 0.0, 0.0)
+    assert vec3(0.0, 0.5, -0.5).snapped(step) == vec3(0.0, 1.0, 0.0)
+    let from = vec3(0.25, 1.0, -0.75)
+    assert vec3(0.75, 1.5, -0.25).snapped(step, from) == vec3(1.25, 2.0, 0.25)
+}
+
+test "snapped: a distance of 0 leaves that direction as it is" {
+    let a = vec3(1.1, 2.2, 3.3)
+    assert a.snapped(vec3(0.0, 1.0, 1.0)) == vec3(1.1, 2.0, 3.0)
+    assert a.snapped(vec3(1.0, 0.0, 1.0)) == vec3(1.0, 2.2, 3.0)
+    assert a.snapped(vec3(1.0, 1.0, 0.0)) == vec3(1.0, 2.0, 3.3)
+    assert a.snapped(Vec3 {}) == a
+    assert snap_yaw(1.1, 0.0) == 1.1
+}
+
+test "snapped: a distance below 0 or no number is as 0" {
+    let a = vec3(1.1, 2.2, 3.3)
+    for bad in [-1.0f32, std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY] {
+        assert a.snapped(vec3(bad, 1.0, 1.0)) == vec3(1.1, 2.0, 3.0)
+        assert snap_yaw(1.1, bad) == 1.1
+    }
+}
+
+test "snapped: twice is the same as once, to the bit" {
+    let step = vec3(2.0, 0.5, 1.0)
+    let from = vec3(0.3, 1.0, -0.7)
+    for a in [vec3(0.5, -0.5, 1.5), vec3(-3.3, 2.2, -4.4), vec3(0.3, 1.0, -0.7), vec3(1.3, 1.25, -0.2)] {
+        let once = a.snapped(step, from)
+        assert once.snapped(step, from) == once
+        let origin = a.snapped(step)
+        assert origin.snapped(step) == origin
+    }
+}
+
+test "snapped: beyond 8 million steps the place stays as it is" {
+    let a = vec3(1.0e20, 2.5, 3.5)
+    let out = a.snapped(vec3(1.0, 1.0, 1.0))
+    assert out.x == a.x && out.y == 3.0 && out.z == 4.0
+    let b = vec3(-1.0e20, 0.0, 0.0)
+    assert b.snapped(vec3(1.0, 1.0, 1.0)).x == b.x
+}
+
+test "snapped: NaN in the place stays NaN" {
+    let a = vec3(std.f32.NAN, 1.4, 2.6)
+    let out = a.snapped(vec3(1.0, 1.0, 1.0))
+    assert out.x.is_nan() && out.y == 1.0 && out.z == 3.0
+    let all = vec3(std.f32.NAN, std.f32.NAN, std.f32.NAN)
+    let same = all.snapped(vec3(2.0, 2.0, 2.0), vec3(0.3, 1.0, -0.7))
+    assert same.x.is_nan() && same.y.is_nan() && same.z.is_nan()
+}
+
+test "snap_yaw: a step that does not divide a full turn counts multiples from 0" {
+    assert near(snap_yaw(degrees(150.0), degrees(100.0)), degrees(200.0))
+    assert near(snap_yaw(degrees(45.0), degrees(90.0)), degrees(90.0))
+    assert near(snap_yaw(degrees(-45.0), degrees(90.0)), 0.0)
+}
+
+test "snap_yaw: a yaw beyond a full turn is not wrapped" {
+    assert near(snap_yaw(degrees(725.0), degrees(90.0)), degrees(720.0))
+    assert near(snap_yaw(degrees(-725.0), degrees(90.0)), degrees(-720.0))
+}
+
+test "snapped: 200 places stay on the grid and no farther than half a step" {
+    let r = dice(1, "snapped places")
+    let step = vec3(2.0, 0.5, 1.0)
+    let origins = [Vec3 {}, vec3(0.3, 1.0, -0.7)]
+    for from in origins {
+        for _ in 0..100u32 {
+            let a = vec3(r.range_f32(-50.0, 50.0), r.range_f32(-50.0, 50.0), r.range_f32(-50.0, 50.0))
+            let out = a.snapped(step, from)
+            assert (out.x - a.x).abs() <= step.x * 0.5 + 0.0001
+            assert (out.y - a.y).abs() <= step.y * 0.5 + 0.0001
+            assert (out.z - a.z).abs() <= step.z * 0.5 + 0.0001
+            let nx = (out.x - from.x) / step.x
+            let ny = (out.y - from.y) / step.y
+            let nz = (out.z - from.z) / step.z
+            assert (nx - nx.round()).abs() < 0.0001
+            assert (ny - ny.round()).abs() < 0.0001
+            assert (nz - nz.round()).abs() < 0.0001
+        }
+    }
+}
+
 test "soft eases between endpoints, ascending, descending, huge and odd" {
     assert soft(2.0, 6.0, 0.0) == 0.0 && soft(2.0, 6.0, 2.0) == 0.0
     assert near(soft(2.0, 6.0, 4.0), 0.5) && soft(2.0, 6.0, 6.0) == 1.0 && soft(2.0, 6.0, 9.0) == 1.0

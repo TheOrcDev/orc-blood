@@ -1,0 +1,120 @@
+namespace kit
+
+priv fn line(tag: u32, text: str, left: u32, rank: u32) -> Caption {
+    Caption { tag, text: text.clone(), left, rank }
+}
+
+test "left 150 is there for 150 pictures and gone after the 150th step" {
+    let c = captions(5)
+    assert c.show(line(1, "[Glass]", 150, 0))
+    assert c.lines().len() == 1 && c.lines()[0].left == 150
+    for _ in 0..149u32 {
+        c.step()
+        assert c.lines().len() == 1
+    }
+    assert c.lines()[0].left == 1
+    c.step()
+    assert c.lines().is_empty()
+}
+
+test "the same tag again renews text, time and rank, and its place stays" {
+    let c = captions(5)
+    assert c.show(line(1, "a", 10, 1))
+    assert c.show(line(2, "b", 10, 0))
+    assert c.show(line(1, "A", 20, 3))
+    let lines = c.lines()
+    assert lines.len() == 2
+    assert lines[0].tag == 1 && lines[0].text == "A" && lines[0].left == 20 && lines[0].rank == 3
+    assert lines[1].tag == 2 && lines[1].text == "b"
+}
+
+test "when all places are taken, a higher rank sends the oldest of the lowest away" {
+    let c = captions(2)
+    assert c.show(line(1, "low", 10, 1))
+    assert c.show(line(2, "mid", 10, 2))
+    assert c.show(line(3, "high", 10, 5))
+    let lines = c.lines()
+    assert lines.len() == 2
+    assert lines[0].tag == 2 && lines[1].tag == 3
+}
+
+test "when all places are taken, a rank equal to the lowest sends the oldest of them away" {
+    let c = captions(2)
+    assert c.show(line(1, "a", 10, 1))
+    assert c.show(line(2, "b", 10, 1))
+    assert c.show(line(3, "c", 10, 1))
+    let lines = c.lines()
+    assert lines.len() == 2
+    assert lines[0].tag == 2 && lines[1].tag == 3
+}
+
+test "when all places are taken, a rank lower than all is not shown" {
+    let c = captions(2)
+    assert c.show(line(1, "a", 10, 5))
+    assert c.show(line(2, "b", 10, 4))
+    assert !c.show(line(3, "c", 10, 1))
+    let lines = c.lines()
+    assert lines.len() == 2
+    assert lines[0].tag == 1 && lines[1].tag == 2
+}
+
+test "left 0 or an empty text is not shown, and a line with that tag goes" {
+    let c = captions(5)
+    assert !c.show(line(1, "x", 0, 0))
+    assert !c.show(line(1, "", 10, 0))
+    assert c.lines().is_empty()
+    assert c.show(line(1, "x", 10, 0))
+    assert !c.show(line(1, "", 5, 0))
+    assert c.lines().is_empty()
+    assert c.show(line(2, "y", 10, 0))
+    assert !c.show(line(2, "y", 0, 0))
+    assert c.lines().is_empty()
+}
+
+test "most 0 is held to 1, and above 8 to 8" {
+    let one = captions(0)
+    assert one.show(line(1, "a", 10, 5))
+    assert !one.show(line(2, "b", 10, 1))
+    assert one.lines().len() == 1 && one.lines()[0].tag == 1
+    let eight = captions(9)
+    for i in 0..8u32 { assert eight.show(line(i, "$i", 10, 0)) }
+    assert eight.lines().len() == 8
+    assert eight.show(line(99, "x", 10, 0))
+    assert eight.lines().len() == 8 && eight.lines()[0].tag == 1 && eight.lines()[7].tag == 99
+}
+
+test "without step the lines stay, as when the game stands still" {
+    let c = captions(5)
+    assert c.show(line(1, "a", 3, 0))
+    assert c.lines()[0].left == 3 && c.lines().len() == 1
+    assert c.show(line(2, "b", 8, 0))
+    assert c.lines().len() == 2 && c.lines()[0].left == 3 && c.lines()[1].left == 8
+}
+
+test "hide takes one tag away, and clear takes all" {
+    let c = captions(5)
+    assert c.show(line(1, "a", 10, 0))
+    assert c.show(line(2, "b", 10, 0))
+    c.hide(1)
+    assert c.lines().len() == 1 && c.lines()[0].tag == 2
+    c.hide(9)
+    assert c.lines().len() == 1
+    c.clear()
+    assert c.lines().is_empty()
+}
+
+test "500 lines from a seed never fill more than most places" {
+    let c = captions(3)
+    let r = dice(7, "captions")
+    for n in 0..500u32 {
+        if r.below(4) == 0 { c.step() }
+        let tag = r.below(24).to_u32()
+        let left = r.below(40).to_u32()
+        let rank = r.below(5).to_u32()
+        let text = if r.below(8) == 0 { "" } else { "line $n" }
+        let _ = c.show(Caption { tag, text, left, rank })
+        assert c.lines().len() <= 3
+        c.hide(r.below(24).to_u32())
+        assert c.lines().len() <= 3
+    }
+}

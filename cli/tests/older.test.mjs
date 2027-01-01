@@ -37,7 +37,10 @@ impl kit.Game for Play {
     fn pools() -> bool { true }
     fn rooms() -> bool { true }
     fn monitors() -> bool { true }
+    fn wall_mirrors() -> bool { true }
+    fn refracts() -> bool { true }
     fn filters() -> bool { true }
+    fn depth_of_field() -> bool { true }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
     fn figures() -> Vec<str> { ["strider.glb", "holes.glb"] }
     fn crowds() -> Vec<(str, str)> { [("strider.glb", "Walk")] }
@@ -54,6 +57,7 @@ impl kit.Game for Play {
     fn draw(g: Self, mut p: kit.Picture) {
         p.camera = kit.camera(kit.vec3(0.0, 2.6, 7.0), kit.vec3(0.0, 1.0, -2.0), 60.0)
         p.time = g.clock.to_f32() * kit.STEP
+        p.sharp_at = 7.0
         p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.5, -8.0), size: kit.vec3(16.0, 1.0, 24.0), color: kit.rgb(0x8C8478), stuff: .Brick })
         p.add(kit.Thing { shape: .Box, at: kit.vec3(-3.4, 1.0, -1.0), size: kit.vec3(0.6, 2.0, 0.6), color: kit.rgb(0xB0A890), stuff: .Limestone, harm: kit.Harm { burnt: 0.6, embers: 0.5, wet: 0.4, frost: 0.3 } })
         p.add(kit.Thing { shape: .Ball, at: kit.vec3(3.4, 0.7, 0.4), size: kit.vec3(1.2, 1.2, 1.2), color: kit.rgb(0xD0D4DA), metal: 1.0, rough: 0.1 })
@@ -76,10 +80,18 @@ impl kit.Game for Play {
         p.stream(4, "sparks", kit.vec3(-2.4, 0.4, 0.6), kit.Burst {})
         p.sign(kit.Sign { at: kit.vec3(0.0, 2.6, -1.0), wide: 1.6, high: 0.4, back: .Some(kit.rgb(0x0B1520)), text: "101.3 kPa" })
         p.screen(kit.Screen { at: kit.vec3(2.2, 2.7, 2.0), wide: 1.6, high: 0.9, camera: kit.camera(kit.vec3(-4.0, 2.0, 4.0), kit.vec3(0.0, 0.6, -1.0), 60.0), scanlines: 0.25 })
+        p.mirror(kit.WallMirror { at: kit.vec3(-2.2, 2.9, 2.0), turn: kit.turn_about(kit.RIGHT, 0.7), wide: 1.4, high: 1.0, rough: 0.2, crack: 0.7 })
         p.decal(kit.Decal { at: kit.vec3(-0.6, 0.0, 3.0), size: kit.vec3(1.6, 0.3, 1.6), color: kit.rgb(0x8A1010) })
+        p.add(kit.Thing { shape: .Ball, at: kit.vec3(0.9, 1.6, 3.4), size: kit.vec3(0.9, 0.9, 0.9), color: kit.rgb(0xDDF2FF), refract: 0.35 })
+        p.warp(kit.Warp { at: kit.vec3(-0.8, 2.0, 3.6), kind: .Lens, radius: 0.35, strength: 0.8 })
+        p.warp(kit.Warp { at: kit.vec3(-2.4, 1.2, 1.4), radius: 0.5, tall: 1.8 })
         p.filter = .Some(kit.ScreenFilter { vignette: 0.6, vignette_color: kit.rgb(0x901818), desaturate: 0.2, raindrops: 0.5 })
         p.actor(g.walker)
         p.actor(g.holes)
+        let cloaked = kit.actor("strider.glb", 1.8, kit.vec3(2.4, 0.0, -1.6))
+        cloaked.opacity = 0.5
+        cloaked.tint_part("hide", kit.rgb(0xFF6040))
+        p.actor(cloaked)
         let people: Vec<kit.Person> = []
         for i in 0..900u32 {
             let (row, col) = (i / 30, i % 30)

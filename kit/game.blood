@@ -31,6 +31,12 @@ pub trait Game {
     fn rooms() -> bool { false }
     /// ... for other cameras on monitors (`Picture.screen`), ...
     fn monitors() -> bool { false }
+    /// ... for mirrors on walls (`Picture.mirror`; a wet floor needs no word), ...
+    fn wall_mirrors() -> bool { false }
+    /// ... for a soft background behind a held thing (`Picture.sharp_at`), ...
+    fn depth_of_field() -> bool { false }
+    /// ... for glass, lenses and hot air that bend the view (`refract` on a thing and `Picture.warp`), ...
+    fn refracts() -> bool { false }
     /// ... and for colours and drops over the whole picture (`Picture.filter`).
     fn filters() -> bool { false }
     /// A new game. `level` is only for the picture: 0 low, 1 medium, 2 high.
@@ -505,13 +511,15 @@ pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     let p = r.preview(between)
     r.note(p.mend(r.camera))
     // asked like this the compiler leaves all of it out where there are none
-    if !G.figures().is_empty() { r.note(p.mend_figures()) } else if p.crowds.len() + p.actors.len() + p.held.len() + p.borne.len() + p.sprites_on.len() + p.sweeps.len() + p.lines.len() > 0 {
+    if !G.figures().is_empty() { r.note(p.mend_figures()) } else if p.crowds.len() + p.actors.len() + p.actors_on.len() + p.held.len() + p.borne.len() + p.sprites_on.len() + p.signs_on.len() + p.sweeps.len() + p.lines.len() > 0 {
         r.note("The picture has a figure, and the game's `figures` names none. Name its file there: fn figures() -> Vec<str> { [\"fox.glb\"] }.")
         p.actors.clear()
         p.crowds.clear()
         p.held.clear()
+        p.actors_on.clear()
         p.borne.clear()
         p.sprites_on.clear()
+        p.signs_on.clear()
         p.sweeps.clear()
         p.lines.clear()
     }
@@ -520,9 +528,17 @@ pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     if G.soft_shadows() { r.note(p.mend_soft()) } else if (p.lamps.any { l => l.size != 0.0 }) || !G.figures().is_empty() && (p.borne.any { b => b.lamp.size != 0.0 }) { r.note(unsaid("has a lamp with a `size`", "soft_shadows")) }
     if G.pools() { r.note(p.mend_pools()) } else if p.has_pools() { r.note(unsaid("has a pool, or a sea with `below` or `caustics`", "pools")) ; p.pools.clear() }
     if G.rooms() { r.note(p.mend_room()) } else if p.has_room() { r.note(unsaid("has a `reflect` with a `room`", "rooms")) ; if p.reflect is .Some(f) { p.reflect = .Some(Reflect { room: .None, ..f }) } }
+    if !G.depth_of_field() && p.sharp_at > 0.0 { r.note(unsaid("uses `sharp_at`", "depth_of_field")) ; p.sharp_at = 0.0 }
     if G.meshes_change() { r.note(p.mend_meshes()) } else if !p.mesh_updates.is_empty() { r.note(unsaid("changes a shape", "meshes_change")) ; p.mesh_updates.clear() }
     if G.decals() { r.note(p.mend_decals()) } else if !p.decals.is_empty() { r.note(unsaid("has a mark", "decals")) ; p.decals.clear() }
     if G.monitors() { r.note(p.mend_screens()) } else if !p.screens.is_empty() { r.note(unsaid("has a monitor", "monitors")) ; p.screens.clear() }
+    if G.wall_mirrors() { r.note(p.mend_mirrors()) } else if !p.mirrors.is_empty() { r.note(unsaid("has a mirror on a wall", "wall_mirrors")) ; p.mirrors.clear() }
+    if G.refracts() { r.note(p.mend_warps()) } else if !p.warps.is_empty() || (p.things.any { t => t.refract > 0.0 }) || (p.held.any { h => h.thing.refract > 0.0 }) {
+        r.note(unsaid("bends the view", "refracts"))
+        p.warps.clear()
+        for t in mut p.things { t.refract = 0.0 }
+        for h in mut p.held { h.thing.refract = 0.0 }
+    }
     if !G.harms() && (p.things.any { t => t.harm.shows() }) { r.note(unsaid("has a thing with `harm`", "harms")) ; for t in mut p.things { t.harm = Harm {} } }
     if G.filters() { r.note(p.mend_filter()) } else if p.filter.is_some() { r.note(unsaid("has a filter", "filters")) ; p.filter = .None }
     r.camera = p.camera
