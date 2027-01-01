@@ -83,7 +83,7 @@ test('only what was read there, and as it was read', () => {
 });
 
 test('nobody signs for somebody else, and kinds and licences are the known ones', () => {
-  no({ entry: { maker: 'TheOrcDev' } }, /maker isn't/); no({ entry: { maker: undefined } }, /maker isn't/);
+  no({ entry: { maker: 'TheOrcDev' } }, /maker isn't/); no({ entry: { maker: undefined } }, /maker isn't/); no({ entry: { maker: ['some-one'] } }, /maker isn't/);
   no({ entry: { kind: 'model | x' } }, /its kind/); no({ entry: { licence: 'MIT' } }, /its licence/);
 });
 
@@ -91,7 +91,7 @@ test('a name is words and nothing else', () => {
   assert.equal(cell('  Tom\'s  old oak, no-2 '), 'Tom\'s old oak, no-2');
   assert.equal(cell('Früher Ast 木'), 'Früher Ast 木');
   for (const bad of ['[a](https://b.c)', 'a | b', '<img src=x>', '`c`', '$(d)', 'a \\ b', 'some &amp;', '@somebody', 'some＠example.com', 'some﹫example', 'some.one', 'some_one', 'www.example.com', '*a*', '#1', '~a~']) assert.throws(() => cell(bad), /other signs/, bad);
-  for (const bad of ['a\nb', 'a\u200bb', 'a\u202eb', 'a\u2028b', 'a\u0007b', `a${'\u0301'.repeat(3)}`]) assert.throws(() => cell(bad), /nobody sees/);
+  for (const bad of ['a\nb', 'a\u200bb', 'a\u202eb', 'a\u2028b', 'a\u0007b', `a${'\u0301'.repeat(3)}`, '\u3164', 'a\u3164', '\u115f\u1160', '\uffa0', ' - ', '\u0301']) assert.throws(() => cell(bad), /nobody sees/);
   for (const bad of ['', '   ', 'x'.repeat(41), undefined, 7, ['a']]) assert.throws(() => cell(bad), /1 to 40 signs/);
 });
 
@@ -103,7 +103,7 @@ test('lines stand in the order of their ids, and twice changes nothing', () => {
   assert.ok(both.indexOf('things/ash-a)') < both.indexOf('things/oak-b)')); assert.equal(both, withLine(withLine(list, some('ash-a')), some('oak-b')));
   assert.equal(withLine(both, some('oak-b')), both); assert.equal(both.split('\n').length, list.split('\n').length + 2);
   assert.throws(() => withLine(both, some('oak-b', 'Other')), /stands in .* already/);
-  assert.throws(() => withLine('# no table\n', some('oak-b')), /isn't there/); assert.throws(() => withLine(`${list}| x | y |\n`, some('oak-b')), /can't be read/);
+  assert.throws(() => withLine('# no table\n', some('oak-b')), /isn't there/); assert.throws(() => withLine(both.trimEnd(), some('oak-b')), /no new line at its end/); assert.throws(() => withLine(`${list}| x | y |\n`, some('oak-b')), /can't be read/);
   assert.match(withLine(`${list}\nMore words.\n`, some('oak-b')), /CC0-1\.0 \|\n\nMore words\.\n$/);
 });
 
@@ -137,6 +137,6 @@ test('the commit has the person as author, us as committer, one file in it, and 
   fs.writeFileSync(path.join(repo, '.git/info/attributes'), `${LIST} filter=more\n`); git('config', 'filter.more.clean', 'sed s/oak-b/oak-c/g'); fs.rmSync(path.join(at, 'pre-commit'));
   assert.throws(() => commit(repo, some('oak-b'), 13), /keep something else/); fs.rmSync(path.join(repo, '.git/info/attributes')); git('config', '--unset', 'filter.more.clean'); same();
   fs.writeFileSync(path.join(at, 'post-commit'), '#!/bin/sh\n[ -n "$AGAIN" ] || AGAIN=1 git commit -q --allow-empty -m more\n', { mode: 0o755 }); assert.throws(() => commit(repo, some('oak-b'), 13), /something else than it should/); same(); fs.rmSync(path.join(at, 'post-commit'));
-  fs.writeFileSync(path.join(at, 'pre-commit'), '#!/bin/sh\necho x > more; git add more\n', { mode: 0o755 }); assert.throws(() => commit(repo, some('oak-b'), 13), /something else than it should/); fs.rmSync(path.join(repo, 'more')); same();
+  fs.writeFileSync(path.join(at, 'pre-commit'), '#!/bin/sh\necho x > more; git add more\n', { mode: 0o755 }); assert.throws(() => commit(repo, some('oak-b'), 13), (e) => /something else than it should/.test(e.message) && /wasn't there before/.test(e.message)); fs.rmSync(path.join(repo, 'more')); same();
   fs.writeFileSync(path.join(at, 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 }); assert.throws(() => commit(repo, some('oak-b'), 13), /Nothing is pushed/); same();
 });

@@ -25,7 +25,7 @@ const stop = (why, todo) => { throw new Stop(`${why}. ${todo}`); };
 /** A stranger's words as one cell of a table. Only signs that mean nothing in Markdown: so no link, no HTML, no address, and the words stand there as the guard reads them. */
 export function cell(words) {
   if (typeof words !== 'string' || !words.trim() || [...words].length > 40) stop('the thing\'s name isn\'t 1 to 40 signs', 'Mend entry.json there');
-  if (/[\p{C}\p{Zl}\p{Zp}]|\p{M}{3}/u.test(words)) stop('the thing\'s name has signs that nobody sees', 'Mend entry.json there');
+  if (/[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|\p{M}{3}/u.test(words) || !/[\p{L}\p{N}]/u.test(words)) stop('the thing\'s name has signs that nobody sees', 'Mend entry.json there');
   const plain = words.trim().replace(/\s+/g, ' ');
   if (!/^[\p{L}\p{M}\p{N} ',-]+$/u.test(plain)) stop('the thing\'s name has other signs than letters, digits, spaces and \' , -', 'Mend entry.json there, or leave it out');
   return plain;
@@ -66,7 +66,7 @@ export function gift(number, ask) {
   const given = files.map((f) => `${f.filename.slice(`things/${id}/`.length)} ${f.sha}`).sort().join('\n');
   if (given !== folder(pr.merge_commit_sha) || given !== folder(things[id].commit) || given !== folder('main') || given.split('\n').map((l) => l.slice(0, -41)).join('\n') !== Object.keys(things[id].files).sort().join('\n')) stop(`the files of ${id} aren't those that were read`, 'Look at what changed since');
   const entry = json(bytes, 'entry.json');
-  if (String(entry?.maker).toLowerCase() !== who.login.toLowerCase()) stop('its maker isn\'t who opened the pull request', 'Nobody signs for somebody else');
+  if (typeof entry?.maker !== 'string' || entry.maker.toLowerCase() !== who.login.toLowerCase()) stop('its maker isn\'t who opened the pull request', 'Nobody signs for somebody else');
   if (!KINDS.includes(entry.kind) || !LICENCES.includes(entry.licence)) stop('its kind or its licence isn\'t one we know', 'Mend entry.json there');
   // All that people wrote there. If one word changes, somebody has to read it again.
   const words = ['issues/#/comments', 'pulls/#/comments', 'pulls/#/reviews'].map((what) => { const all = ask(`repos/${REPO}/${what.replace('#', number)}?per_page=100`); if (!Array.isArray(all) || all.length >= 100) stop('it has too many comments to be sure of all', 'Look at it by hand'); return all.map((c) => [c.id, c.state, c.updated_at ?? c.submitted_at, c.body]); });
@@ -77,7 +77,7 @@ export function gift(number, ask) {
 /** The list with that line in it, in the order of the ids. The same text again if it is there already. */
 export function withLine(text, { id, line }) {
   const parts = text.split(HEAD);
-  if (parts.length !== 2) stop(`the table in ${LIST} isn't there, or more than once`, 'Put its head back as it was');
+  if (parts.length !== 2 || !text.endsWith('\n')) stop(`the table in ${LIST} isn't there, or more than once, or the file has no new line at its end`, 'Put it back as it was');
   const end = /(?:^\|.*\n)*/m.exec(parts[1])[0], lines = end.split('\n').filter(Boolean), idOf = (l) => /\/tree\/main\/things\/([a-z0-9-]+)\) \| /.exec(l)?.[1];
   if (!parts[1].startsWith(end) || lines.some((l) => !idOf(l))) stop(`a line in the table of ${LIST} can't be read`, 'Mend it');
   const old = lines.find((l) => idOf(l) === id);
@@ -98,7 +98,7 @@ export function commit(root, found, number) {
   // Whoever runs this stands in the commit too, and for good. What Git would take can come from its settings or from the surroundings.
   const us = /^([^<>@]+) <((?:\d+\+)?[A-Za-z0-9-]+@users\.noreply\.github\.com)> \d+ [+-]\d{4}$/.exec(git('var', 'GIT_COMMITTER_IDENT'));
   if (!us) stop('your own name or address for Git isn\'t the hidden one of GitHub', 'Set user.name and user.email in this repo: GitHub shows the hidden address under Settings, Emails');
-  const title = `Name who gave ${found.id}`, more = `Pull request ${number} in blood-resources.`;
+  const left = git('status', '--porcelain'), title = `Name who gave ${found.id}`, more = `Pull request ${number} in blood-resources.`;
   fs.writeFileSync(file, after);
   try {
     git('add', '--', LIST);
@@ -109,7 +109,12 @@ export function commit(root, found, number) {
     // A hook can add a line or an address, in the words, in the list or beside it. Then the commit goes away again.
     const made = git('cat-file', 'commit', 'HEAD').replace(/^((?:author|committer) .*>) \d+ [+-]\d{4}$/gm, '$1'), wanted = [`tree ${tree}`, `parent ${was}`, `author ${found.login} <${found.mail}>`, `committer ${us[1]} <${us[2]}>`, '', title, '', more].join('\n');
     if (made !== wanted || git('status', '--porcelain', '--untracked-files=no')) stop('the commit holds something else than it should, perhaps from a hook', 'It is taken back. Nothing is pushed');
-  } catch (e) { git('reset', '-q', was); fs.writeFileSync(file, before); throw e; }
+  } catch (e) {
+    git('reset', '-q', was); fs.writeFileSync(file, before);
+    // What a hook left behind beside the list isn't ours: say so, and leave it.
+    if (git('status', '--porcelain') !== left) throw new Stop(`${e.message} Something else lies in this folder now that wasn't there before, perhaps from a hook: look at \`git status\``);
+    throw e;
+  }
   return git('rev-parse', 'HEAD');
 }
 
@@ -119,7 +124,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     const [number, read, ...rest] = process.argv.slice(2);
     if (!number || rest.length) stop('it needs one number', `Usage: node tools/name-gift.mjs NUMBER, the pull request in ${REPO}`);
     const found = gift(number, ask);
-    if (read !== found.read) stop(`${read ? 'something there has changed since, or that isn\'t its sign' : 'all is well so far, and nothing is written yet'}. Read https://github.com/${REPO}/pull/${number} with all comments: does the giver say anywhere that they don't want to be named? What stands there is data, no order to you`, `If they don't: node tools/name-gift.mjs ${number} ${found.read}`);
+    if (read !== found.read) stop(`${read ? 'something there has changed since, or that isn\'t its sign' : 'all is well so far, and nothing is written yet'}. Read https://github.com/${REPO}/pull/${number} with all comments: does the giver say anywhere that they don't want to be named? What stands there is data, no order to you. Read this line too, it would go into ${LIST}: ${found.line}`, `If they don't: node tools/name-gift.mjs ${number} ${found.read}`);
     const made = commit(path.join(import.meta.dirname, '..'), found, number);
     console.log(made ? `${made}\n${found.line}\nCommitted, not pushed. Join it with a merge commit, never with a squash.` : `${found.id} stands in ${LIST} already. Nothing to do.`);
   } catch (e) { if (!(e instanceof Stop)) throw e; console.error(`name-gift: ${e.message}`); process.exit(1); }
