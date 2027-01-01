@@ -18,6 +18,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.all(level, 80.0)`, `ray.all_spans(level, 80.0)`, `ray.at_height(0.0)`, `ray.at_plane(point, normal)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)`, `ray.all_balls(0.1, level, 0.5)` |
 | `overlaps.blood` | All solids that a ball touches, and how far | `for o in kit.overlaps(bomb.at, 5.0, g.crates) { let much = 1.0 - (o.far / 5.0).clamp(0.0, 1.0) ; g.hurt(o.which, much * 80.0) }`. One pass through the list, for a bang or a few magnets. Walls don't shield: cast a `kit.ray` to `o.at`. |
 | `dungeon.blood` | Connected rooms, doors, corridors and spawn points from a seed | `let d = kit.dungeon(seed, kit.Plan {})`, `d.solids()`, `d.rooms[d.start].middle` |
+| `tile_fit.blood` | Which piece of a path fits its neighbours | `kit.tile_fit(ahead, right, back, left)`, `kit.TileForm`, `kit.TileFit`. Six models, one line. |
 | `tiles.blood` | A floor plan of squares the game can change | `kit.tiles(corner, cols, rows, size)`, `plan.cell_at(at)`, `plan.middle(col, row)`, `plan.get`, `plan.set` |
 | `prop.blood` | Loose objects and wind | `kit.Prop`, `kit.prop(at, radius)`, `crate.hold_toward(target, 14.0, 0.82)`, `crate.launch(velocity)`, `crate.wake()`, `crate.step(level)`, `crate.step_on(level, hills)`, `kit.PropHit`, `crate.topple(base, toward)`, `crate.seen_at(between)`, `crate.seen_turn(between)`, `kit.Vortex`, `wind.accel(at)` |
 | `door.blood` | Hinged doors and drawers | `kit.HingeDoor`, `kit.hinge_door(hinge, wide, high, thick, yaw)`, `door.bolted()`, `door.sensed(name, USE, has_key)`, `door.use_by(feet, has_key)`, `door.step_by([hero])`, `door.save`, `door.load`, `door.toggle`, `door.unlock`, `door.force_open`, `door.step`, `door.solid`, `door.latch_at`, `door.is_open`, `kit.pull_door(door, angle, kg)`, `kit.pull_drawer(shut, travel, kg)`, `kit.Handle`, `handle.pull`, `handle.drop`, `handle.step`, `handle.open`, `handle.solid` |
@@ -118,6 +119,25 @@ if i.pressed(USE) && g.floor.cell_at(g.hero.at) is .Some((c, r)) {
 ```
 
 Each file begins with a short example.
+
+A path of squares uses six pieces. `kit.tile_fit` says which piece and how far to turn it, from whether the four neighbours belong to the same net. Ahead is -z, right is +x. A positive yaw turns to the left. Models have to be made so:
+
+| Piece | Open to, at yaw 0 |
+|---|---|
+| `Alone` | nothing |
+| `End` | ahead |
+| `Straight` | ahead and back |
+| `Corner` | ahead and right |
+| `Tee` | ahead, right and left |
+| `Cross` | all four |
+
+```blood
+let same = [g.is_path(c, r - 1), g.is_path(c + 1, r), g.is_path(c, r + 1), g.is_path(c - 1, r)]
+let fit = kit.tile_fit(same[0], same[1], same[2], same[3])
+thing.turn = kit.turn_about(kit.UP, fit.yaw)
+```
+
+The game says what counts as a neighbour. Beside the plan it is up to the game, too: false gives a dead end, true a path that seems to go on.
 
 Below about four states Blood's `enum` and `match` are enough. For more, `kit.States` is a table: from which state, on which signal, to which. One change a step, the first rule that fits. Ask `done_once` only in that clip's own state: it stays true at the end of the clip, so a walk that asked it would never leave.
 
