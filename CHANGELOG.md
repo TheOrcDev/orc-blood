@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `Ray.first_where` is the first solid along a ray that a rule says yes to, so a shot can go through leaves and stop at a wall without a second list. `which` still counts in the whole list.
 - `kit.overlaps` finds every solid a ball touches, and how far the surface is, so a blast or a magnet can fade with distance.
 - `kit.Together` counts several actions as one command when they are all held. `pressed` fires in the step the last of them goes down.
 - `kit.KeyRepeat` turns a held direction into single moves through a list: one at once, a wait, then one after the other, the same on every computer.
