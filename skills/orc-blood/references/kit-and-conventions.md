@@ -35,6 +35,7 @@ In-game canonical docs: `engine/docs/first-page.md` and `engine/kit/README.md`.
 | File | Purpose | Key calls |
 |---|---|---|
 | `vec.blood` | Vectors, rotations, easing | `kit.vec3(x, y, z)`, `a.plus(b)`, `a.minus(b)`, `a.times(k)`, `a.on_plane(normal)`, `a.bounce_off(normal, bounce)`, `kit.way_of(yaw, tilt)`, `kit.turn_about(axis, angle)`, `kit.turn_from_to(from, to)`, `kit.soft(from, to, x)` |
+| `color.blood` | Colours by red-green-blue or by hue, strength and brightness | `kit.rgb(0xC03028)`, `kit.hsv(0.0, 1.0, 1.0)`, `c.hsv()`, `c.shifted(0.5)` |
 | `dice.blood` | Chance with a name, pick by weight | `kit.dice(seed, "stones")`, `kit.pick(mut g.loot, [70, 28, 2])`, `kit.pick(mut g.words, [1, 1, 1, 1, 1, 1], g.said)` |
 | `solid.blood` | Collisions, rays, swept-sphere CCD | `kit.block`, `kit.ball`, `kit.cylinder`, `kit.capsule(at, radius, whole_height)`, `kit.ramp(from, to, wide, thick)`, `.turned(turn)`, `.facing(yaw)`, `.of(kit.Surface { tag: 1, grip: 0.1 })`, `hit.surface.bounce`, `.touches(...)`, `kit.ray(at, way).first(level, max)`, `.first_where(level, max, { (k, s) => s.surface.tag != 2 })`, `.all(...)`, `.all_spans(...)`, `.at_height(y)`, `.at_plane(point, normal)`, `.first_ball(...)`, `.all_balls(...)`, `kit.walls(...)`, `kit.room(...)` |
 | `pose.blood` | Place and turn of a group, with no size | `kit.Pose`, `kit.pose(at, turn)`, `here.point(local)`, `here.unpoint(world)`, `here.child(part)`, `a.mix(b, k)` |
