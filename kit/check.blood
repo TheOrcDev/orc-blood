@@ -263,6 +263,7 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
     p.time = mended(mut why, "time", p.time, 0.0)
     p.haze = mended(mut why, "haze", p.haze, 0.0)
     p.vivid = mended(mut why, "vivid", p.vivid, 0.0)
+    p.sharp_at = mended(mut why, "sharp_at", p.sharp_at, 0.0).max(0.0)
     p.mist = mended(mut why, "mist", p.mist, 0.0)
     p.mist_level = mended(mut why, "mist_level", p.mist_level, 0.0)
     p.mist_high = mended(mut why, "mist_high", p.mist_high, 2.0)

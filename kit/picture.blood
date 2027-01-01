@@ -364,6 +364,8 @@ pub struct Picture {
     /// wood nearly black: so raise `shade` by about 0.1 and take a less blue `sky`.
     pub vivid: f32 = 0.0
     pub filter: Option<ScreenFilter> = .None
+    /// Keep this many metres in front of the camera sharp. Zero leaves the whole view sharp.
+    pub sharp_at: f32 = 0.0
     /// Seconds of the game. The picture's own movements, such as sparks and clouds, go by it.
     pub time: f32 = 0.0
     /// So far one sees before everything has faded into the horizon, metres. Half as far, half the colour is left.
