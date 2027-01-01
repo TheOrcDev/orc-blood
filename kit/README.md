@@ -512,11 +512,11 @@ if g.air.left <= 0.0 { g.hp -= 12.0 * kit.STEP }
 
 Call it in every step, on land too. Up to the chest the walker wades and `step` is false. Deeper it floats and swims at up to 3.8 m/s. A `rise` of -1 dives, 1 comes up, and at 0 it drifts up by itself. `want` counts on the level only: to swim where one looks, give the height of that way as `rise`.
 
-At an edge or a jetty up to `climb` (0.6 m) above the water, swim towards it and hold up to get out. `swim.leap(mut g.hero, 0.6)` before `step` jumps out of open water.
+At an edge or a jetty up to `climb` (0.6 m) above the water, swim towards it and hold up to get out. `swim.leap(mut g.hero, 0.6)` before `step` jumps out of open water. Who wades, stands on land or is in the air has nothing to push off from, and there it does nothing.
 
 - **Basins:** `kit.water_pool(basin, 1.2)` fills a solid up to y = 1.2. Change `surface_y` while the game runs to flood or drain it. The fluid doesn't hold anybody: walls and a floor are solids of the level.
 - **Streams:** `current` in metres a second carries whoever swims, not who wades.
-- **Bogs:** `kit.swamp_pool(pit, 0.0, 3.0)` holds from the first step on and pulls down at 3 / 11 m/s. Holding up alone does not help. Until the chest is under, one can still get out at the edge. For a struggle let each press give a `leap` of 0.3.
+- **Bogs:** `kit.swamp_pool(pit, 0.0, 3.0)` holds from the first step on and pulls down at 3 / 11 m/s. Holding up alone does not help. Until the chest is under, one can still get out at the edge. For a struggle let each press give a `leap` of 0.3. It lifts by that much, and at its top the bog has hold again. So from 2 m deep four presses a second bring one up in 2 seconds and ten in 1.4, but never higher than one leap above the mud. Kicking alone gets nobody out: push towards the edge as well. A smaller leap makes it harder, and with `!g.swim.underwater` in the question the bog has won once the eyes are under.
 - **Heavier:** a `buoyancy` below the walker's gravity (24) sinks whoever doesn't swim.
 - **To draw them:** a `kit.Fluid` shows nothing. Draw a lake with `p.sea`, a basin, stream or bog with `p.pool`, as high as `surface_y` and with `flow: river.current`.
 - **For the eye and ear:** `splashed` and `splash_speed` for spray and sound, `depth` and `in_fluid` for the figure's clip, `climbed` for the jump out.
