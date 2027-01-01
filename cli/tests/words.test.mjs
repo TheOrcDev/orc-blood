@@ -233,6 +233,16 @@ test('fromBlood names commands that work in a game', () => {
   assert.match(said('run `orc blood show Vec3`'), /run `orc blood show Vec3`/);
 });
 
+test('fromBlood says where a C function is named, and never to ask for the right to it', () => {
+  const error = 'models/package.blood: a package that names C symbol getpid (named in models/thief.blood) must declare the `ffi` it writes: `ffi: Ffi { symbols: ["getpid"] }`';
+  for (const r of [{ code: 1, out: JSON.stringify({ ok: false, error }), err: '' }, { code: 1, out: '', err: `blood: ${error}\n` }]) {
+    const [p, ...more] = fromBlood(process.cwd(), r);
+    assert.deepEqual([p.where, more], ['models/thief.blood', []]);
+    assert.match(p.what, /names the C function getpid/);
+    assert.doesNotMatch(JSON.stringify(p), /ffi/i);
+  }
+});
+
 test('fromBlood attaches a split-chain hint for resolve-depth errors', () => {
   const out = JSON.stringify({
     ok: false,
