@@ -103,15 +103,17 @@ test('a part of the page itself that doesn\'t come: the page is loaded once more
     }),
     // Without any network a page that is loaded anew would be gone altogether.
     one(['link.js'], 9, async (page, pages) => { assert.ok(await stops(page)); assert.equal(pages(), 1); }, (page) => page.addInitScript(() => Object.defineProperty(navigator, 'onLine', { value: false }))),
+    // a browser that doesn't say how its page was loaded
+    one(['link.js'], 9, async (page, pages) => { assert.ok(await stops(page)); await new Promise((done) => { setTimeout(done, 1500); }); assert.equal(pages(), 1, 'it can\'t go round'); }, (page) => page.addInitScript(() => { performance.getEntriesByType = () => []; })),
     one([], 0, async (page, pages) => { assert.ok(await runs(page)); assert.equal(pages(), 1, 'nobody waits for a second page without need'); }),
   ]);
 });
 
 test('orc\'s own looks at the page ask once more, too, and name what didn\'t come', async () => {
   const own = folder(), proto = Object.getPrototypeOf(await (await browser.newContext()).newPage()), { goto } = proto;
-  let times = 0;
+  let times = 0, refused = false;
   // every page that the tools open, without a door for it in them
-  proto.goto = async function (...a) { if (!this.broken) { this.broken = true; await breaksOff(this, ['again.js', 'card.js'], times); } return goto.apply(this, a); };
+  proto.goto = async function (...a) { if (!this.broken) { this.broken = true; await breaksOff(this, ['again.js', 'card.js'], times); if (refused) await this.route((u) => !/\.\w+$/.test(u.pathname), (r) => r.abort('connectionrefused')); } return goto.apply(this, a); };
   try {
     const { code, json } = await own.orc('publish', '--json');
     assert.equal(code, 0, JSON.stringify(json.problems));
@@ -124,6 +126,10 @@ test('orc\'s own looks at the page ask once more, too, and name what didn\'t com
     const { problems } = await firstVisit(own.file('publish'));
     assert.equal(problems.length, 1, JSON.stringify(problems));
     assert.match(problems[0].what, /again\.js, card\.js didn't come: net::ERR_CONNECTION_RESET/);
+    // The page itself is refused, as where 127.0.0.1 is forbidden: trying again never helps there, and the advice has to say what does.
+    refused = true;
+    await assert.rejects(look(), (e) => /can't open the game's page/.test(e.message) && /127\.0\.0\.1/.test(e.fix));
+    await assert.rejects(firstVisit(own.file('publish')), (e) => /can't be opened on this computer/.test(e.message) && /127\.0\.0\.1/.test(e.fix));
   } finally { proto.goto = goto; own.end(); }
 });
 

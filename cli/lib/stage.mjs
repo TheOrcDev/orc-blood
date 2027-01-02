@@ -108,8 +108,9 @@ export class Stage {
         await s.page.goto(at).catch((e) => { shut = e; });
         if (!shut) o = await s.ask(() => window.orc?.then((x) => ({ ok: x.ok, wrong: x.wrong, about: x.about })) ?? null);
         if (o || (lost.size && turn === 1)) continue;
-        if (lost.size) throw stopped(`the game's page didn't come whole, twice: ${didntCome(lost)}`, COME_AGAIN, 'the page');
+        // first, for the page itself counts as lost, too, and where 127.0.0.1 is forbidden another try never helps
         if (shut) throw stopped(`the browser can't open the game's page: ${shut.message.split('\n')[0]}`, 'Look whether 127.0.0.1 may be used here. Then run: orc doctor', 'the page');
+        if (lost.size) throw stopped(`the game's page didn't come whole, twice: ${didntCome(lost)}`, COME_AGAIN, 'the page');
         throw stopped(`the game's page didn't begin${s.found.length ? `: ${s.found[0].text}` : ''}`, 'This is a fault of orc. Please report it with this line.', 'the page');
       }
       s.stands = o.ok;

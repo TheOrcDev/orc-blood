@@ -3,8 +3,9 @@
 // The tools (?tool) see to it themselves, and a page in one file has nothing to wait for.
 addEventListener('error', ({ target }) => {
   if (target?.localName !== 'script' || target.type !== 'module' || new URLSearchParams(location.search).has('tool')) return;
-  // A page that was loaded anew says so itself, so nothing has to be written down, and it never goes round.
-  if (performance.getEntriesByType('navigation')[0]?.type !== 'reload' && navigator.onLine !== false) { setTimeout(() => location.reload(), 500); return; }
+  // A page that was loaded anew knows that itself, so nothing has to be written down. Where a browser doesn't tell, it isn't loaded again, or it could go round for ever.
+  const how = performance.getEntriesByType('navigation')[0]?.type;
+  if (how && how !== 'reload' && navigator.onLine !== false) { setTimeout(() => location.reload(), 500); return; }
   const stop = document.querySelector('#stop'), again = document.createElement('button');
   stop.querySelector('h1').textContent = 'This page didn’t load completely';
   stop.querySelector('p').textContent = 'The connection broke off before all of it was here. Check your internet connection, then load the page again.';

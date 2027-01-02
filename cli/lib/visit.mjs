@@ -43,15 +43,16 @@ export async function visit(folder, keys = [], later = [], alone = null) {
     const began = performance.now(), play = async () => {
       const at = alone ? home : home + PLACE;
       await page.goto(at).catch((e) => { if (!lost.size) throw e; lost.clear(); return page.goto(at); }).catch((e) => { throw blocked(e); });
+      // A page that is just being loaded anew has neither of them yet: that is no fault.
       // A game that falls begins again by itself, and then nothing on the page tells of it any more but a mark.
-      const stopped = () => page.evaluate(() => { const s = document.querySelector('#stop'); return s.hidden ? performance.getEntriesByName('orc-fell', 'mark')[0]?.detail ?? null : s.innerText; });
+      const stopped = () => page.evaluate(() => { const s = document.querySelector('#stop'); return s?.hidden ?? true ? performance.getEntriesByName('orc-fell', 'mark')[0]?.detail ?? null : s.innerText; });
       for (;;) {
         const why = await stopped().catch(goes);
         if (why === 'goes') { await wait(200); continue; }
         if (why && lost.size && /didn’t load completely/.test(why)) { wrong('the page', `it didn't come whole, twice: ${didntCome(lost)}`, COME_AGAIN); return null; }
         if (why) { wrong('the page', `the game stops at once: ${why.replaceAll('\n', ' ')}`, 'Look at it with: orc see'); return null; }
         if (problems.length) { await wait(500); return null; }      // what is wrong seldom comes alone
-        const drawn = await page.evaluate(() => { const c = document.querySelector('canvas'); return !document.querySelector('#loading') && (c.width > 300 || c.height > 150); }).catch(goes);
+        const drawn = await page.evaluate(() => { const c = document.querySelector('canvas'); return !!c && !document.querySelector('#loading') && (c.width > 300 || c.height > 150); }).catch(goes);
         const look = drawn === true ? await desk.colours(await desk.bare()) : { colours: 1 };
         if (look.colours > 1) break;
         await wait(200);
