@@ -2126,7 +2126,9 @@ test "only bending glass or a warp copies the lit picture, once for all 64" {
 
 test "bending glass and a lens change the light from behind them and leave the haze before them alone" {
     // in fog that hides everything one saw a darker disc and a bright ring
-    assert BEND_GLASS_WGSL.contains("mix(haze_before(through.rgb, p.place), through.rgb, mix(vec3f(1.0), p.tint.rgb, 0.32))")
+    assert BEND_GLASS_WGSL.contains("mix(haze_before(through.rgb, p.place), through.rgb, max(mix(vec3f(1.0), p.tint.rgb, deep), vec3f(0.3)))")
+    // only a loose sheet of a broken pane gets deeper than this: a bubble stays what it was
+    assert BEND_GLASS_WGSL.contains("var deep = 0.32;\n  if (p.flash > 0.0) {")
     assert WARP_WGSL.contains("seen.rgb + (seen.rgb - haze_before(seen.rgb, p.place)) * rim")
     let p = ready([])
     let air = times(p.out.bytes(), "fn in_haze(")
