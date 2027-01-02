@@ -33,6 +33,10 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.HingeDoor`: a door whose `lock_hp` is above 1e9 or below 0 comes back from a save, held to 0 and 1e9. Before, it was saved but not loaded, and stood as in `start`. A save from before with more than 1e9 loads too.
 - `kit.Heap`: `push` and `launch` with something that is no number do nothing. Before, that box and the ones beside it got a place that is no number.
 - `kit.turn_towards` with a `most` below 0, or one that is no number, turns nothing. Before, it stopped the game.
+- `kit.HingeDoor`: a door whose `lock_hp` is no number can be saved, and only its lock falls back to 0: as before, only a key helps. Before, the whole save was refused because of it.
+- `kit.HingeDoor`: a save from before with a `lock_hp` below 0 loads, and the lock is 0. Before, the whole door stood as in `start`.
+- `kit.Cues`: `advance` of a loop by a huge number of steps comes to an end. When more than a million marks would come out of one call, it fires those of the first rounds, leaves out whole rounds after them, and then stands where it should. Before, a game could stand still.
+- `kit.SkillTree`: an old save is never thrown away because of an `excludes` that was added later: who has both keeps both, ranks and points. Before, `load` refused a save with two nodes that name each other, and one with a node that names itself.
 
 ## 0.13.1 (2027-01-02)
 
