@@ -14,6 +14,7 @@ import { asProblem, isGameError, newGame, reader as filesOf } from './project.mj
 import { inOneLine } from './say.mjs';
 import { holesOf } from './leaves.mjs';
 import { lightOf, standsOut } from './light.mjs';
+import { held } from './held.mjs';
 import { Reader, hidden, measures, people, picture, rests } from './seen.mjs';
 
 /** So many points of the small picture a thing needs to get a name: 640 of one of 1280 x 720. What is smaller nobody knows by its look. */
@@ -50,6 +51,7 @@ export class Session {
     this.lone = new Map();      // for each secret and each model of it, whether nothing else had that model when it was drawn first
     this.holes = new Map();      // of each model with a cut-out, where its picture has holes
     this.looked = [];
+    this.grips = new Map();      // what was where by whose joint: held.mjs
     this.looks = new Set(play.looks);
     this.heard = [];
     this.point = [0, 0];
@@ -160,7 +162,9 @@ export class Session {
       group.unsure ||= t.unsure;
       if (t.box) group.box = group.box ? [Math.min(group.box[0], t.box[0]), Math.min(group.box[1], t.box[1]), Math.max(group.box[2], t.box[2]), Math.max(group.box[3], t.box[3])] : t.box;
     }
+    const holds = held(this.reader, pic.things, this.grips);
     for (const t of groups) {
+      for (const k of t.ks) if (holds.has(k)) t.by = groups.find((x) => x.ks.has(holds.get(k)));
       // a model whose origin lies outside of it is where one sees it
       if (!t.own && !t.plain && t.points >= KNOWN) { const { lo, hi } = t.m = measures(this.reader, t, camera.eye); t.at = seat(t.at, lo, hi); }
       Object.assign(t, bearing(me, t.at), { share: t.points / pic.who.length });
@@ -410,8 +414,11 @@ export function gather(s, near) {
     if (first.box && over.length) for (let y = first.box[1]; y <= first.box[3]; y++) for (let x = first.box[0]; x <= first.box[2]; x++) if (first.ks.has(pic.who[y * pic.wide + x]) && over.some(([x0, y0, x1, y1]) => x + 0.5 >= x0 && x + 0.5 < x1 && y + 0.5 >= y0 && y + 0.5 < y1)) under += 1;
     const covered = under / Math.max(1, first.points);
     const more = v.faint.some((g) => g.name === name && !g.told === !t);
+    // whom one doesn't see isn't named
+    const on = [...Map.groupBy(all.filter((g) => g.by && now.includes(g.by)), (g) => calledHere(s, [...g.by.ks][0]))].filter(([who]) => who !== NAMELESS).map(([who, its]) => ({ name: who, many: its.length }));
     return {
       name, many: all.length, manySure: !more, at: first.at.map(r1), ...placed(first), share: r3(all.reduce((n, g) => n + g.share, 0) * 10) / 10, shareSure: !all.some((g) => g.unsure) && !more,
+      ...(on.length && { on }),
       hidden: b.hidden, behind: b.behind, hiddenSure: b.sure,
       runsOut: !!box && (box[0] === 0 || box[2] === pic.wide - 1 || box[1] === 0 || box[3] === pic.high - 1), underPanel: covered > 0.3 ? r3(Math.min(1, covered)) : 0,
       ...(t && { state: t.state, can: verbs(s, t, me), ...(t.meant && { meant: true }) }),
@@ -420,7 +427,8 @@ export function gather(s, near) {
   const kinds = new Map();
   for (const g of v.groups) if (g.plain && g.points) kinds.set(g.name, (kinds.get(g.name) ?? 0) + g.share);
   const odd = [];
-  for (const g of now.filter((x) => x.far < near).sort((a, b) => a.far - b.far).slice(0, 80)) {
+  // who is held has nothing under it, and that is as it should be
+  for (const g of now.filter((x) => x.far < near && !x.by).sort((a, b) => a.far - b.far).slice(0, 80)) {
     const { gap, low, sure } = foot(s, g);
     if (gap > 0.3) odd.push({ what: 'nothing under it', name: g.name, ...placed(g), gap: r1(gap), over: low, sure });
     if (g.far < 1.5 && g.share > 0.3) odd.push({ what: 'before the eyes', name: g.name, ...placed(g), share: r3(g.share), sure: !g.unsure });
@@ -479,6 +487,7 @@ export function inWords(d) {
   else out.push(d.inSight.length ? 'In sight, nearest first (metres, degrees from where you look, share of the picture):' : 'In sight: nothing with a name.');
   for (const t of d.inSight.slice(0, 24)) {
     const more = [...(t.state ? [t.state] : []), ...doable(t.can ?? []), ...(t.meant ? ['the key takes this one'] : [])];
+    if (t.on) more.push(`${t.on[0].many < t.many ? `${t.on[0].many} ` : ''}held or worn by ${t.on.map((o, i) => `${i ? `${o.many} by ` : ''}${o.name}`).join(', ')}`);
     if (t.hidden) more.push(t.hiddenSure ? `${percent(t.hidden)} of it behind ${t.behind.join(' and ')}` : `at most ${percent(t.hidden)} of it behind ${t.behind.join(' and ')}, not sure`);
     if (t.runsOut) more.push('runs out of the picture');
     if (t.underPanel) more.push(`about ${percent(t.underPanel)} of it lies under a panel of the screen`);

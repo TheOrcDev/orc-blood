@@ -163,7 +163,7 @@ export function posed(reader, nameOf, people = reader.people) {
       const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
       for (let k = d.from; k < d.from + d.count; k++) for (let n = 0; n < 3; n++) { const at = mesh.corners[all[k] * CORNER + n]; if (at < lo[n]) lo[n] = at; if (at > hi[n]) hi[n] = at; }
       const tint = (number & 0x7fffffff) * 4;
-      if (lo[0] <= hi[0]) out.push({ name: nameOf(d.corners), number, look: tints && tint + 4 <= tints.length ? tints.subarray(tint, tint + 4) : undefined, lo, hi, draw: { mesh, surface: d.surface, body: true, from: d.from, count: d.count, base: 0, cull: d.cull, cuts: d.cuts, loose: d.loose } });
+      if (lo[0] <= hi[0]) out.push({ name: nameOf(d.corners), number, look: tints && tint + 4 <= tints.length ? tints.subarray(tint, tint + 4) : undefined, lo, hi, draw: { mesh, crew: { skin: d.skin, first, lo, hi }, surface: d.surface, body: true, from: d.from, count: d.count, base: 0, cull: d.cull, cuts: d.cuts, loose: d.loose } });
     }
   }
   return out;
