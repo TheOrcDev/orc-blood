@@ -146,7 +146,7 @@ priv fn Companion.place_by<G: Ground>(mut c: Companion, at: Vec3, hero: Vec3, vi
         if n > 0 && (k == c.spot || (c.held < KEEPS_SPOT && behind.is_none())) { continue }
         let way = way_of(ahead + SPOTS[k.to_u64()], 0.0)
         let place = hero.plus(way.times(c.own_beside()))
-        if floor_by(place, hero.y, solids, land) is .Some(y) {
+        if floor_at(hero, place, solids, land) is .Some(y) {
             let there = vec3(place.x, y, place.z)
             if c.walks_to(hero, there, solids, land) {
                 if c.meets(at, there, hero) { if behind.is_none() { behind = .Some((k, there)) } ; continue }
@@ -177,7 +177,9 @@ priv fn Companion.round_hero<G: Ground>(c: Companion, at: Vec3, hero: Vec3, to: 
     let first: f32 = if off.dot(right) > 0.0 { -1.0 } else { 1.0 }
     for side in [first, -first] {
         let past = off.plus(right.times(side * c.berth() * 1.3))
-        if c.walks_to(at, at.plus(past), solids, land) { return past }
+        // on a slope the ground there is higher or lower
+        let .Some(y) = floor_at(at, at.plus(past), solids, land) else { continue }
+        if c.walks_to(at, vec3(at.x + past.x, y, at.z + past.z), solids, land) { return past }
     }
     // no room on either side: as near as its place would be, and no further
     if off.length() > c.own_beside() { to } else { Vec3 {} }
@@ -222,13 +224,17 @@ priv fn Companion.walks_to<G: Ground>(c: Companion, from: Vec3, to: Vec3, solids
 }
 /// Whether the ground goes on all the way there, without a gap or a ledge.
 priv fn has_floor<G: Ground>(from: Vec3, to: Vec3, solids: [Solid], land: G) -> bool {
+    match floor_at(from, to, solids, land) { .Some(y) => (y - to.y).abs() < 0.6, .None => false }
+}
+/// The height of the ground there, followed from here, and none where it doesn't go on all the way.
+priv fn floor_at<G: Ground>(from: Vec3, to: Vec3, solids: [Solid], land: G) -> Option<f32> {
     let many = (to.minus(from).level().length() / FOOTSTEP).ceil().clamp(1.0, 60.0).to_u32()
     let y = from.y
     for k in 1..many + 1 {
-        let .Some(next) = floor_by(from.mix(to, k.to_f32() / many.to_f32()), y, solids, land) else { return false }
+        let .Some(next) = floor_by(from.mix(to, k.to_f32() / many.to_f32()), y, solids, land) else { return .None }
         y = next
     }
-    (y - to.y).abs() < 0.6
+    .Some(y)
 }
 /// The height of the ground at this place, next to ground of height `y`.
 priv fn floor_by<G: Ground>(at: Vec3, y: f32, solids: [Solid], land: G) -> Option<f32> {

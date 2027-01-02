@@ -109,10 +109,39 @@ test "companion: when the camera turns round it changes sides past the hero, not
         assert least > 0.75 && !c.lost()
     }
     // a wall at its own side: it has to go to the other one, round the hero
-    let (c, dog, level) = (companion(), walker(vec3(1.2, 0.0, 0.0)), [wide_floor(), block(vec3(1.9, 1.5, 0.0), vec3(0.2, 3.0, 12.0))])
+    let (c, dog, level) = (companion(), walker(vec3(0.72, 0.0, 0.0)), [wide_floor(), block(vec3(1.7, 1.5, 0.0), vec3(0.2, 3.0, 12.0))])
     let least = 100.0f32
-    for _ in 0..400u32 { dog.step(c.step(dog.at, Vec3 {}, eye_behind(Vec3 {}, 1.2), level), false, false, level) ; least = least.min(dog.at.length()) }
-    assert least > 0.6 && !c.lost()
+    for _ in 0..400u32 { dog.step(c.step(dog.at, Vec3 {}, eye_behind(Vec3 {}, 0.0), level), false, false, level) ; least = least.min(dog.at.length()) }
+    assert least > 0.55 && dog.at.x < 0.0 && !c.lost()
+}
+
+fn on_hillside(across: bool, x: f32, z: f32) -> Vec3 { vec3(x, (if across { x } else { -z }) * 0.445, z) }
+test "companion: on a hillside it comes after, rests beside the hero and goes round them" {
+    // 24 degrees, up to the right or up ahead
+    for across in [true, false] {
+        let heights: Vec<f32> = []
+        for r in 0..41u32 { for k in 0..41u32 { heights.push((if across { k } else { 40 - r }).to_f32() * 2.0 * 0.445) } }
+        let .Some(hill) = heightfield(vec3(-40.0, -17.8, -40.0), 2.0, 41, 41, heights, Surface {}) else { assert false ; return }
+        let (c, dog, hero) = (companion(), walker(on_hillside(across, 0.5, 5.0)), on_hillside(across, 0.0, 0.0))
+        for k in 0..420u32 {
+            if k < 180 { hero = on_hillside(across, k.to_f32() * 0.02, k.to_f32() * -0.06) }
+            dog.step_on(c.step_on(dog.at, hero, eye_behind(hero, 0.0), [], hill), false, false, [], hill)
+        }
+        assert dog.at.far_from(hero) < 2.7 && !c.lost()
+        let (was, least) = (dog.at, 100.0f32)
+        for _ in 0..60u32 { dog.step_on(c.step_on(dog.at, hero, eye_behind(hero, 0.0), [], hill), false, false, [], hill) }
+        assert dog.at.far_from(was) < 0.05
+        // a wall at its own side, on either side of the hero: it has to go to the other one
+        for side in [1.0f32, -1.0] {
+            // and nobody gets by below the hero on the hill that goes up ahead
+            let walls: Vec<Solid> = [block(vec3(side * 1.7, 0.0, 0.0), vec3(0.2, 12.0, 12.0))]
+            if !across { walls.push(block(vec3(0.0, 0.0, 1.3), vec3(12.0, 12.0, 0.2))) }
+            let (d, cat) = (companion(), walker(on_hillside(across, side * 0.72, 0.0)))
+            least = 100.0
+            for _ in 0..400u32 { cat.step_on(d.step_on(cat.at, Vec3 {}, eye_behind(Vec3 {}, 0.0), walls, hill), false, false, walls, hill) ; least = least.min(cat.at.level().length()) }
+            assert least > 0.55 && !d.lost() && cat.at.length() < 2.7 && cat.at.x * side < 0.0
+        }
+    }
 }
 
 test "companion: it doesn't rest behind a wall" {
