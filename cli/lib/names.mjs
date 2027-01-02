@@ -39,9 +39,12 @@ export function asked(source, own = new Set()) {
 }
 
 /** For a game of an engine in which a figure lost a part without `severs`: a hint with the first place where it takes one off and the line to write, or
- *  null where it says the word or takes off nothing. `texts`: [{ file, text }]. The joint may be worked out here, for only the call counts. */
+ *  null where it says the word or takes off nothing. `texts`: [{ file, text }]. The joint may be worked out here, for only the call counts.
+ *  So a game with a function of its own called lose or sever, in whatever namespace, is told nothing of that name. */
 export function partsWithoutWord(texts) {
-  const game = texts.filter((t) => !t.file.endsWith('_tests.blood')), all = game.map((t) => t.text).join('\n'), own = methodsIn(all);
+  // what stands in a raw text is no code, and the lines keep their numbers
+  const game = texts.filter((t) => !t.file.endsWith('_tests.blood')).map(({ file, text }) => ({ file, text: text.replace(/(?<![\w".])r(#*)"[^]*?"\1/g, (raw) => raw.replace(/[^\n]/g, ' ')) })), all = game.map((t) => t.text).join('\n'), own = methodsIn(all);
+  for (const [, name] of all.matchAll(/^\s*(?:pub |priv )?fn\s+(lose|sever)\s*[<(]/gm)) own.add(name);
   const places = (call) => game.flatMap(({ file, text }) => text.split('\n').flatMap((line, i) => [...line.matchAll(call)].filter((m) => BEFORE.test(line.slice(0, m.index)) && !own.has(m[1])).map((m) => ({ at: `${file}:${i + 1}`, name: m[1] }))));
   const off = places(/\.(lose|sever)\((?!\s*\))/g);
   if (!off.length || places(/\bfn\s+(severs)\s*\(\s*\)(?!\s*->\s*bool\s*\{\s*false\s*\})/g).length) return null;

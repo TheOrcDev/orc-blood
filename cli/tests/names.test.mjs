@@ -46,7 +46,12 @@ test('a game that takes parts off figures and doesn\'t say `severs` is told the 
     ['a remark and a text', into, '}', '// a.lose("arm.R")', 'p.say("a.lose(x)")'],
     ['somebody loses, not something', into, '}', 'g.lose()', 'g.life.lose( )'],
     ['a method of its own', into, '}', 'fn Purse.lose(mut p: Purse, coins: u32) {}', 'g.purse.lose(3)'],
+    ['a function of its own in another namespace', 'namespace score', 'pub fn lose(mut g: Game, points: u32) { g.points -= points }', into, '}', 'score.lose(mut g, 10)'],
+    ['a raw text', into, '}', 'let help = r"', 'a.lose(x)', '"'],
   ]) assert.equal(partsWithoutWord(game(...lines)), null, why);
+  // beside a raw text all counts as it does without one: the call, its line and the word
+  assert.equal(partsWithoutWord(game('const ABOUT: str = r#"{"a": [', ']}"#', into, '}', 'a.lose("arm.R")')).where, 'game/game.blood:5');
+  assert.equal(partsWithoutWord([...game('a.lose("arm.R")'), { file: 'game/looks.blood', text: `${into}\n${word}\n}\nlet t = r"\n"` }]), null);
   // the word may stand in another file, and the tests of a game draw nothing
   assert.equal(partsWithoutWord([...game('a.lose("arm.R")'), { file: 'game/looks.blood', text: `${into}\n${word}\n}` }]), null);
   assert.equal(partsWithoutWord([{ file: 'game/game_tests.blood', text: 'a.lose("arm.R")' }]), null);
