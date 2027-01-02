@@ -16,7 +16,6 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
-- `orc new my-game --from talk` begins with a person to talk to: an orchard, and Maren the beekeeper, with a name, a mood, two things she knows, ready questions with written answers and a line to type into. It plays at once and offline. `PERSON.md` in it says how to put somebody else there.
 - **Shapes of `orc make` can glow:** `carve.Paint { color, glow: 0.3 }` for embers, lamps, burning signs and eyes, from 0 to 1. Only a model that glows somewhere gets the further picture for it; every other one is made byte for byte as before. Until now only models from `art/` could glow.
 - Something large out of `orc make` can lie on several sheets, so that it is sharp on the medium level too: `sheet(f, p)` in a shape says which of its pictures a place belongs to. More sheets make a bigger file, and `orc make` says how many MB the pictures of each one are. A shape without it is made as before.
 - `orc check` says so when a kept play shows nothing of the game for two seconds or more while somebody plays, such as with a camera below the ground, and where the camera stands then. `orc see` says it of its pictures. It is a remark and never a fault: games with only words and flat shapes, menus and ends get none.
@@ -48,7 +47,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc sense`: two things of one kind that are in sight together within the same metre are remembered as two. Before, the one took the place of the other, and `--find` called it last seen earlier while it stood in full view.
 - `orc sense --map` says below the map what has no sign of its own there: under another sign, or beyond its edge.
 - `orc sense` looks faster where many of one kind walk about: each place where one stood is asked for once, not once for each that is near it.
-- `orc sense --do "talk Maren"` also works in a game that doesn't look with the mouse, when the thing is in reach. Going there by name still needs such a game.
+- `orc sense --do "talk NAME"` also works in a game that doesn't look with the mouse, when the thing is in reach. Going there by name still needs such a game.
 - Painted light switched on in the middle of a game no longer makes the picture stand still while the card takes in its shaders: the page begins one of their pipelines in each picture instead of all in one. So the new light comes up to about 24 pictures later than before, and until then the old one stays. Shaders for burnt, wet and frozen things that are asked for in the middle of a game come the same way. What a game asks for with its first picture is begun behind the loading page, as before.
 - A word put right from 0.13.0, about arms that give way to the thigh: an arm stays as it was when anything at all hangs on it, a bracelet with a line of its own as well, not only with a weapon or a shield.
 - Frost on metal keeps its white while one comes close. At 0.9 to 0.6 m it faded for a moment and came back glittery. From two and a half metres its white patches are smaller. Pictures of frosted metal kept for `--compare` have to be made again.

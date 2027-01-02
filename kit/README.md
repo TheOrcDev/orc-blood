@@ -1015,6 +1015,139 @@ The card needs a moment for it that is free. It has no `express`, for what the p
 - Ready questions for a mouse and a finger: `p.words.tap(.Bottom, 0.0, 17.0, 90.0, 8.5, ASK, "Any bread left?")` makes that place a button for the action `ASK`; draw its text there yourself. Lay them lower when `g.baker.hears()` is false, or a published game has a gap where the line was. With `.touch()` in `about` the game can be played on a phone.
 - In a play: `type baker How old are you?` and `leave baker`.
 
+### A whole person, short
+
+This is a whole `game/game.blood` with one person in it, and its card is under "A real voice" below. It runs as it stands, and the engine's tests build it from this page. For a game of your own take the talking and leave the looks: a model or a figure of yours goes where the cylinder and the ball are.
+
+```blood
+/// A baker by the door: two things to ask, and both of them change something.
+namespace game
+
+const TALK: u32 = 0
+const BREAD: u32 = 1
+const OVEN: u32 = 2
+const BYE: u32 = 3
+const AGAIN: u32 = 4
+const STANDS: kit.Vec3 = kit.Vec3 { x: 0.0, y: 0.0, z: -2.0 }
+const WHITE: kit.Color = kit.Color { r: 240, g: 232, b: 214 }
+
+/// The action and its key, the moment on the card, what the player says, and the written line.
+struct Question { action: u32, key: str, moment: str, said: str, line: str }
+fn questions() -> Vec<Question> {
+    [
+        Question { action: BREAD, key: "1", moment: "bread", said: "Any bread left?", line: "One loaf. It is yesterday's." },
+        Question { action: OVEN, key: "2", moment: "oven", said: "Why is the oven cold?", line: "No wood. The cart never came." },
+        Question { action: BYE, key: "3", moment: "bye", said: "Good night.", line: "Night. Mind the step." },
+    ]
+}
+
+pub struct Play {
+    baker: kit.Talk
+    /// What was asked. The rules go by this, never by what was answered.
+    bread: bool = false
+    oven: bool = false
+    /// Both are asked, and the last answer has come.
+    done: bool = false
+    leaving: bool = false
+    you: str = ""
+    line: str = ""
+}
+/// What is here and what one can do with it now. The keys, the words on the screen and `orc sense` go by the same.
+fn Play.may_ask(g: Play) -> bool { g.baker.is_open() && !g.baker.waiting() && !g.leaving }
+fn Play.mood(g: Play) -> str { if g.done { "friendly" } else { "gruff" } }
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("The Cold Oven").saves("cold-oven", 1).touch()
+            .action("talk", ["KeyE"]).action("bread", ["Digit1"]).action("oven", ["Digit2"]).action("bye", ["Digit3"]).action("again", ["KeyR"])
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _level: u32) -> Self { Play { baker: kit.talk("baker") } }
+
+    fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
+        if i.pressed(AGAIN) { g = Play.start(0, 0) ; return }
+        if g.baker.left() { g.baker.end() }                     // Escape, or the cross beside the line
+        if !g.baker.is_open() {
+            if i.pressed(TALK) { g.baker.meet() ; g.leaving = false ; g.you = "" ; g.line = "Yes?" }
+        } else if g.may_ask() {
+            if g.baker.typed() is .Some(words) {
+                g.baker.ask_free("talk", words, "Say that again?")
+                g.you = words
+            } else {
+                for q in questions() {
+                    if !i.pressed(q.action) { continue }
+                    // what follows is decided here, whatever the answer will be
+                    if q.action == BREAD { g.bread = true }
+                    if q.action == OVEN { g.oven = true }
+                    if q.action == BYE { g.leaving = true }
+                    g.baker.ask(q.moment, q.said, q.line)
+                    g.you = q.said.clone()
+                    break                                       // two keys at once are one question, the first
+                }
+            }
+        }
+        g.baker.step()
+        if g.baker.says() is .Some(line) {
+            g.line = line
+            if g.bread && g.oven { g.done = true }
+            if g.leaving { g.baker.end() }
+        }
+    }
+    fn told(mut g: Self, text: str) { g.baker.told(text) }
+    fn asks(g: Self) -> str { g.baker.question() }
+    fn senses(g: Self, mut s: kit.Senses) {
+        s.me(kit.vec3(0.0, 0.0, -0.6), 0.0)
+        let baker = g.baker.sensed("baker", STANDS, TALK)
+        if g.may_ask() { for q in questions() { baker = baker.can(q.moment, q.action, 1.6) } }
+        s.thing(baker)
+    }
+
+    fn state(g: Self) -> kit.State { if g.done { .Won } else { .Playing } }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.word("baker", g.baker.sensed("baker", STANDS, TALK).state)
+        n.word("mood", g.mood())
+        n.count("letters", g.line.char_count().to_i64())
+        n.flag("talks", g.baker.is_open()) ; n.flag("bread", g.bread) ; n.flag("oven", g.oven) ; n.flag("lost", g.baker.lost())
+    }
+    fn auto(g: Self) -> Option<kit.Moves> {
+        .Some(kit.Moves { held: if !g.baker.is_open() { kit.holding([TALK]) } else if !g.may_ask() { 0 } else if !g.bread { kit.holding([BREAD]) } else { kit.holding([OVEN]) } })
+    }
+    fn save(g: Self, mut s: kit.Save) {
+        g.baker.save("baker", mut s)
+        s.flag("bread", g.bread) ; s.flag("oven", g.oven) ; s.flag("done", g.done) ; s.flag("leaving", g.leaving)
+        s.text("you", g.you) ; s.text("line", g.line)
+    }
+    fn load(mut g: Self, s: kit.Saved) -> bool {
+        g.baker.load("baker", s)
+        g.bread = s.flag("bread") ?? false ; g.oven = s.flag("oven") ?? false ; g.done = s.flag("done") ?? false ; g.leaving = s.flag("leaving") ?? false
+        g.you = s.text("you", 200) ?? "" ; g.line = s.text("line", 600) ?? ""
+        true
+    }
+
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.vec3(0.0, 1.6, 1.0), kit.vec3(0.0, 1.1, -2.0), 45.0)
+        p.add(kit.Thing { shape: .Cylinder, at: STANDS.plus(kit.vec3(0.0, 0.7, 0.0)), size: kit.vec3(0.5, 1.4, 0.4), color: kit.rgb(0xB9A98F), stuff: .Cloth })
+        p.add(kit.Thing { shape: .Ball, at: STANDS.plus(kit.vec3(0.0, 1.57, 0.0)), size: kit.vec3(0.24, 0.3, 0.25), color: kit.rgb(0xC79A7B) })
+
+        let _ = p.words.paragraph(.Top, 0.0, 5.0, 90.0, 3.6, WHITE, g.you)
+        let _ = p.words.paragraph(.Top, 0.0, 15.0, 90.0, 4.6, WHITE, if g.baker.waiting() { ". . ." } else { g.line.clone() })
+        if !g.baker.is_open() {
+            p.words.text(.Bottom, 0.0, 8.0, 4.5, WHITE, "E   Talk to the baker, ${g.mood()}")
+            p.words.tap(.Bottom, 0.0, 6.0, 90.0, 8.5, TALK, "Talk to the baker")
+            return
+        }
+        p.words.field(.Bottom, 0.0, 4.0, 90.0, 4.0, g.baker, "Ask the baker anything")
+        if !g.may_ask() || g.baker.typing() { return }          // on a phone the keyboard takes half of the picture
+        let y: f32 = if g.baker.hears() { 42.5 } else { 30.5 }
+        for q in questions() {
+            y -= 8.5
+            p.words.text(.Bottom, 0.0, y + 2.0, 4.5, WHITE, "${q.key}   ${q.said}")
+            p.words.tap(.Bottom, 0.0, y, 90.0, 8.5, q.action, q.said)
+        }
+    }
+}
+```
+
 ### A real voice
 
 Two kinds of files in `talk/`, beside `game/`. They never go into the game, its page or what `orc publish` makes.
@@ -1036,7 +1169,10 @@ Two kinds of files in `talk/`, beside `game/`. They never go into the game, its 
       "may": ["It costs two coins."],
       "never": ["cellar"],
       "mood": "Glad of the company."
-    }
+    },
+    "oven": {"express": "The oven is cold, because the cart with the wood never came."},
+    "bye": {"express": "A short good night, and that there is a step to mind."},
+    "talk": {"free": true, "may": ["The shop is hers, and was her mother's before."]}
   },
   "remembers": {"paid": "The player paid twice for the bread."}
 }
