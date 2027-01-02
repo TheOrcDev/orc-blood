@@ -44,7 +44,7 @@ impl kit.Game for Play {
     fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) {
         g.t += 1
         let t = g.t
-        if g.seed >= 4 { g.ann.play("Walk") ; g.ann.step(kit.Vec3 {}, kit.vec3(0.0, 0.0, 1.0)) }
+        if g.seed >= 4 { g.ann.play("Walk") ; g.ann.step(kit.Vec3 {}, kit.vec3(1.0, 0.0, 0.0)) }
         if g.seed == 1 {
             g.ann.play(if walks(t) { "Walk" } else if t >= 120 && t < 180 { "Wave" } else { "Stand" })
             g.ann.step(kit.vec3(goes(t), 0.0, 0.0), if t >= 540 { kit.vec3(-1.0, 0.0, 0.0) } else { kit.vec3(1.0, 0.0, 0.0) })
@@ -72,15 +72,16 @@ impl kit.Game for Play {
         p.camera = kit.camera(kit.vec3(0.0, 2.2, 6.5), kit.vec3(0.0, 0.9, 0.0), 50.0)
         p.sun = kit.vec3(0.4, 0.8, 0.6)
         // in 4 and 5 the light goes out, in 6 and 7 it stays; in 5 and 7 the sword on the table is taken away then
-        if (g.seed == 4 || g.seed == 5) && t > 100 { p.sun_color = kit.rgb(0) ; p.sky = kit.rgb(0) }
+        if (g.seed == 4 || g.seed == 5) && t > 100 { p.sun_color = kit.rgb(0) ; p.sky = kit.rgb(0) ; p.horizon = kit.rgb(0) }
         p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.5, 0.0), size: kit.vec3(14.0, 1.0, 10.0), color: kit.rgb(0x9AA58C) })
-        let sword = kit.Thing { shape: .Model(SWORD), at: kit.vec3(0.0, 0.0, -0.35), size: kit.vec3(0.07, 0.07, 1.0), turn: kit.turn_about(kit.UP, kit.degrees(90.0)) }
+        let sword = kit.Thing { shape: .Model(SWORD), at: kit.Vec3 {}, size: kit.vec3(0.7, 2.5, 0.7), turn: kit.turn_about(kit.vec3(1.0, 0.0, 0.0), kit.degrees(90.0)) }
+        let lying = kit.Thing { turn: kit.turn_about(kit.vec3(0.0, 0.0, 1.0), kit.degrees(90.0)), ..sword }
         let lantern = kit.Thing { shape: .Model(LANTERN), at: kit.vec3(0.0, -0.45, 0.0), size: kit.vec3(0.18, 0.18, 0.18) }
         let crate = kit.Thing { shape: .Model(CRATE), at: kit.Vec3 {}, size: kit.vec3(0.5, 0.5, 0.5) }
         if g.seed == 1 {
             for at in [TABLE, OTHER] { p.add(kit.Thing { shape: .Box, at: at.minus(kit.vec3(0.0, 0.44, 0.0)), size: kit.vec3(1.0, 0.72, 0.5), color: kit.rgb(0x7A5A3C) }) }
             p.actor(g.ann) ; p.actor(g.bob)
-            if t >= 150 && t < 510 { p.held(g.ann, "hand.R", sword) } else { p.add(kit.Thing { at: if t < 150 { TABLE } else { OTHER }, ..sword }) }
+            if t >= 150 && t < 510 { p.held(g.ann, "hand.R", sword) } else { p.add(kit.Thing { at: if t < 150 { TABLE } else { OTHER }, ..lying }) }
             p.hangs(g.ann, "hand.L", lantern)
             // it stands between Bob's feet and Ann's way
             p.add(kit.Thing { at: kit.vec3(0.5, 0.13, -0.3), ..crate })
@@ -105,7 +106,7 @@ impl kit.Game for Play {
             p.actor(g.ann)
             p.held(g.ann, "hand.R", sword)
             p.add(kit.Thing { shape: .Box, at: OTHER.minus(kit.vec3(0.0, 0.44, 0.0)), size: kit.vec3(1.0, 0.72, 0.5), color: kit.rgb(0x7A5A3C) })
-            if t < 110 || g.seed == 4 || g.seed == 6 { p.add(kit.Thing { at: OTHER, ..sword }) }
+            if t < 110 || g.seed == 4 || g.seed == 6 { p.add(kit.Thing { at: OTHER, ..lying }) }
         }
         // a ring under Ann's feet and a mark over their head go with them
         {
@@ -146,16 +147,19 @@ async function seen(seed, every, last, told) {
 
 test('somebody picks a sword up, carries it past another one and puts it down', async () => {
   const held = { sword: [], lantern: [] };
+  let inSight = 0;
   await seen(1, 30, 690, (step, g, s) => {
     if (!g.by) return;
     assert.ok(g.name === 'lantern' || (g.name === 'sword' && step >= 150 && step < 510), `${g.name} is held at ${step}`);
     assert.equal(g.by.name, 'ann', `${g.name} at ${step}`);
     held[g.name].push(step);
     if (g.name !== 'sword' || !s.view.now.includes(g)) return;
+    inSight++;
     // one sees the table where it lay, and that it lies there no longer
     assert.deepEqual([...s.seen.values()].filter((o) => o.name === 'sword' && o.step !== step), [], `${step}`);
     assert.match(inWords(gather(s)).join('\n'), /\n {2}sword .*held or worn by ann/);
   });
+  assert.ok(inSight >= 8, `${inSight}`);
   // two looks at most until both are known, from then on at each
   assert.ok(held.sword[0] <= 210 && held.sword.length === (480 - held.sword[0]) / 30 + 1, `${held.sword}`);
   assert.ok(held.lantern[0] <= 120 && held.lantern.length === (690 - held.lantern[0]) / 30 + 1, `${held.lantern}`);

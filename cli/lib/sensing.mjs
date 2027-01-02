@@ -191,12 +191,12 @@ export class Session {
       // a name that the game gave is there once, so what moves is known again
       const key = t.told ? t.name : `${t.name} ${t.at.map((x) => Math.round(x)).join(' ')}`, was = t.told || this.seen.has(key) ? null : sameAs(this.seen, t, rest, this.last, g.steps, sees);
       if (was) this.seen.delete(was); else if (!this.seen.has(key)) fresh.push(t);
-      this.seen.set(key, { name: t.name, at: t.at, step: g.steps, told: !!t.told, by: t.by?.file, paint: t.told || t.stands !== 'seen' ? null : paintOf(this.reader, pic, t) });
+      this.seen.set(key, { name: t.name, at: t.at, step: g.steps, told: !!t.told, by: t.by?.file, ...(t.told || t.stands !== 'seen' ? null : { paint: paintOf(this.reader, pic, t), wide: t.points * square(t.at.map((x, i) => x - camera.eye[i])) }) });
     }
     // what somebody holds now lies no longer where it was
     const carried = now.filter((t) => t.by && !t.told);
     for (const t of carried) this.borne.add(t.name);
-    for (const [key, o] of this.seen) if (!o.told && o.step !== g.steps && this.borne.has(o.name) && moved(o, carried.filter((t) => t.name === o.name), g.steps, pic, named, (p, place) => wouldStandOut(this.reader, pic, light, p, place, o.paint))) this.seen.delete(key);
+    for (const [key, o] of this.seen) if (!o.told && o.step !== g.steps && this.borne.has(o.name) && moved(o, carried.filter((t) => t.name === o.name), g.steps, pic, named, (p, place) => o.wide / square(place) > 2 * KNOWN && wouldStandOut(this.reader, pic, light, p, place, o.paint))) this.seen.delete(key);
     this.last = g.steps;
     // What can't be read. It may stand behind a wall, so the player gets no names of it.
     const drawn = new Set(actors.map((a) => a.file)), passed = [...this.reader.passed].map(([b, how]) => ({ name: nameOf(b), glass: how === 'glass' })).filter((x) => !drawn.has(x.name));
@@ -342,6 +342,7 @@ export function apart(parts, s) {
   for (const i of next) for (const k of left) if (touch(parts[i].box, parts[k].box)) { left.delete(k); next.push(k); }
   return left;
 }
+const square = (v) => v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
 /** Whether the place `o` in `seen` is an old one of something that was seen in a hand. `its`: what has its name and is in a hand now. Either one of them was in the same one's hand
  *  then, no farther off than they can have gone; or one sees that nothing of its name is there any more. What is out of view or behind something stays, and so does what one couldn't make out there
  *  (`clear`: whether one could), for else its going would be told in the dark. */
