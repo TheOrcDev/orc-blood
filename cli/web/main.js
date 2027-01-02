@@ -26,7 +26,8 @@ let guest = null;
 let running = true, workers = [], sound = null, maker = null;
 /** Whether a file or the graphics card failed this game since it last began: then what it stops on may not be its save's fault. */
 let beside = false;
-/** Pipelines that are made side by side take the browser more room. A card that goes before the first step, or has no room for the first picture, may have had too little for that: from then on they are made one after the other. */
+/** Pipelines that are made side by side take the browser more room. A card that goes before the first step, or has no room for the first picture, may have had too little for that:
+ *  then the game begins once more as it was, and from then on they are made one after the other (`abreast` in `live`). */
 let oneByOne = false;
 // A page that holds the whole game in one file (orc publish --one-file) hands out its files and workers itself.
 const { get, worker } = globalThis.orcInside ?? { get: (name) => fetch(name), worker: (name) => new Worker(`${name}.js`, { type: 'module' }) };
@@ -167,6 +168,7 @@ async function open(level = LEVELS[params.get('level')] ?? 1, small = false) {
   const o = { live: null, lost: false, over: false, most: older?.MOST ?? Infinity };      // `over`: another beginning has taken its place, and what its card still tells is nobody's concern
   const host = new Host(device, canvas, (p) => {
     if (o.over) return;
+    if ((p.memory || p.inside) && o.early?.(p.text)) return;
     if (p.kind === 'card' && p.memory) return onCardMemory(p);
     note(p);
     // What such a chip refuses it refuses in each picture: a player would sit before a black one. Whoever makes the game reads the fault itself.
@@ -572,27 +574,41 @@ function live(o, cover, again = false) {
     coming.done.clear();
     Object.assign(coming, { wanted: null, most: 0, news: performance.now() });
   };
+  /** Whether all that failed may be that there was no room for pipelines side by side. It is so once at most, and never when somebody plays already. */
+  const abreast = !oneByOne, early = () => abreast && !game.steps && here();
+  /** Then it begins once more with the same quality and the same room, one pipeline after the other, before there is less of anything or the page gives up. */
+  const singly = async (why) => {
+    console.warn(`The graphics card had no room for all pipelines at once (${why || 'out of graphics memory'}). Beginning once more, one after the other.`);
+    end();
+    oneByOne = true;
+    let next;
+    try { next = await open(ref.level, small); } catch (e) { cantStart(e); return; }
+    if (running) live(next, cover, again);
+  };
+  o.early = (why) => early() && (singly(why).catch(wrong), true);
+  const risen = (screen, ...as) => rise(ref.level, screen, small, ...as).catch((e) => { note(plain(e)); stop(screen.title, screen.text, screen.link); });
   /** The card is gone, or the game crashed. Whoever makes a game has to read why, and at once; whoever plays wants to go on. */
-  const fall = (screen, may = true) => {
+  const fall = (screen, may = true, room = true) => {
     if (!here()) return;
+    // That is no fall for whoever waits before the curtain: the game begins later, and nothing tells of it.
+    if (room && early()) { end(); oneByOne = true; risen(screen, cover, again); return; }
     if (dev || !may || !falls.may()) { stop(screen.title, screen.text, screen.link); return; }
     performance.mark('orc-fell', { detail: `${screen.title}\n${screen.text}` });      // orc publish finds it here, though the game goes on
     cover.end();
     end();
-    if (!game.steps) oneByOne = true;
-    rise(ref.level, screen, small).catch((e) => { note(plain(e)); stop(screen.title, screen.text, screen.link); });
+    risen(screen);
   };
   const wrong = (e) => {
     if (!here()) return;
     // Don't blame a save for a missing file or a graphics card failure.
-    const outside = e?.kind === 'card' || beside;
+    const outside = e?.kind === 'card' || beside || !!e?.memory && early();
     keeper?.stopped(outside ? Infinity : game.steps);
     console.error(e);
     const mem = !!e?.memory, gpu = host.memory();
     const wasmBytes = e?.wasmBytes ?? game.memory();
     note({ kind: e?.kind ?? 'game', ...(mem && { memory: true, gpu, ...(wasmBytes !== undefined && { wasmBytes }), fix: e?.fix ?? memoryFix('trap') }), text: e?.message ?? String(e) });
     // What goes wrong before the first step would go wrong again, and so does a file that doesn't come. A save that is about to be put aside is the player's to know of.
-    fall(stopScreen({ kind: e?.kind ?? 'game', memory: mem, level: ref.level, href: location.href, message: e?.message ?? String(e) }), game.steps > 0 && !e?.stays && !keeper?.blames());
+    fall(stopScreen({ kind: e?.kind ?? 'game', memory: mem, level: ref.level, href: location.href, message: e?.message ?? String(e) }), game.steps > 0 && !e?.stays && !keeper?.blames(), mem);
   };
   /** True when all that the game wants to keep is in the store now. */
   const keepNow = () => { if (here()) try { return !!keeper?.keep(game, performance.now(), true); } catch (e) { wrong(e); } return false; };
@@ -803,7 +819,7 @@ function live(o, cover, again = false) {
   (async () => {
     // On a first visit a game's shaders take the longest. A browser makes them side by side when it is asked for all of them before one is needed.
     // So those that the game begins with are asked for now, while the files come, and the first picture waits for them and for its own.
-    if (!oneByOne) { host.together = []; game.handOver(1); }
+    if (abreast) { host.together = []; game.handOver(1); }
     let all = await settled();
     // The first picture takes long, because all shaders have to be there for it. It is made behind the curtain, and neither the
     // game's clock nor orc_took hears of it. It may be the first to want a file, and then it is made again with that.
@@ -815,10 +831,12 @@ function live(o, cover, again = false) {
       let stream;
       try { stream = write(0); } finally { game.finished(false); }
       keeper?.leave();
-      const { flush } = game;
-      game.flush = null;      // what comes meanwhile goes with the next picture, or it would overtake this one
-      const left = oneByOne ? null : await host.ahead(stream);
-      game.flush = flush;
+      let left = null;
+      if (abreast) {
+        const { flush } = game;
+        game.flush = null;      // what comes meanwhile goes with the next picture, or it would overtake this one
+        try { left = await host.ahead(stream); } finally { game.flush = flush; }
+      }
       if (!here()) return;
       keeper?.enter();
       const drawn = paint(stream, left);
@@ -837,6 +855,7 @@ function live(o, cover, again = false) {
     const short = await host.device.popErrorScope();
     if (!here()) return;
     if (short) {
+      if (early()) { await singly(short.message); return; }
       // What old surfaces show is kept on the card, and on low that can be less: it looks softer there.
       const less = !small && level === 0 && !!game.about.store && !game.steps;
       if (!less && (level !== 1 || params.has('level') || game.steps)) {
@@ -845,7 +864,6 @@ function live(o, cover, again = false) {
       }
       console.warn('The graphics card ran out of memory before the first picture. Trying once ' + (less ? 'with less room for old surfaces.' : 'at low quality.'));
       end();
-      oneByOne = true;
       let next;
       try { next = await open(0, less); } catch (e) { cantStart(e); return; }      // the old game is over, and `wrong` speaks only for it
       if (running) live(next, cover, again);
@@ -871,9 +889,9 @@ function live(o, cover, again = false) {
 
 /** The game fell. It begins again by itself, from its save if it has one, or says why it can't. */
 let rising = false;
-async function rise(level, screen, small) {
+async function rise(level, screen, small, cover = covered(document.title), again = true) {
   rising = true;
-  const cover = covered(document.title), wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
+  const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
   for (let turn = 1; ; turn++) {
     // A phone takes the card from a page that nobody sees, and gives it back only to one that is seen.
     while (document.hidden) await new Promise((done) => { document.addEventListener('visibilitychange', done, { once: true }); });
@@ -888,7 +906,7 @@ async function rise(level, screen, small) {
       stop(screen.title, screen.text, screen.link);
       return;
     }
-    if (running && !o.lost) { rising = false; live(o, cover, true); return; }
+    if (running && !o.lost) { rising = false; live(o, cover, again); return; }
     // The new card went, too, or the page stopped meanwhile: nothing of this beginning stays.
     o.over = true;
     o.letters.then((face) => { if (face) document.fonts.delete(face); });

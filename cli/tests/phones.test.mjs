@@ -343,18 +343,18 @@ test('with less room for old surfaces the game begins once and never again, howe
     assert.ok(await until(v.stopped), 'it says so');
     await rest();
     assert.match(await v.page.locator('#stop').innerText(), /memory/i);
-    assert.equal(await v.page.evaluate(() => window.cards), 3, 'medium, low, low with less room, and then no more');
+    assert.equal(await v.page.evaluate(() => window.cards), 4, 'medium, medium with one pipeline after the other, low, low with less room, and then no more');
     assert.deepEqual(never, both);
   } finally { await v.close(); }
-  const once = [], w = await visit({ about: { store: true }, before: poor(2, once) });
+  const once = [], w = await visit({ about: { store: true }, before: poor(3, once) });
   try {
     await w.begun();
-    assert.equal(await w.page.evaluate(() => window.cards), 3);
+    assert.equal(await w.page.evaluate(() => window.cards), 4);
     // It remembers that there is little room: on a new card it doesn't try the usual size first, and not the smaller one a second time.
     await w.page.evaluate(() => { window.full = true; window.lose(); });
     assert.ok(await until(w.stopped), 'it says so');
     await rest();
-    assert.equal(await w.page.evaluate(() => window.cards), 4);
+    assert.equal(await w.page.evaluate(() => window.cards), 5);
     assert.deepEqual(once, both);
   } finally { await w.close(); }
 });
