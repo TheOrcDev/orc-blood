@@ -101,7 +101,7 @@ export function decodeStill(raw, corners) {
   if (quarter > 3 || !(size > 0) || many > 256) cut();
   // no joints: its figure has no lines yet. What the engine found of them by itself follows
   if (many === 0) {
-    const turn = u32(), sure = u32() === 1, legs = u32(), count = u32();
+    const turn = u32(), sure = u32() === 1, legs = u32(), hoofed = u32() === 1, count = u32();
     if (turn > 3 || count > 16) cut();
     const lines = Array.from({ length: count }, () => {
       const name = text(64), does = ['Back', 'Neck', 'Leg', 'Follow'][u32()] ?? cut(), n = u32();
@@ -109,7 +109,7 @@ export function decodeStill(raw, corners) {
       return { name, does, points: Array.from({ length: n }, () => ({ at: [f32(), f32(), f32()], seen: u32() === 1 })) };
     });
     if (at !== raw.length) cut();
-    return { quarter, size, lift, joints: [], turn, sure, legs, lines };
+    return { quarter, size, lift, joints: [], turn, sure, legs, hoofed, lines };
   }
   const joints = Array.from({ length: many }, (_, i) => { const up = u32() - 1, place = [f32(), f32(), f32()], name = text(64); if (up >= i || !/^[\x20-\x7e]{1,64}$/.test(name)) cut(); return { up, at: place, name }; });
   const out = u32();
@@ -226,10 +226,13 @@ export const unseen = (text) => text.trimStart().startsWith('// Not looked at ye
 /** Where the front of a file looks that needs so many quarter turns. */
 export const facesOf = (quarter) => ['+z', '-x', '-z', '+x'][quarter % 4];
 
-/** The text of models/NAME.blood for a still model: how it stands, and the lines that were found, or none. `tall` in metres. Without `sure` it says that `faces` is a guess. */
-export function figureText(struct, tall, lines, faces = '+z', sure = true) {
+/** What its figure says of an animal on hooves. */
+export const HOOFED = 'like: .Hoofed, // it walks as horses, sheep and deer do. Does it have paws or toes? Then take this line out';
+
+/** The text of models/NAME.blood for a still model: how it stands, and the lines that were found, or none. `tall` in metres. Without `sure` it says that `faces` is a guess. `hoofed`: it walks as animals on hooves do. */
+export function figureText(struct, tall, lines, faces = '+z', sure = true, hoofed = false) {
   const digits = Math.max(2, 3 - Math.floor(Math.log10(tall))), num = (x) => { const t = x.toFixed(digits); return /^-0\.0+$/.test(t) ? t.slice(1) : t; }, hips = lines.find((l) => l.does === 'Back')?.points[0].at[1];
-  const figure = lines.length ? `.Some(carve.Figure {
+  const figure = lines.length ? `.Some(carve.Figure {${hoofed ? `\n        ${HOOFED}` : ''}
         lines: [
 ${lines.map((l) => `            carve.Line { name: "${l.name}", does: .${l.does}, points: [${l.points.map((p) => `(${p.at.map(num).join(', ')})`).join(', ')}] },`).join('\n')}
         ],

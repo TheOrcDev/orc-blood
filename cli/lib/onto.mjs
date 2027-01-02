@@ -11,7 +11,7 @@ import { filesIn, findGame, fromBlood } from './project.mjs';
 import { options, stopped, tell } from './say.mjs';
 import { MAX_GLB_BYTES, MOVE_GENERATOR, applyMoves, encodeRest, readSkeleton } from './skeleton.mjs';
 import { pointsList, pointsPicture } from './points.mjs';
-import { asJoints, decodeStill, dressed, encodeSkin, facesOf, figureText, inOrder, misplaced, putUp, standing, unseen } from './still.mjs';
+import { HOOFED, asJoints, decodeStill, dressed, encodeSkin, facesOf, figureText, inOrder, misplaced, putUp, standing, unseen } from './still.mjs';
 import { BLOOD, clangHints, installs, runBlood, systemClang } from './tools.mjs';
 
 export const help = `orc move NAME --onto FILE.glb [--json]
@@ -246,9 +246,9 @@ export async function moveOnto(argv) {
             const lines = [`${putUp(turned, skin.box)}; the grid has a line every ${seen.step} m`, ...pointsList(joints), `only set by share, for the shape doesn't show them: ${guessed.join(', ')}`];
             if (!it.sure) lines.push(`orc can't tell where its front is: ${faces} is a guess`);
             const look = `${it.sure ? '' : `orc can't tell from its shape where its front is, and ${faces} in its file is a guess: say it with faces in fn still if that is wrong. `}Look at ${seen.file}: does each point sit in the middle of the body where the animal bends, and does its front look to +z?`;
-            const found = figureText(structOf(name), tall * it.size, it.lines, faces).split('\n').filter((l) => l.includes('carve.Line {')).map((l) => l.trim());
+            const found = figureText(structOf(name), tall * it.size, it.lines, faces, true, it.hoofed).split('\n').filter((l) => l.includes('carve.Line {') || l.includes(HOOFED)).map((l) => l.trim());
             if (!grid) return { problems: [{ where: `models/${name}.blood`, what: 'its figure has no lines yet, so nothing has moved. orc has found these by itself', fix: `${look} ${it.turn ? `Its front seems to look to ${faces} in the file, and the points are only right with faces: "${faces}" in fn still. ` : ''}Then write them into fn figure. engine/docs/models.md shows how.` }], points: seen.file, guessed, found, lines: [...lines, ...found] };
-            writeFigure(game, name, figureText(structOf(name), tall, it.lines, faces, it.sure));
+            writeFigure(game, name, figureText(structOf(name), tall, it.lines, faces, it.sure, it.hoofed));
             return { problems: [{ where: `models/${name}.blood`, what: 'there was no such file: orc has written it, with the joints that it found. Nothing has moved yet', fix: `${look} Mend them in the file, take its first line out and run this again.` }], points: seen.file, guessed, lines };
           }
           if (grid) return { ...grid, lines: [...grid.lines, it.legs ? `orc looked for the joints itself and gave up: it counts ${it.legs} ${it.legs === 1 ? 'piece that stands' : 'pieces that stand'} on the floor, and it knows only bodies on four legs, two on each side` : 'orc looked for the joints itself and found nothing that stands on legs'] };

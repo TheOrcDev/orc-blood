@@ -216,11 +216,11 @@ test('the points picture comes to an end, also with triangles by the hundred tho
 
 test('a figure without lines yet comes back with how it was put up, and with the lines that were found', () => {
   const u32 = (...xs) => Buffer.from(new Uint32Array(xs).buffer), f32 = (...xs) => Buffer.from(new Float32Array(xs).buffer), up = answer({ corners: 0, quarter: 3, size: 0.5, lift: 0.1, joints: [] }).subarray(0, 16);
-  // no more turn, unsure, one leg, no lines
-  const it = decodeStill(Buffer.concat([up, u32(0, 0, 1, 0)]), 4);
+  // no more turn, unsure, one leg, no hooves, no lines
+  const it = decodeStill(Buffer.concat([up, u32(0, 0, 1, 0, 0)]), 4);
   assert.deepEqual([it.quarter, it.size, it.joints, it.legs, it.lines], [3, 0.5, [], 1, []]);
-  const found = Buffer.concat([up, u32(2, 1, 4, 1), u32(6), Buffer.from('hind.L'), u32(2, 2), f32(0.5, 1, -0.25), u32(0), f32(0.5, 0, -0.25), u32(1)]), leg = decodeStill(found, 4);
-  assert.deepEqual([leg.turn, leg.sure, leg.legs], [2, true, 4]);
+  const found = Buffer.concat([up, u32(2, 1, 4, 1, 1), u32(6), Buffer.from('hind.L'), u32(2, 2), f32(0.5, 1, -0.25), u32(0), f32(0.5, 0, -0.25), u32(1)]), leg = decodeStill(found, 4);
+  assert.deepEqual([it.hoofed, leg.turn, leg.sure, leg.legs, leg.hoofed], [false, 2, true, 4, true]);
   assert.deepEqual(leg.lines, [{ name: 'hind.L', does: 'Leg', points: [{ at: [0.5, 1, -0.25], seen: false }, { at: [0.5, 0, -0.25], seen: true }] }]);
   for (let n = 0; n < found.length; n += 3) assert.throws(() => decodeStill(found.subarray(0, n), 4));
   assert.deepEqual(asJoints(leg.lines).guessed, ['hind.L 1']);
@@ -235,4 +235,11 @@ test('lines across the body are refused, lines the wrong way round are named, an
   assert.ok(said(2).hints.some((h) => /head seems to be where the lines have the tail/.test(h.what)));
   assert.ok(figureText('Cow', 1.4, [], '+z', false).includes(UNSURE));
   assert.ok(!figureText('Cow', 1.4, []).includes(UNSURE));
+});
+
+test('the file of an animal on hooves says so, and no other one does', () => {
+  const lines = [{ name: 'back', does: 'Back', points: [{ at: [0, 1, 0] }, { at: [0, 1, 1] }] }], text = (hoofed) => figureText('Cow', 1.4, lines, '+z', true, hoofed);
+  assert.match(text(true), /carve\.Figure \{\n {8}like: \.Hoofed, \/\/ .*\n {8}lines: \[/);
+  assert.equal(text(true).replace(/ +like: .*\n/, ''), text(false));
+  assert.equal(figureText('Cow', 1.4, [], '+z', true, true), figureText('Cow', 1.4, []));
 });

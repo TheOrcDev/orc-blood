@@ -7,8 +7,8 @@ namespace carve
 priv struct Level { y: f32, cells: Vec<u32>, n: f32, x: f32, z: f32, x0: f32, x1: f32, z0: f32, z1: f32 }
 
 /// What was found. `turn`: so many quarter turns about the upright bring its front to +z, as `quartered` makes them, and `sure`: whether the shape says so, or it is a guess. `legs`: how many pieces
-/// stand on the floor. `lines`: the lines of the animal, in metres as the skin has them, after that turn; none unless it stands on two and two legs. `seen`: the joints that the shape shows, by line and number in it; all others are set by share.
-pub struct Stood { pub turn: u64, pub sure: bool, pub legs: u64, pub lines: Vec<Line>, pub seen: Vec<(str, u64)> }
+/// stand on the floor. `hoofed`: whether it stands on hooves and every leg is bent as `like: .Hoofed` needs it. `lines`: the lines of the animal, in metres as the skin has them, after that turn; none unless it stands on two and two legs. `seen`: the joints that the shape shows, by line and number in it; all others are set by share.
+pub struct Stood { pub turn: u64, pub sure: bool, pub legs: u64, pub hoofed: bool = false, pub lines: Vec<Line>, pub seen: Vec<(str, u64)> }
 
 /// The pieces of the slice `j` of the grid, cells joined over eight neighbours. `cut`: without the cells right in the middle, which parts two paws that touch.
 priv fn levels_of(h: Hollow, j: u64, cut: bool) -> Vec<Level> {
@@ -344,5 +344,5 @@ priv fn stood_ahead(places: [V3], h: Hollow, lo: V3, hi: V3) -> Stood {
     let lines: Vec<Line> = [Line { name: "back", does: .Back, points: [point_of(p) for p in back] }, Line { name: "neck", does: .Neck, points: [point_of(p) for p in neck] }]
     for l in legs { lines.push(l.clone()) }
     if tail.len() > 1 { lines.push(Line { name: "tail", does: .Follow, points: [point_of(p) for p in tail] }) }
-    Stood { turn: 0, sure: false, legs: 4, lines, seen }
+    Stood { turn: 0, sure: false, legs: 4, hoofed: hoofed && !(legs.any { l => !bends_on_hooves([v(p) for p in l.points].view_of(), std.text.starts_with(l.name, "front")) }), lines, seen }
 }

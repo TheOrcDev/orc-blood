@@ -442,13 +442,14 @@ priv fn parts_of(r: Rig) -> Vec<Part> {
     parts
 }
 
-/// What `stood` found in a body whose figure has no lines yet: how many quarter turns more bring its front to +z and 1 if that is sure, how many legs, then each line with its name, what it does and its points, each with 1 if the shape shows it. A body that can't be
+/// What `stood` found in a body whose figure has no lines yet: how many quarter turns more bring its front to +z and 1 if that is sure, how many legs, 1 if it goes on hooves, then each line with its name, what it does and its points, each with 1 if the shape shows it. A body that can't be
 /// searched has no legs and no lines: that is no fault, for its lines can be written by hand.
 priv fn found(mut b: std.bytes.Bytes, places: [V3], corners: [u32]) {
     let s = try { stood(places, corners)? } catch { Error { .. } => Stood { turn: 0, sure: false, legs: 0, lines: [], seen: [] } }
     b.push_u32_le(s.turn.to_u32())
     b.push_u32_le(if s.sure { 1u32 } else { 0u32 })
     b.push_u32_le(s.legs.to_u32())
+    b.push_u32_le(if s.hoofed { 1u32 } else { 0u32 })
     b.push_u32_le(s.lines.len().to_u32())
     for l in s.lines {
         push_text(mut b, l.name)
