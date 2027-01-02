@@ -299,6 +299,17 @@ test('what hangs upright below a hand that moves is held, and what only goes alo
   assert.deepEqual(two(swings, [0, -0.09, 0], { from: 'foot' }), [], 'what goes with a foot');
   assert.deepEqual(two(swings, [0, -0.4, 0], { double: true }), [], 'two in the same place can\'t both hold it');
 });
+test('a thing below a joint isn\'t held when only the rest of the figure moves', () => {
+  // [place of the figure, hip, hand, foot, thing] in the world, each at two looks; nobody turns
+  const two = (...looks) => { const one = grip(0.01), { at } = one; return looks.map(([stands, hip, hand, foot, thing]) => one.look({ stands, joints: [hip, hand, foot].map((p) => at(p)), things: [at(thing, [], 0.2)] })).at(-1); };
+  const first = [[0, 0, 0], [0, 1, 0], [0.4, 1, 0], [0.1, 0.1, 0], [0.4, 0.7, 0]];
+  assert.deepEqual(two(first, [[1, 0, 0], [1, 1, 0], [1.5, 1.1, 0], [1.1, 0.1, 0], [1.5, 0.8, 0]]), [[8, 3]], 'a bucket that they carry on');
+  assert.deepEqual(two(first, [[1, 0, 0], [1.1, 1, 0], [1.4, 1, 0], [1.1, 0.1, 0], [1.4, 0.7, 0]]), [], 'a hand on the rail of a cart, and hips that sway');
+  assert.deepEqual(two(first, [[0, 0, 0], [1, 1, 0], [1.4, 1, 0], [1.1, 0.1, 0], [1.4, 0.7, 0]]), [], 'a rider whose place the game leaves where it was');
+  assert.deepEqual(two(first, [[0.3, 0, 0], [0.3, 1, 0], [0.4, 1, 0], [0.4, 0.1, 0], [0.4, 0.7, 0]]), [], 'a hand that leans on a wall over something while they pass');
+  const low = [...first.slice(0, 4), [0.1, 0.05, 0]];
+  assert.deepEqual(two(low, [[1.3, 0, 0], [1.3, 1, 0], [1.7, 1, 0], [1.1, 0.1, 0], [1.1, 0.05, 0]]), [], 'a foot that stands on a cart while they walk on it');
+});
 test('where the joints of a figure are at rest is read from its file', () => {
   const bytes = fs.readFileSync(path.join(REPO, 'figure/files/strider.glb')), rests = restsOf(bytes);
   assert.equal(rests.length, 16);
