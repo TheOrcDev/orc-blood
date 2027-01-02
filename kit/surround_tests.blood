@@ -44,6 +44,25 @@ test "surround: the nearest goes first, everybody gets their turn, and nobody tw
     assert least >= 4 && most <= least + 2
 }
 
+test "surround: in a large crowd nobody is left out, also when new ones keep coming" {
+    for (many, most) in [(13u32, 1u32), (20, 1), (20, 2), (30, 1)] {
+        let (all, at) = (surround(most), round_about(many, 4.0))
+        let struck = hunt(mut all, Vec3 {}, mut at, 18000)
+        let (least, top) = (1000u32, 0u32)
+        for n in struck { least = std.num.min(least, n) ; top = std.num.max(top, n) }
+        assert least >= 4 && top <= least * 2
+    }
+    // every second turn or so somebody new comes near, and the six from before still get theirs
+    let (s, at) = (surround(1), round_about(6, 4.0))
+    let had: Vec<u32> = Vec.filled(6, 0u32)
+    for _ in 0..24u32 {
+        let struck = hunt(mut s, Vec3 {}, mut at, 200)
+        for k in 0..6u64 { had[k] += struck[k] }
+        at.push(vec3(2.0, 0.0, 0.0))
+    }
+    for n in had { assert n >= 1 }
+}
+
 test "surround: who is not able, or too far off, gets no turn, and one that stops being able loses it" {
     let (s, at) = (surround(1), [vec3(2.0, 0.0, 0.0), vec3(0.0, 0.0, 5.0), vec3(30.0, 0.0, 0.0)])
     s.step(Vec3 {}, at, [false, true, true])

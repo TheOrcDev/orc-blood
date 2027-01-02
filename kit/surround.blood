@@ -9,7 +9,7 @@
 ///         if g.pack.goes(k) && to.length() < 1.2 { .. it bites ..  g.pack.done(k) }
 ///     }
 ///
-/// Without it all of them press on at once: the player can't answer, and they hide each other. It knows nothing of walls. Whoever is still far off
+/// Without it all of them press on at once: the player can't answer, and they hide each other. It knows nothing of walls or floors. Whoever is still far off
 /// goes by a `kit.Ways` and takes to its place when it is near.
 namespace kit
 
@@ -22,7 +22,7 @@ pub struct Surround {
     pub rest: u32 = 180
     /// A turn that nobody ends with `done` is over after so many steps.
     pub longest: u32 = 300
-    /// Only who is nearer than this gets a turn, metres.
+    /// Only who is nearer than this gets a turn, metres, counted level: somebody a floor higher counts as near. `able` says that they can't.
     pub reach: f32 = 8.0
     /// How far from the middle the nearest ring waits, and how much room each one has on it, metres. Who finds no room there waits further out.
     pub away: f32 = 3.0
@@ -33,13 +33,15 @@ pub struct Surround {
 }
 /// `turn`: steps in its turn, 0 when it waits. `since`: steps since the last one. `yaw`: where on its ring it stands, seen from the middle.
 @derive(Copy, Eq)
-priv struct Waits { turn: u32 = 0, since: u32 = LONG_AGO, ring: u32 = NO_RING, yaw: f32 = 0.0 }
+priv struct Waits { turn: u32 = 0, since: u32 = 0, ring: u32 = NO_RING, yaw: f32 = 0.0 }
 priv const NO_RING: u32 = std.u32.MAX
 
 /// Who has just had a turn counts as so many metres further off.
 priv const RESTING: f32 = 6.0
-/// Each second of waiting counts as so many metres nearer, up to ten seconds.
+/// Each second of waiting counts as so many metres nearer. Without an end to it, or in a large crowd those at the back never get a turn.
 priv const WAITED: f32 = 0.5
+/// Who is new counts as waiting for so many steps already, and not for ever: a stream of new ones must not keep the others waiting.
+priv const AS_NEW: u32 = 600
 /// Who waits in a ring gives it up only to somebody so many metres nearer.
 priv const KEEPS: f32 = 0.8
 /// Where it stands may be so far beside its place, radians, before the place comes after it, and so fast it does, in one step.
@@ -53,7 +55,7 @@ pub fn surround(most: u32) -> Surround { Surround { most } }
 pub fn Surround.step(mut s: Surround, middle: Vec3, places: [Vec3], able: [bool]) {
     let many = places.len()
     s.all.truncate(many)
-    while s.all.len() < many { s.all.push(Waits {}) }
+    while s.all.len() < many { s.all.push(Waits { since: std.num.max(AS_NEW, s.rest) }) }
     if !middle.is_finite() { return }
     s.middle = middle
     let far = [p.minus(middle).level().length() for p in places]
@@ -95,7 +97,7 @@ pub fn Surround.done(mut s: Surround, k: u64) {
     s.quiet = std.num.max(s.quiet, s.pause)
 }
 
-/// Number `k` is gone, and everybody behind moves up, as when it is taken out of a list.
+/// Number `k` has fallen or is gone, and everybody behind moves up, as when it is taken out of a list.
 pub fn Surround.leave(mut s: Surround, k: u64) {
     if k >= s.all.len() { return }
     s.done(k)
@@ -111,7 +113,7 @@ priv fn Surround.next(s: Surround, far: [f32], can: [bool]) -> Option<u64> {
     for k in 0..s.all.len() {
         let w = s.all[k]
         if w.turn > 0 || !can[k] || !(far[k] <= s.reach) { continue }
-        let waited = (w.since.to_f32() * STEP).min(10.0)
+        let waited = w.since.to_f32() * STEP
         let score = far[k] - waited * WAITED + if w.since < s.rest { RESTING } else { 0.0 }
         if best.is_none() || score < least { best = .Some(k) ; least = score }
     }
