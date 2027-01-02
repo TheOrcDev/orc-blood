@@ -14,7 +14,7 @@
 // So list each way to write it on a line of its own: zorb, Zorb and ZORB. From five letters on capitals don't matter.
 // `only in texts: zorb` looks for it in code, guides, messages and names, and not among the bytes of models, pictures and
 // packed files: three letters stand there by chance now and then. Every other line is looked for everywhere.
-// The packed points of a JPEG, a PNG, a WebP that isn't lossless or an .mp4 film (H.264), the samples of a .wav or an .mp3, the packed bytes of a gzip file that is opened and read here, and the corners and triangles of a .glb, are noise, and in some megabytes of noise a short word or
+// The packed points of a JPEG, a PNG, a WebP that isn't lossless or an .mp4 film (H.264), the samples of a .wav or an .mp3, the packed bytes of a gzip file that is opened and read here, and the corners, triangles and turning bones of a .glb, are noise, and in some megabytes of noise a short word or
 // a strange mail address stands by chance. So there, and only there, a word under five letters is passed over, and an address counts when it
 // is written in plain letters. All else in such a file is read as everywhere: names, comments, camera data, colour profiles, gaps, colours
 // and bones of corners, a film's sound and what its maker wrote between the pictures, what stands behind the end. A picture, film or sound that isn't built as it has to be is read whole, and such a .glb is refused.
@@ -178,6 +178,13 @@ function lookOnce(where, given, isText, allowed, list, free, inText = []) {
   return fine;
 }
 // Readable pieces only: between them random bytes would look like short words.
+/** Does anything stand in these bytes that is looked for everywhere, but for a word under five letters, in any way they can be read? */
+function speaks(bytes) {
+  const ways = [bytes.toString('latin1'), bytes.toString('utf8')];
+  for (const from of [0, 1]) { const half = Buffer.from(bytes.subarray(from, from + (bytes.length - from & ~1))); ways.push(half.toString('utf16le'), half.swap16().toString('utf16le')); }
+  return ways.flatMap((t) => [t, pieces(t)]).flatMap((t) => [t, asShown(t)]).map(same).some((t) => PATTERNS.some(([, re, fine]) => [...t.matchAll(re)].some((m) => !fine?.(m[0])))
+    || everywhere.some(([, re, short]) => !short && t.search(re) >= 0));
+}
 const pieces = (s) => (s.match(/[\p{L}\p{M}\p{N}\p{P}\p{S} ]{4,}/gu) ?? []).join('\n');
 const word = (where, n) => say(where, `private word, line ${n} of the list`, 'Say it another way');
 function lookAmong(where, s) {
@@ -440,7 +447,7 @@ function wholeJpeg(b) {
   while (b[at + 1] !== 0xd9) at += b[at + 1] === 0xff ? 1 : 2 + b.readUInt16BE(at + 2);
   return at + 2 === b.length;
 }
-/** What a .glb has in its second part: `pictures`, whole files, and `numbers`, those corners, triangles and shape keys that can be nothing
+/** What a .glb has in its second part: `pictures`, whole files, and `numbers`, those corners, triangles, shape keys and turning bones that can be nothing
  *  else: [from, to] each. All other numbers are read like everything else. Null when the file isn't built as it has to be. */
 function modelOf(b) {
   const need = (ok) => { if (!ok) throw new Error('odd'); }, whole = (...n) => need(n.every((x) => Number.isInteger(x) && x >= 0));
@@ -484,13 +491,13 @@ function modelOf(b) {
       known.set(key, ok);
       return ok;
     };
-    // Who uses a piece of the second part, anywhere in the first one, and which numbers are used for anything else than a shape key.
+    // Who uses a piece of the second part, anywhere in the first one, and which numbers are used for anything else than a shape key. A number given as a text is one, too.
     const users = new Map(), elsewhere = new Set(), tried = new Set(), KEYS = ['POSITION', 'NORMAL'];
     JSON.stringify(j, (k, x) => {
-      if (k === 'bufferView') users.set(x, (users.get(x) ?? 0) + 1);
-      else if (['indices', 'input', 'output', 'inverseBindMatrices'].includes(k)) elsewhere.add(x);
-      else if (k === 'attributes') Object.values(x ?? {}).forEach((n) => elsewhere.add(n));
-      else if (k === 'targets' && Array.isArray(x)) for (const shape of x) for (const [name, n] of Object.entries(shape ?? {})) if (!KEYS.includes(name)) elsewhere.add(n);
+      if (k === 'bufferView') users.set(Number(x), (users.get(Number(x)) ?? 0) + 1);
+      else if (['indices', 'input', 'output', 'inverseBindMatrices'].includes(k)) elsewhere.add(Number(x));
+      else if (k === 'attributes') Object.values(x ?? {}).forEach((n) => elsewhere.add(Number(n)));
+      else if (k === 'targets' && Array.isArray(x)) for (const shape of x) for (const [name, n] of Object.entries(shape ?? {})) if (!KEYS.includes(name)) elsewhere.add(Number(n));
       return x;
     });
     const moved = (n, name, corners) => {
@@ -527,6 +534,36 @@ function modelOf(b) {
       // Three for each triangle, and each one a corner that is really there.
       if (sure && (p.mode ?? 4) === 4 && a.count % 3 === 0) numbers.push([at.from, at.to]);
     }
+    // How the bones turn in a movement: four numbers a step, and together as long as 1. Only those, in
+    // a piece that nobody else reads; how things move from place to place, grow and when they do so is read like everything else.
+    const used = new Map(), count = (n) => used.set(Number(n), (used.get(Number(n)) ?? 0) + 1), turns = new Map(), foreign = new Set();
+    JSON.stringify(j, (k, x) => {
+      if (['indices', 'input', 'output', 'inverseBindMatrices'].includes(k)) count(x);
+      else if (k === 'attributes') Object.values(x ?? {}).forEach(count);
+      else if (k === 'targets' && Array.isArray(x)) for (const shape of x) Object.values(shape ?? {}).forEach(count);
+      // What an extension or a remark means by a number, nobody knows here: it may be the number of these.
+      else if (k === 'extensions' || k === 'extras') JSON.stringify(x, (_, y) => { if (typeof y === 'number' || typeof y === 'string') foreign.add(Number(y)); return y; });
+      return x;
+    });
+    try {
+      for (const m of listOf(j.animations)) if (listOf(m.channels).every((c) => Number.isInteger(c.sampler))) listOf(m.samplers).forEach((s, i) => {
+        const by = listOf(m.channels).filter((c) => c.sampler === i);
+        if (!by.length || !by.every((c) => c.target.path === 'rotation' && c.target.extensions === undefined) || !['LINEAR', 'STEP', undefined].includes(s.interpolation)) return;
+        if (oneOf(j.accessors, s.input).count === oneOf(j.accessors, s.output).count) turns.set(s.output, (turns.get(s.output) ?? 0) + 1);
+      });
+    } catch { turns.clear(); }
+    for (const [n, times] of turns) try {
+      const a = oneOf(j.accessors, n), p = a.type === 'VEC4' && a.componentType === 5126 && used.get(n) === times && !foreign.has(n) && !foreign.has(a.bufferView) ? placeOf(a, 16, null) : null;
+      if (!p || users.get(a.bufferView) !== 1) continue;
+      const own = viewOf(a.bufferView);
+      if (!j.bufferViews.every((_, i) => { if (i === a.bufferView) return true; const v = viewOf(i); return v.to <= own.from || v.from >= own.to; })) continue;
+      let ok = true;
+      for (let i = p.from; ok && i < p.to; i += 16) { const v = [0, 4, 8, 12].map((k) => b.readFloatLE(i + k)); ok = v.every((x) => x === 0 || Math.abs(x) >= 1e-30) && Math.abs(Math.hypot(...v) - 1) < 0.01; }
+      // The shortest address fits into turns, and chance hardly writes one there. So nothing of that kind may stand in them, nor reach into them from beside them.
+      if (speaks(b.subarray(Math.max(0, p.from - 600), p.to + 600))) continue;
+      // Not the first and the last eight bytes: a short word may begin before them or end behind them.
+      if (ok && p.to - p.from > 16) numbers.push([p.from + 8, p.to - 8]);
+    } catch { /* read like everything else */ }
     need(!pictures.some(([a, z]) => spans.some(([from, to]) => from < z && a < to)));
     return { pictures, numbers };
   } catch { return null; }
