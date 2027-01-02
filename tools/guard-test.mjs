@@ -87,6 +87,13 @@ try {
     const q = repo(here); q.git('switch', '-qc', first); for (const [n, c] of Object.entries(there)) { fs.mkdirSync(path.dirname(path.join(q.dir, n)), { recursive: true }); fs.writeFileSync(path.join(q.dir, n), c); } q.git('add', '-A'); q.git('commit', '-qm', 'b'); q.git('switch', '-q', 'main');
     want(`a clean file, ${what}, ${first === 'aa' ? 'before' : 'behind'} the clean branch`, q.run('--need-words'), 1, says);
   }
+  // And the same bytes in a place where they aren't allowed: another file, another branch, a name, a commit's words. Found each time, whatever was clean before it.
+  { const mail = at('old', 'company-x.com'), line = `by ${mail}`, fine = { 'm.md': line, ...listed('m.md', { addresses: [mail] }) }, side = (q, branch, name, text, message = 'b') => { q.git('switch', '-qc', branch); if (name) fs.writeFileSync(path.join(q.dir, name), text); q.git('add', '-A'); q.git('commit', '-q', '--allow-empty', '-m', message); q.git('switch', '-q', 'main'); };
+    for (const first of ['aa', 'zz']) for (const [what, args, says] of [['in another file', ['n.md', line], 'n.md:1: a mail address'], ['in a file without its line in the list', ['tools/files.json', '{}'], 'm.md:1: a mail address'], ['in a commit\'s words', [null, null, line], 'itself:'], ['as a name', [line, 'x'], 'name of']]) {
+      const q = repo(fine); want(`an allowed address, ${what}: clean at first`, q.all, 0); fs.rmSync(path.join(q.dir, '.git/guard-clean'), { force: true });
+      side(q, first, ...args); want(`an allowed address, and the same ${what} on a branch ${first}`, q.run('--need-words'), 1, says); want(`and once more, with its memory: ${what}, ${first}`, q.run('--need-words'), 1, says);
+      side(q, `${first}2`, 'z.md', 'fine'); want(`and with one branch more: ${what}, ${first}`, q.run('--need-words'), 1, says); }
+  }
   // Many branches with the same files take little longer than one.
   { const q = repo(Object.fromEntries([1, 2, 3].map((n) => [`${n}.md`, 'a few fine words, and more of them\n'.repeat(25000 + n)]))), clean = () => fs.rmSync(path.join(q.dir, '.git/guard-clean'), { force: true });
     clean(); const t0 = Date.now(); want('one branch with long texts', q.run('--need-words'), 0); const one = Date.now() - t0;
