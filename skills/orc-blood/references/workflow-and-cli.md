@@ -18,7 +18,7 @@ Every command prints concise text by default or JSON with `--json`. Exit codes: 
 ### `orc doctor [--install [--again]] [--engines] [--clean] [--json]`
 Checks prerequisites and installs pinned Blood 0.0.29, LLVM, Playwright, and headless Chrome into one folder (480 MB download, ~1 GB unpacked; Windows: 950 MB / 1.2 GB) and smoke-tests them. `--engines` optionally checks (and with `--install` fetches, 236 MB on Linux x86-64) pinned headless Firefox and WebKit (Safari's engine) builds into the same folder for `cli/web/` host checks (`npm run test:engines --prefix cli`); `orc` works without them and never fetches them unless asked. `--clean` prunes build caches from deleted projects. System `clang` 16+ is only needed for `orc make`, `orc move`, and `game/*_tests.blood` native unit tests.
 
-### `orc new NAME --from space|arena [--json]`
+### `orc new NAME --from space|arena|talk [--json]`
 Creates a game folder outside the `orc-blood` repo (`NAME` must be empty except dotfiles like `.git` or `.claude`, and what `npx skills add` places there). Copies `engine/` (kit, docs, `engine/art/sculpt.mjs`), starter `game/`, `assets/`, `plays/`, `CREDITS.md`, and `AGENTS.md`.
 
 ### `orc check [--quick | --tests] [--save-shots] [--compare-shots DIR [--threshold N]] [--json]`
