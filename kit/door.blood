@@ -207,9 +207,10 @@ pub fn HingeDoor.save(d: HingeDoor, prefix: str, mut out: Save) {
     out.number("$prefix.spin", d.spin)
     if d.target is .Some(to) { out.number("$prefix.goal", to) }
     out.flag("$prefix.locked", d.locked)
-    // a save keeps no endless number, so that is said in a field of its own. An older version reads the 0, and then too only a key helps
+    // a save keeps no endless number, so that is said in a field of its own. An older version reads the 0, and then too only a key helps.
+    // What is no number at all is kept as 0, for with that too only a key helped
     let endless = d.lock_hp == std.f32.INFINITY
-    out.number("$prefix.lock_hp", if endless { 0.0 } else if d.lock_hp.is_finite() { d.lock_hp.clamp(0.0, MOST_LOCK) } else { d.lock_hp })
+    out.number("$prefix.lock_hp", if d.lock_hp.is_finite() { d.lock_hp.clamp(0.0, MOST_LOCK) } else { 0.0 })
     if endless { out.flag("$prefix.endless", true) }
     out.flag("$prefix.breached", d.breached)
     out.flag("$prefix.tried", d.tried)
@@ -221,8 +222,8 @@ pub fn HingeDoor.load(mut d: HingeDoor, prefix: str, saved: Saved) {
     let .Some(angle) = saved.number("$prefix.angle", n.min_angle, n.max_angle) else { return }
     let .Some(spin) = saved.number("$prefix.spin", -1000.0, 1000.0) else { return }
     let .Some(locked) = saved.flag("$prefix.locked") else { return }
-    // up to 0.13.1 a save could hold more than is loaded: that counts as the most
-    let .Some(lock_hp) = saved.number("$prefix.lock_hp", 0.0, std.f32.MAX) else { return }
+    // up to 0.13.1 a save could hold any number: above the most counts as the most, below 0 as 0
+    let .Some(lock_hp) = saved.number("$prefix.lock_hp", std.f32.MIN, std.f32.MAX) else { return }
     let .Some(breached) = saved.flag("$prefix.breached") else { return }
     let .Some(tried) = saved.flag("$prefix.tried") else { return }
     n.target = .None
@@ -231,7 +232,7 @@ pub fn HingeDoor.load(mut d: HingeDoor, prefix: str, saved: Saved) {
         let .Some(goal) = saved.number("$prefix.goal", n.min_angle, n.max_angle) else { return }
         n.target = .Some(goal)
     }
-    let lock = lock_hp.min(MOST_LOCK)
+    let lock = lock_hp.clamp(0.0, MOST_LOCK)
     if saved.fields.get_cloned("$prefix.endless").is_some() {
         let .Some(endless) = saved.flag("$prefix.endless") else { return }
         if endless { lock = std.f32.INFINITY }

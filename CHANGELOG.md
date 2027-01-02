@@ -26,6 +26,8 @@ For those who change the engine: whoever changes something that a game notices w
 - `w.bends_view = 0.15` on a `kit.Wreck`: loose shards of glass tint and slightly bend what is seen through them, and the sun flashes in them as they turn. Say `fn refracts() -> bool { true }` with it. Off unless you set it.
 - `orc crack --as stone` and `kit.wreck`: a rock breaks with rough, angular faces instead of broad folds, and its pieces no longer lie in a ring. The heavy halves are wedged apart as before, and lighter ones go far or hardly at all. The flying is new for every stone, the faces come with the next `orc crack`. A kept play that breaks a stone may end otherwise than before.
 - `kit.wreck`, how things fall: a loose shard of glass falls past those that still hang in the frame instead of being held up by them, all come loose within a quarter of a second, and their edges are uneven after the next `orc crack`. Struck from above, a heavy rock opens less wide, and its halves tip and lie instead of rolling away. What is knocked out of a door turns over as it falls. A kept play that breaks such things may end otherwise: look at it and keep it anew.
+- `kit.WallRun` lets a walker run along a wall: `run.step(mut hero, want, level)` after the hero's step and before that of `kit.WallJump`, which jumps off it. `run.lean(camera, p.between, p.calm)` tips the picture a little.
+- `Prop.float_in` lets a loose thing float, drift with a stream or sink. `let under = barrel.float_in([g.lake], 0.5)` before `barrel.step(g.level)`. 0.5 is wood that lies half under, above 1 it sinks.
 
 ### Mended
 
@@ -37,6 +39,10 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.HingeDoor`: a door whose `lock_hp` is above 1e9 or below 0 comes back from a save, held to 0 and 1e9. Before, it was saved but not loaded, and stood as in `start`. A save from before with more than 1e9 loads too.
 - `kit.Heap`: `push` and `launch` with something that is no number do nothing. Before, that box and the ones beside it got a place that is no number.
 - `kit.turn_towards` with a `most` below 0, or one that is no number, turns nothing. Before, it stopped the game.
+- `kit.HingeDoor`: a door whose `lock_hp` is no number can be saved, and only its lock falls back to 0: as before, only a key helps. Before, the whole save was refused because of it.
+- `kit.HingeDoor`: a save from before with a `lock_hp` below 0 loads, and the lock is 0. Before, the whole door stood as in `start`.
+- `kit.Cues`: `advance` of a loop by a huge number of steps comes to an end. When more than a million marks would come out of one call, it fires those of the first rounds, leaves out whole rounds after them, and then stands where it should. Before, a game could stand still.
+- `kit.SkillTree`: an old save is never thrown away because of an `excludes` that was added later: who has both keeps both, ranks and points. Before, `load` refused a save with two nodes that name each other, and one with a node that names itself.
 
 ## 0.13.1 (2027-01-02)
 

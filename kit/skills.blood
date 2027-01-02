@@ -183,6 +183,7 @@ pub fn SkillTree.save(t: SkillTree, prefix: str, mut out: Save) {
 
 /// Replaces `points` and all `ranks` from `saved`. Ranks are kept by a node's place in the list. A save from before the game had its last nodes
 /// loads whole, and those begin at 0: so add nodes only at the end. Tampered values, or more ranks than nodes, reset ranks and points to zero.
+/// It never asks what `excludes` what: that may have been added later, and who has both keeps both.
 pub fn SkillTree.load(mut t: SkillTree, prefix: str, saved: Saved, max_points: u32) {
     t.wipe()
     if prefix.is_empty() || prefix.len() > 60 { return }
@@ -200,11 +201,6 @@ pub fn SkillTree.load(mut t: SkillTree, prefix: str, saved: Saved, max_points: u
         for req in t.nodes[i].need {
             let .Some(j) = t.index(req) else { return }
             if ranks[j] == 0 { return }
-        }
-        // Nobody can have two that name each other. Where only one names the other, a player of 0.13.1 or older could take both: that stays whole.
-        for ex in t.nodes[i].excludes {
-            let .Some(j) = t.index(ex) else { continue }
-            if ranks[j] != 0 && t.nodes[j].excludes.contains(t.nodes[i].id) { return }
         }
     }
     t.ranks = ranks

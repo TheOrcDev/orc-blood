@@ -251,8 +251,9 @@ test "a length below nothing makes no place out of no numbers" {
 
 test "turning by nothing, less than nothing or no number neither stops the game nor jumps" {
     assert turn_towards(1.0, 2.0, 0.0) == 1.0
-    for to in [2.0f32, 0.0, 1.0] { assert (turn_towards(1.0, to, -0.1) - 1.0).abs() < 0.11 }
-    let _ = turn_towards(1.0, 2.0, std.f32.NAN)
+    for to in [2.0f32, 0.0, 1.0] {
+        for most in [-0.1f32, std.f32.NEG_INFINITY, std.f32.NAN] { assert turn_towards(1.0, to, most) == 1.0 }
+    }
 }
 
 test "a yaw that was counted up for an hour still turns the short way" {
