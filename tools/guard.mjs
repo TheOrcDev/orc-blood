@@ -529,28 +529,31 @@ function modelOf(b) {
     }
     // How the bones turn in a movement: four numbers a step, and together as long as 1. Only those, in
     // a piece that nobody else reads; how things move from place to place, grow and when they do so is read like everything else.
-    const used = new Map(), count = (n) => used.set(n, (used.get(n) ?? 0) + 1), turns = new Map();
+    const used = new Map(), count = (n) => used.set(n, (used.get(n) ?? 0) + 1), turns = new Map(), foreign = new Set();
     JSON.stringify(j, (k, x) => {
       if (['indices', 'input', 'output', 'inverseBindMatrices'].includes(k)) count(x);
       else if (k === 'attributes') Object.values(x ?? {}).forEach(count);
       else if (k === 'targets' && Array.isArray(x)) for (const shape of x) Object.values(shape ?? {}).forEach(count);
+      // What an extension means by a number, nobody knows here: it may be the number of these.
+      else if (k === 'extensions') JSON.stringify(x, (_, y) => { if (typeof y === 'number' || typeof y === 'string') foreign.add(Number(y)); return y; });
       return x;
     });
     try {
-      for (const m of listOf(j.animations)) listOf(m.samplers).forEach((s, i) => {
+      for (const m of listOf(j.animations)) if (listOf(m.channels).every((c) => Number.isInteger(c.sampler))) listOf(m.samplers).forEach((s, i) => {
         const by = listOf(m.channels).filter((c) => c.sampler === i);
         if (!by.length || !by.every((c) => c.target.path === 'rotation' && c.target.extensions === undefined) || !['LINEAR', 'STEP', undefined].includes(s.interpolation)) return;
         if (oneOf(j.accessors, s.input).count === oneOf(j.accessors, s.output).count) turns.set(s.output, (turns.get(s.output) ?? 0) + 1);
       });
     } catch { turns.clear(); }
     for (const [n, times] of turns) try {
-      const a = oneOf(j.accessors, n), p = a.type === 'VEC4' && a.componentType === 5126 && used.get(n) === times ? placeOf(a, 16, null) : null;
+      const a = oneOf(j.accessors, n), p = a.type === 'VEC4' && a.componentType === 5126 && used.get(n) === times && !foreign.has(n) && !foreign.has(a.bufferView) ? placeOf(a, 16, null) : null;
       if (!p || users.get(a.bufferView) !== 1) continue;
       const own = viewOf(a.bufferView);
       if (!j.bufferViews.every((_, i) => { if (i === a.bufferView) return true; const v = viewOf(i); return v.to <= own.from || v.from >= own.to; })) continue;
       let ok = true;
       for (let i = p.from; ok && i < p.to; i += 16) { const v = [0, 4, 8, 12].map((k) => b.readFloatLE(i + k)); ok = v.every((x) => x === 0 || Math.abs(x) >= 1e-30) && Math.abs(Math.hypot(...v) - 1) < 0.01; }
-      if (ok) numbers.push([p.from, p.to]);
+      // Not the first and the last eight bytes: a short word may begin before them or end behind them.
+      if (ok && p.to - p.from > 16) numbers.push([p.from + 8, p.to - 8]);
     } catch { /* read like everything else */ }
     need(!pictures.some(([a, z]) => spans.some(([from, to]) => from < z && a < to)));
     return { pictures, numbers };

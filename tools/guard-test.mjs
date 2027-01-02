@@ -580,10 +580,11 @@ try {
     // How bones turn in a movement: the word lies in the number 0.2424.
     {
       const STEPS = 400, chance = Buffer.from('Q7x>', 'latin1'), at = 16 * 77;
-      const turn = ({ put = chance, where = at, rest = true, steps = STEPS, a = {}, view = {}, path = 'rotation', how, names = {}, also = () => {} } = {}) => {
+      const turn = ({ put = chance, where = at, rest = true, steps = STEPS, a = {}, view = {}, path = 'rotation', how, names = {}, raw = () => {}, also = () => {} } = {}) => {
         const turned = Buffer.alloc(steps * 16); for (let i = 0; i < steps; i++) turned.writeFloatLE(1, i * 16 + 12);
         put.copy(turned, where);
         if (rest) { const x = turned.readFloatLE(at); turned.writeFloatLE(Math.sqrt(1 - x * x), at + 12); }
+        raw(turned);
         const time = Buffer.alloc(STEPS * 4); for (let i = 0; i < STEPS; i++) time.writeFloatLE(i / 30, i * 4);
         return { corner: corners(Buffer.alloc(8)), index: Buffer.alloc(600), extra: Buffer.concat([turned, time]), change: (j) => {
           const from = j.bufferViews[3].byteOffset; j.bufferViews[3].byteLength = turned.length; j.bufferViews.push({ buffer: 0, byteOffset: from + turned.length, byteLength: time.length });
@@ -599,6 +600,12 @@ try {
         ['that is packed', { view: { extensions: { EXT_meshopt_compression: {} } } }], ['that no bone uses', { also: (j) => { j.animations[0].channels = []; } }], ['that no movement uses', { also: (j) => { delete j.animations; } }], ['that also says how it moves', { also: (j) => j.animations[0].channels.push({ sampler: 0, target: { node: 0, path: 'translation' } }) }],
         ['that is a remark, too', { also: (j) => { j.meshes[0].primitives[0].attributes._COMMENT = 2; } }], ['that is a shape, too', { also: (j) => { j.meshes[0].primitives[0].targets = [{ _SECRET: 2 }]; } }], ['whose piece has another reader', { also: (j) => j.accessors.push({ bufferView: 3, componentType: 5121, type: 'SCALAR', count: 9 }) }], ['whose piece lies under another', { also: (j) => j.bufferViews.push({ buffer: 0, byteOffset: j.bufferViews[3].byteOffset + 16, byteLength: 64 }) }]])
         built(`a short word in how a bone turns, ${what}`, { 'a.glb': glb(turn(o)) }, 1, '');
+      // Half in the turns and half beside them: the piece before them ends with the word's first letter, the one behind begins with its last.
+      found('a short word that begins before the turns and ends in them', 'a.glb', glb({ ...turn({ put: Buffer.alloc(4), rest: false, raw: (b) => { b.write('7x\0>', 0, 'latin1'); b.writeFloatLE(Math.sqrt(1 - b.readFloatLE(0) ** 2), 12); } }), corner: corners(Buffer.from('Q'), CORNERS * 12 - 1) }));
+      { const t = turn({ put: Buffer.alloc(4), rest: false, raw: (b) => { b.writeFloatLE(1, STEPS * 16 - 16); b.write('\0\0Q7', STEPS * 16 - 4, 'latin1'); } }); t.extra.write('x', STEPS * 16, 'latin1'); found('and one that begins in them and ends behind', 'a.glb', glb(t)); }
+      found('a short word in how a bone turns, beside a way that names its numbers as a text', 'a.glb', glb(turn({ also: (j) => j.animations[0].channels.push({ sampler: '0', target: { node: 0, path: 'translation' } }) })));
+      for (const [what, x] of [['numbers', { numbers: 2 }], ['numbers, as a text', { numbers: '2' }], ['piece', { deep: [{ piece: 3 }] }]]) found(`a short word in how a bone turns, where an extension names its ${what}`, 'a.glb', glb(turn({ also: (j) => { j.extensions = { SOME_own: x }; } })));
+      passes('and with an extension that names others', 'a.glb', glb(turn({ also: (j) => { j.extensions = { SOME_own: { numbers: 77 } }; } })));
       found('a joined phrase in how a bone turns', 'a.glb', glb(turn({ put: Buffer.from('Wq4K', 'latin1'), rest: false })), 'line 8 of the list');
       found('a short word behind it', 'a.glb', glb((() => { const t = turn(); return { ...t, extra: Buffer.concat([t.extra, short]) }; })()));
     }
