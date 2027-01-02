@@ -1524,17 +1524,23 @@ if (many) { stars = max(stars, feathers(lies * 210.0 + 7.0, 5.0).x * sharp * 0.8
 let crystals = saturate(stars) * smoothstep(0.05, 0.55, rime);
 let hem = pow(1.0 - saturate(facing), 3.0) * smoothstep(0.02, 0.45, rime);
 let gathers = wide * 0.35 + mid * 0.40 + 0.45 * min(rime, 0.36);
-var patch_ = smoothstep(0.42, 0.60, gathers + dust * 0.25 - select(0.05, 0.155 - 0.16 * (small - 0.5), is_metal) + 0.25 * edge);
+var high = gathers + dust * 0.25 - select(0.05, 0.155 - 0.16 * (small - 0.5), is_metal) + 0.25 * edge;
+var soft = 0.09;
 var white_ = 0.22 + 0.70 * dust;
-let afar = select(0.0, smoothstep(3.4e-7, 6.0e-7, min(dot(across, across), dot(down, down))), is_metal);
+let afar = select(0.0, smoothstep(1.76e-7, 3.84e-7, min(dot(across, across), dot(down, down))), is_metal);
 if (afar > 0.0) {
 let level = -log2(max(dot_, 0.0003) * 1.50);
 let t = fract(level);
 let turned = askew(at) * exp2(floor(level));
 let grain = (mix(misty(turned), misty(turned * 2.0), t) - 0.5) * inverseSqrt(t * t + (1.0 - t) * (1.0 - t)) * (1.0 - smoothstep(0.004, 0.010, dot_));
-patch_ = mix(patch_, smoothstep(0.41, 0.71, gathers + 0.35 * (small - 0.5) + 0.32 * grain + 0.38 * edge), afar);
+let breaks = smoothstep(0.0019, 0.0027, dot_) * (1.0 - smoothstep(0.0031, 0.0044, dot_));
+var finer = 0.0;
+if (breaks > 0.0) { finer = (misty(askew(at) * 236.0 + 5.0) - 0.5) * breaks; }
+high += afar * ((0.19 - 0.12 * breaks) * (small - 0.5) + 0.26 * finer + 0.32 * grain + 0.13 * edge - 0.02);
+soft += afar * 0.06;
 white_ = mix(white_, 0.82 + 0.75 * grain, afar);
 }
+let patch_ = smoothstep(0.51 - soft, 0.51 + soft, high);
 let covers = saturate(patch_ * begun * (0.02 + 0.13 * dust + select(0.0, 0.30, is_metal)) + patch_ * rime * white_ + crystals * 0.45 + hem * select(0.5, 0.25, is_metal));
 let spark = glint * smoothstep(0.10, 0.45, rime) * sharp;
 let film = begun * select(select(0.45, 0.90, is_hide), 0.85 * patch_, is_metal);
@@ -2901,6 +2907,9 @@ const LEAVES = 13u;
 const LEAF = 14u;
 // pale stone that has stood outside for a few hundred years
 const OLD_STONE = 15u;
+// the inside of stone that has just broken, by its material's name: no game sets it itself. 16 is plaster, in the
+// shaders of old surfaces
+const BROKEN_STONE = 17u;
 
 struct Made {
   // times the thing's own colour, and a colour that covers so much of it (w)
@@ -3170,6 +3179,26 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
       m.rough = 0.34 - own * 0.08 * near;
       m.high = (0.8 - tuft.x) * 0.055 + (on_top * 0.006 + sqrt(leaf.x) * 0.005 - leaf.y * 0.0015) * near;
       m.open = (1.0 - 0.35 * deep) * mix(1.0, 0.55 + 0.45 * shows, near);
+    }
+    case BROKEN_STONE: {
+      // No weather has been here: grains side by side, grey, white and dark, each broken where it was weakest. All of its height is smooth
+      // from place to place, or single pixels would be lit from anywhere.
+      // Three sizes of grain, 14, 7 and 4 millimetres, that stay where they are in the stone. Each comes in slowly as one walks up to it, and only
+      // once it is wider than a pixel, or it would swarm.
+      let seen = smoothstep(0.70, 0.92, fine);
+      let crumbs = mix(0.5, cloudy(at.zxy * 137.0 + 11.0), smoothstep(0.41, 0.84, fine));
+      let lumps = cloudy(at * 17.0 + 7.0);
+      let rasp = mix(0.5, cloudy(at * 74.0 + 3.0), smoothstep(0.0, 0.70, fine));
+      let grains = pieces(at * 270.0);
+      let own = mix(0.5, grains.z, seen);
+      let mica = step(0.84, grains.z) * seen;
+      let quartz = (1.0 - step(0.13, grains.z)) * seen;
+      m.tint = vec3f(0.88 + 0.22 * lumps + (own - 0.5) * 0.22 + (rasp - 0.5) * 0.34 + (crumbs - 0.5) * 0.30 + (grit - 0.5) * 0.16 * seen + spots * 0.25) * mix(vec3f(1.04, 1.0, 0.94), vec3f(0.97, 1.0, 1.03), middle);
+      m.tint *= (1.0 - 0.34 * mica) * (1.0 + 0.24 * quartz);
+      m.rough = 0.12 - 0.35 * quartz;
+      m.high = (lumps - 0.5) * 0.010 + (small - 0.5) * 0.0060 + (rasp - 0.5) * 0.0022 + (crumbs - 0.5) * 0.0010 - grains.x * 0.0010 * seen;
+      // dust fills what lies deep: only the hollows are darker
+      m.open = 0.80 + 0.20 * smoothstep(0.25, 0.6, lumps * 0.5 + small * 0.5);
     }
     case OLD_STONE: {
       let wide = cloudy(at * 0.55 + 41.0);
@@ -3666,8 +3695,10 @@ fn light_at(p: Point) -> vec4f {
   let kind = select(p.kind.y, 0u, max(max(textureDimensions(color_picture).x, textureDimensions(surface_picture).x), textureDimensions(glow_picture).x) > 1u);
   let side = vec3f(dot(n, p.side_x), dot(n, p.side_y), dot(n, p.side_z));
   let h = p.half_size;
-  // wood grows along the longest side
-  let long = select(select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), h.x > h.z), vec3f(0.0, 1.0, 0.0), h.y >= max(h.x, h.z));
+  // wood grows along the longest side. A model has three that are the same but for the last digit, and that changes as it turns: then it is
+  // the upright one. A model is known by the mark where its place in a picture would be (corner in models.blood); every other shape is asked to the last digit, as ever
+  let same = select(1.0, 1.001, p.uv.y < -0.5);
+  let long = select(select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), h.x > h.z * same), vec3f(0.0, 1.0, 0.0), h.y * same >= max(h.x, h.z));
   let pixel = length(size_of_pixel);
   let near = 1.0 - clamp(pixel * 40.0, 0.0, 1.0);
   let fine = 1.0 - clamp(pixel * 90.0, 0.0, 1.0);
@@ -3675,7 +3706,7 @@ fn light_at(p: Point) -> vec4f {
   // painted light: matt things without relief, and without the grain that nothing but plain paint and single leaves have
   let matt = BRUSH && p.surface.x > 0.5 && p.surface.y >= 0.0 && p.surface.y < 0.5;
   // a picture of its stuff, if there is one, or else a pattern
-  let picture_of = frame.laid[min(kind, 15u)];
+  let picture_of = select(frame.laid[min(kind, 15u)], vec4f(0.0), kind == BROKEN_STONE);
   let is_laid = !painted_on && picture_of.x > 0.0;
   var lean = vec3f(0.0);
   // part: surface patterns =>
@@ -4067,7 +4098,7 @@ fn lie_of(p: Point, at: vec3f, h: vec3f, out: vec3f, up: vec3f, u: vec3f, v: vec
   let here = vec2f(dot(at, u), dot(at, v)); let up2 = vec2f(dot(up, u), dot(up, v));
   var free = vec2f(1.0);
   // further in nobody asks for it
-  if (is_box && p.kind.y != WOOD && min(eu, ev) < 0.40) { free = free_of(list, here + vec2f(dot(su, u) * (eu + 0.003), 0.0), here + vec2f(0.0, dot(sv, v) * (ev + 0.003))); }
+  if (is_box && min(eu, ev) < 0.40) { free = free_of(p.kind.y, list, here + vec2f(dot(su, u) * (eu + 0.003), 0.0), here + vec2f(0.0, dot(sv, v) * (ev + 0.003))); }
   // along the ground on this side
   let level = select(vec2f(1.0, 0.0), vec2f(0.0, 1.0), abs(up2.y) < abs(up2.x));
   for (var i = 0u; i < list.y; i++) {
@@ -4682,9 +4713,11 @@ fn list_of(number: u32, which: i32) -> vec2u {
   let code = u32(codes[which]);
   return vec2u(code >> 3u, code & 7u);
 }
-// Whether the edges that `over_u` and `over_v` lie just beyond stand free there.
-fn free_of(list: vec2u, over_u: vec2f, over_v: vec2f) -> vec2f {
+// Whether the edges that `over_u` and `over_v` lie just beyond stand free there. An edge that another box goes on from isn't one, but boards lie side by
+// side and stay boards. Only here, because the depth and every light have to come to the same answer.
+fn free_of(kind: u32, list: vec2u, over_u: vec2f, over_v: vec2f) -> vec2f {
   var free = vec2f(1.0);
+  if (kind == 4u) { return free; }
   for (var i = 0u; i < list.y; i++) {
     // those come first in the list
     if (wears[list.x + i * 2u + 1u].y <= 0.0) { break; }
@@ -4755,11 +4788,10 @@ fn cut_at(at: vec3f, h: vec3f, d: vec3f, u: vec3f, v: vec3f, out: vec3f, known: 
   let most = 0.30 * min(h.x, min(h.y, h.z)) + 0.001;
   if (min(eu, ev) > min(MOST_CUT, most)) { return cut; }
   let moved = wears[number * RECORD + 3u].xyz;
-  // an edge that another box goes on from isn't one; boards lie side by side and stay boards
-  var free = abs(known);
-  if (known.x < 0.0 && kind != 4u) {
+  var free = known;
+  if (known.x < 0.0) {
     let here = vec2f(dot(at, u), dot(at, v));
-    free = free_of(list_of(number, which), here + vec2f(dot(su, u) * (eu + 0.003), 0.0), here + vec2f(0.0, dot(sv, v) * (ev + 0.003)));
+    free = free_of(kind, list_of(number, which), here + vec2f(dot(su, u) * (eu + 0.003), 0.0), here + vec2f(0.0, dot(sv, v) * (ev + 0.003)));
   }
   // wood: along its longest side runs the grain
   let long = select(select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), h.x > h.z), vec3f(0.0, 1.0, 0.0), h.y >= max(h.x, h.z));
@@ -5117,7 +5149,7 @@ fn edged(p: Point, n: vec3f) -> vec3f {
   if (min(eu, ev) > MOST_CUT) { return n; }
   let su = select(-1.0, 1.0, dot(p.within, u) >= 0.0); let sv = select(-1.0, 1.0, dot(p.within, v) >= 0.0);
   let here = vec2f(dot(p.within, u), dot(p.within, v));
-  let free = free_of(list_of(p.kind.z, face_.which), here + vec2f(su * (eu + 0.003), 0.0), here + vec2f(0.0, sv * (ev + 0.003)));
+  let free = free_of(p.kind.y, list_of(p.kind.z, face_.which), here + vec2f(su * (eu + 0.003), 0.0), here + vec2f(0.0, sv * (ev + 0.003)));
   let from_eye = p.place - eye_here(); let way = normalize(from_eye);
   cut_ = cut_at(p.within, h, vec3f(dot(way, p.side_x), dot(way, p.side_y), dot(way, p.side_z)), u, v, face_.out, free, face_.which, p.kind.z, p.kind.y, length(from_eye) * 0.0011, 0.00003);
   if (cut_.hit) { return normalize(p.side_x * cut_.out.x + p.side_y * cut_.out.y + p.side_z * cut_.out.z); }
@@ -5140,7 +5172,9 @@ fn aged(p: Point, kind: u32, bent: vec3f, long: vec3f, right: vec3f, down: vec3f
   let many = table[first]; let more = table[first + 1u];
   let x = many & 65535u; let y = many >> 16u; let z = more & 65535u;
   // the finest piece of a side, metres (stored.blood)
-  let fine = 0.03125 * exp2(f32(more >> 16u));
+  let fine = 0.03125 * exp2(f32((more >> 16u) & 255u));
+  // whatever has just turned old does so bit by bit
+  let there = f32(more >> 24u) / 255.0;
   let u = face_.u; let v = face_.v; let across = face_.which % 3;
   let cells = vec2u(select(x, z, across == 0), select(y, z, across == 1));
   let begins = first + 2u + select(0u, x * y + y * z + z * x, face_.which > 2) + select(0u, z * y, across > 0) + select(0u, x * z, across > 1);
@@ -5149,10 +5183,11 @@ fn aged(p: Point, kind: u32, bent: vec3f, long: vec3f, right: vec3f, down: vec3f
   var entry = table[begins + (i.y >> 4u) * cells.x + (i.x >> 4u)];
   if (entry >= 0x80000000u) { entry = table[(entry & 0x7FFFFFFFu) + (i.y & 15u) * 16u + (i.x & 15u)]; }
   if (entry == 0u) { return none; }
-  let tile = (entry & 1023u) - 1u; let level = entry >> 10u; let wide = f32(1u << level);
+  let tile = (entry & 1023u) - 1u; let level = (entry >> 10u) & 15u; let wide = f32(1u << level);
   let size = vec2f(textureDimensions(kept_a));
   let q = (vec2f(f32(tile % TILES_WIDE), f32(tile / TILES_WIDE)) * STORED_TILE + 2.0 + clamp(at / wide - vec2f(i >> vec2u(level)), vec2f(0.0), vec2f(1.0)) * TILE_NET) / size;
-  let to = TILE_NET / (fine * wide) / size;
+  // A new piece is read at a smaller size of itself first, as coarse as what it takes the place of, and gets sharp in a quarter of a second.
+  let to = TILE_NET / (fine * wide) / size * exp2(f32((entry >> 14u) & 15u) * 0.25);
   let to_x = vec2f(dot(right, u), dot(right, v)) * to; let to_y = vec2f(dot(down, u), dot(down, v)) * to;
   let a = textureSampleGrad(kept_a, kept_look, q, to_x, to_y); let b = textureSampleGrad(kept_b, kept_look, q, to_x, to_y);
   let lean = a.yz * 2.0 - 1.0;
@@ -5160,8 +5195,9 @@ fn aged(p: Point, kind: u32, bent: vec3f, long: vec3f, right: vec3f, down: vec3f
   let color = max(vec3f(a.x - tint.y + tint.x, a.x + tint.y, a.x - tint.y - tint.x), vec3f(0.0));
   kept_lean = (p.side_x * u.x + p.side_y * u.y + p.side_z * u.z) * lean.x + (p.side_x * v.x + p.side_y * v.y + p.side_z * v.z) * lean.y;
   is_kept = true;
-  sunk = min(b.w * 2.0, 1.0);
-  return Made(vec3f(1.0), vec4f(color * color, 1.0), b.z - p.surface.x, max(b.w * 2.0 - 1.0, 0.0), 0.0, a.w);
+  sunk = mix(1.0, min(b.w * 2.0, 1.0), there);
+  kept_lean *= there;
+  return Made(vec3f(1.0), vec4f(color * color, there), (b.z - p.surface.x) * there, mix(1.0, max(b.w * 2.0 - 1.0, 0.0), there), 0.0, mix(1.0, a.w, there));
 }
 "#
 
