@@ -1,0 +1,212 @@
+namespace plain
+
+test "only games with decks turn on the shader paths; each ordinary instance stays eighty bytes" {
+    let normal = open<Plain>(7, 1)
+    assert !normal.painter.carries && normal.painter.wind_code.is_empty()
+    assert times(normal.painter.out.bytes(), "fn plant_finish") == 0
+    let active = open<Everything>(7, 1)
+    assert active.painter.carries && active.painter.wind_code.contains("return plant_finish(rgb, metal);")
+    assert active.painter.wind_code.contains("let own = plant_rhythm(surface.y, rhythm);")
+    let sent = active.painter.out.bytes()
+    assert times(sent, "fn plant_finish") > 0
+    assert times(sent, "let own = plant_rhythm(surface.y, rhythm);") == times(sent, "fn swayed(")
+    let q = kit.Picture.new()
+    q.camera = from_afar()
+    let plant = kit.Thing { shape: .Box, at: kit.RIGHT, seed: 777, season: 0.6, metal: 0.43, color: kit.rgb(0x6543AF), sway: 0.25 }
+    q.add(kit.Thing { shape: .Ball, ..plant })
+    q.carried(kit.pose(kit.AHEAD, kit.Turn {})) { board => board.add(plant) }
+    // The box is packed first even though it was added second.
+    let writes = of(painted(mut active.painter, q, 640, 360), 3)
+    let data = [w.clone() for w in writes if w[0] == THINGS]
+    assert data.len() == 1 && data[0][2] == 160
+    let slot = [std.f32.from_bits(data[0][i]) for i in 3u64..43u64]
+    assert slot[17] == 2.0 + 0.731 && slot[37] == plant.metal
+    let steps = (slot[14] * 0.5).floor()
+    assert (steps / 1023.0 - plant.metal).abs() < 0.0005
+    assert (slot[14] - 2.0 * steps - slot[34]).abs() < 0.0001
+    assert slot[18].to_u32() >> 2 & 1023 == plant.seed && slot[18].to_u32() >> 12 == slot[38].to_u32() >> 12
+}
+
+test "a tilted pool uses the same turn for its four corners and its box at the edge of view" {
+    let p = ready([])
+    p.carries = true
+    let q = kit.Picture.new()
+    q.camera = kit.Camera { at: kit.Vec3 {} }
+    let deck = kit.pose(kit.vec3(0.0, 2.0, -3.0), kit.turn_about(kit.AHEAD, std.f32.HALF_PI))
+    q.carried(deck) { board =>
+        board.pool(kit.Liquid { at: kit.Vec3 {}, size: kit.vec3(3.0, 0.0, 0.2), yaw: 0.2, round: true })
+    }
+    p.out.clear()
+    p.paint_pools<Everything>(q, View.Camera(sight_of(q.camera.matrix(1.6), q.camera.at)))
+    assert times(p.out.bytes(), "fn pool_turn") == 1
+    let data = of(read(p.out.bytes()), 3)
+    assert data.len() == 1 && data[0][0] == POOLS && data[0][2] == 64
+    let a = [std.f32.from_bits(data[0][i]) for i in 3u64..19u64]
+    assert a[4] == -3.0 && a[5] == -0.2
+    let t = kit.Turn { x: a[3], y: a[6], z: a[7], w: a[15] }
+    for v in [kit.UP, kit.RIGHT] { assert close_to(t.apply(v), deck.turn.apply(v.turned(0.2))) }
+    // Passing through level must not switch the waves back to world axes.
+    let level = kit.Picture.new()
+    level.carried(kit.pose(deck.at, kit.Turn {})) { board => board.pool(kit.Liquid { at: kit.Vec3 {} }) }
+    p.out.clear()
+    p.paint_pools<Everything>(level, View.Lamp)
+    let flat = of(read(p.out.bytes()), 3)
+    assert std.f32.from_bits(flat[0][7]) < 0.0 && std.f32.from_bits(flat[0][18]) == 1.0
+}
+
+priv fn passengers(mut q: kit.Picture) {
+    let a = post(2.0, kit.Vec3 {})
+    a.stay("Raise", 0.25)
+    a.step(kit.Vec3 {}, kit.AHEAD)
+    a.step(kit.RIGHT, kit.RIGHT)
+    let child = post(0.4, kit.vec3(0.0, 1.0, 0.0))
+    // Even the little one's hat must be bright enough to count as a lamp.
+    a.glow = 100.0
+    child.glow = 100.0
+    let turn = kit.turn_about(kit.RIGHT, 0.5)
+    let offset = kit.vec3(0.07, -0.15, -0.22)
+    let thing = kit.Thing { shape: .Box, at: offset, turn }
+    let lamp = kit.Lamp { at: offset, color: kit.rgb(0xFFCD74), way: kit.AHEAD, cone: 0.6 }
+    q.actor(a)
+    q.actor_on(a, "hand", child, offset, turn)
+    q.held(a, "hand", thing)
+    q.hangs(a, "hand", thing)
+    q.held(child, "hand", thing)
+    q.hangs(child, "hand", thing)
+    q.lamp_on(a, "hand", lamp)
+    q.lamp_held(a, "hand", lamp)
+    q.sign_on(a, "hand", kit.Sign { at: offset, turn, text: "hi" })
+    q.sprite_on(a, "hand", kit.Sprite { at: offset, tail: kit.RIGHT })
+    q.line_on(a, "hand", offset, kit.UP, 0.03, lamp.color, 2.0)
+    q.tether(kit.at_joint(a, "hand", offset), kit.at_joint(child, "hand", offset), 0.03, lamp.color, 2.0)
+}
+
+test "pose the figure on deck before taking joints, lights, shadows, bounds and both ends of a line" {
+    let s = a_stage(0)
+    let rest = kit.Picture.new()
+    rest.between = 0.37
+    rest.camera = kit.Camera { at: kit.vec3(0.0, 1.0, 6.0) }
+    passengers(mut rest)
+    s.cast.pose(mut rest, mut s.p)
+    s.cast.send(mut s.p)
+    let glows = s.cast.lights()
+    let standing = s.cast.stand()
+    let seen = s.cast.inspect_actors(rest, View.Lamp)
+    assert glows.len() == 2 && standing.len() == 2 && seen.len() == 2
+    let deck = kit.pose(kit.vec3(145.0, 110.0, -320.0), kit.turn_about(kit.RIGHT, -0.4).then(kit.turn_about(kit.AHEAD, 0.65)).then(kit.turn_about(kit.UP, 2.3)))
+    let p = kit.Picture.new()
+    p.between = rest.between
+    p.camera = kit.Camera { at: deck.point(rest.camera.at), ahead: deck.turn.apply(kit.AHEAD), up: deck.turn.apply(kit.UP) }
+    p.carried(deck) { q => passengers(mut q) }
+    s.cast.pose_for<Everything>(mut p, mut s.p)
+    s.cast.send(mut s.p)
+    assert s.p.wrong.is_empty()
+    let view = View.Camera(sight_of(p.camera.matrix(1.6), p.camera.at))
+    let shown = s.cast.inspect_actors(p, view)
+    assert shown.len() == 2 && shown[0].seen && shown[1].seen
+    for i in 0..2u64 {
+        assert close_to(shown[i].at, deck.point(seen[i].at))
+        assert close_to(s.cast.stand()[i].0, deck.point(standing[i].0))
+        assert close_to(s.cast.lights()[i].at, deck.point(glows[i].at))
+        assert close_to(p.lamps[i].at, deck.point(rest.lamps[i].at))
+        assert close_to(p.lamps[i].way, deck.turn.apply(rest.lamps[i].way))
+    }
+    assert p.things.len() == 4 && p.signs.len() == 1 && p.sprites.len() == 3
+    for i in 0..4u64 {
+        assert close_to(p.things[i].at, deck.point(rest.things[i].at))
+        for v in [kit.UP, kit.RIGHT] { assert close_to(p.things[i].point(v), deck.point(rest.things[i].point(v))) }
+    }
+    assert close_to(p.signs[0].at, deck.point(rest.signs[0].at))
+    assert close_to(p.signs[0].turn.apply(kit.UP), deck.turn.apply(rest.signs[0].turn.apply(kit.UP)))
+    for i in 0..3u64 {
+        assert close_to(p.sprites[i].at, deck.point(rest.sprites[i].at))
+        assert close_to(p.sprites[i].tail, deck.point(rest.sprites[i].tail))
+    }
+}
+
+test "the same passenger on two decks has a hand on each" {
+    let s = a_stage(0)
+    let p = kit.Picture.new()
+    for x in [-2.0f32, 2.0] {
+        p.carried(kit.pose(kit.RIGHT.times(x), kit.Turn {})) { q => passengers(mut q) }
+    }
+    s.cast.pose_for<Everything>(mut p, mut s.p)
+    assert s.p.wrong.is_empty() && p.things.len() == 8
+    assert close_to(p.things[6].at.minus(p.things[2].at), kit.RIGHT.times(4.0))
+}
+
+// Read back the instance the shaders get. A bend of one, no loose tip
+// or flutter: the first two waves in swayed, including the drop in height.
+priv fn bent_tip(p: kit.Picture, w: kit.Wind, time: f32) -> kit.Vec3 {
+    let b = std.bytes.Bytes.new()
+    assert thing_in<Everything>(mut b, p.things[0], p, 0, 0, 0.0, 0) && b.len() == 80
+    let v = b.view_of()
+    let foot = kit.vec3(float(v, 3), float(v, 7), float(v, 11))
+    let tip = kit.vec3(float(v, 1), float(v, 5), float(v, 9))
+    let root = p.camera.at.plus(foot)
+    let packed = float(v, 17)
+    let own = if packed >= 2.0 { packed - 2.0 } else if packed <= -2.0 { packed + 2.0 } else { root.x * 0.731 + root.z * 1.193 }
+    let sway = (float(v, 19).to_u32() >> 7).to_f32() * 0.001
+    let way = w.way.level().unit_or(kit.RIGHT)
+    let side = kit.vec3(-way.z, 0.0, way.x)
+    let blow = w.at(root, time)
+    let often = (0.9 / sway.max(0.001)).clamp(1.5, 8.6) * (1.0 + 0.15 * (own * 3.7).sin())
+    let swing = (0.25 + 0.75 * blow) * (blow * 4.0).min(1.0)
+    let go = way.times(blow * 0.62 + swing * 0.26 * (time * often + own).sin()).plus(side.times(swing * 0.15 * (time * often * 0.77 + own * 1.7).sin())).times(sway)
+    go.y -= go.dot(go) * 0.5 / (tip.y.abs() + 0.3)
+    foot.plus(tip).plus(go)
+}
+
+test "over twenty seconds a travelling plant keeps its own beat to a millimetre but meets the world's gusts" {
+    let eye = kit.vec3(0.0, 1.0, 4.0)
+    let breeze = kit.Wind { strong: 0.8, gusts: 0.0 }
+    let gusts = kit.Wind { strong: 0.8, gusts: 1.0 }
+    assert WIND_WGSL.contains("let blow = wind_at(at);")
+    assert CARRIED_WIND_WGSL.contains("return metal - sign(metal) * CARRIED_WIND;")
+    for (shape, at) in [(kit.Shape.Own(0), kit.vec3(-3.0, 0.0, -1.0)), (kit.Shape.Model(0), kit.RIGHT), (kit.Shape.Own(1), kit.Vec3 {})] {
+        let t = kit.Thing { shape, at, sway: 0.12, seed: 123, season: 0.75 }
+        let still = kit.Picture.new()
+        still.camera.at = eye
+        still.add(t)
+        let strongest = 0.0f32
+        for i in 0..=1200u32 {
+            let time = i.to_f32() / 60.0
+            let deck = kit.pose(kit.vec3(3.0 * time, 110.0 + time.sin(), 0.0), kit.Turn {})
+            let p = kit.Picture.new()
+            p.camera.at = deck.point(eye)
+            p.carried(deck) { q => q.add(t) }
+            let moving = p.things[0]
+            assert moving.seed == t.seed && moving.season == t.season
+            let a = bent_tip(still, breeze, time)
+            let b = bent_tip(p, breeze, time)
+            assert a.far_from(b) < 0.001
+            let world = bent_tip(p, gusts, time)
+            let local = bent_tip(still, gusts, time)
+            strongest = strongest.max(world.far_from(local))
+        }
+        assert strongest > 0.02
+    }
+}
+
+test "crowd near, middle and far rings follow a deck, including culling" {
+    let s = march_stage()
+    let p = kit.Picture.new()
+    let deck = kit.pose(kit.vec3(230.0, 110.0, -100.0), kit.turn_about(kit.RIGHT, 0.7).then(kit.turn_about(kit.UP, 2.5)))
+    p.camera = kit.Camera { at: deck.point(kit.UP), ahead: deck.turn.apply(kit.AHEAD), up: deck.turn.apply(kit.UP) }
+    p.carried(deck) { q =>
+        q.crowd(0, [kit.Person { at: kit.vec3(0.0, 0.0, z), tall: 2.0 } for z in [-2.0f32, -30.0, -100.0, 300.0]])
+    }
+    s.p.out.clear()
+    s.cast.pose_for<Everything>(mut p, mut s.p)
+    let ops = read(s.p.out.bytes())
+    assert s.p.wrong.is_empty() && s.cast.roles[0].guest[0].actors.len() == 1
+    let walk = s.cast.marches[0]
+    assert walk.middle == 1 && walk.far == 1
+    let data = [o.words.clone() for o in ops if o.code == 3 && o.words[0] == walk.base + 7]
+    assert data.len() == 1 && data[0][2] == 96
+    for (i, distance) in [(3u64, 30.0f32), (15, 100.0)] {
+        let v = kit.vec3(std.f32.from_bits(data[0][i]), std.f32.from_bits(data[0][i + 1]), std.f32.from_bits(data[0][i + 2]))
+        assert close_to(v, deck.turn.apply(kit.AHEAD.times(distance)))
+        assert std.f32.from_bits(data[0][i + 4]) == 4.0
+    }
+}

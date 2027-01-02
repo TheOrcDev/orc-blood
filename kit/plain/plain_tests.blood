@@ -1680,9 +1680,9 @@ test "no wind takes a corner further than the box round it grows, and without wi
 
 test "shadows of the sun and of lamps, the depth before the light and the light itself sway alike" {
     // each finds its mark in the same two places
-    assert THING_WGSL.contains("let mark = mark_of(uv.y, shine.x);\n  let wind = swayed(corner, foot, still.y - foot.y, mark, sway_of(surface.w))")
-    for wgsl in [FORM_WGSL, SHADE_WGSL, CUT_SHADOW_WGSL] { assert wgsl.contains("swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), sway_of(surface.w))") }
-    assert LEAF_SHADOW_WGSL.contains("swayed(corner, foot, still.y - foot.y, shine.x, sway_of(surface.w))")
+    assert THING_WGSL.contains("let mark = mark_of(uv.y, shine.x);\n  let wind = swayed(corner, foot, still.y - foot.y, mark, surface)")
+    for wgsl in [FORM_WGSL, SHADE_WGSL, CUT_SHADOW_WGSL, XRAY_THING_WGSL, BEND_GLASS_WGSL] { assert wgsl.contains("swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), surface)") }
+    assert LEAF_SHADOW_WGSL.contains("swayed(corner, foot, still.y - foot.y, shine.x, surface)")
 }
 
 test "no variant of a shader names an input of its corners twice" {
@@ -1841,13 +1841,14 @@ test "pools take one draw for the nearest 64 and none when empty" {
     let p = ready([])
     let q = kit.Picture.new()
     p.out.clear()
-    p.paint_pools(q, View.Lamp)
+    p.paint_pools<Plain>(q, View.Lamp)
     assert p.out.bytes().is_empty() && !p.pool_room
     q.camera.at = kit.UP
     q.pool(kit.Liquid { at: kit.RIGHT })
     q.pool(kit.Liquid { at: kit.UP, size: kit.Vec3 {} })
     q.pool(kit.Liquid { at: kit.vec3(2.0, 4.0, 1.0), round: true, color: kit.rgb(0xFF0000), glow: 2.0, waves: 3.0, flow: kit.AHEAD })
-    p.paint_pools(q, View.Lamp)
+    p.paint_pools<Plain>(q, View.Lamp)
+    assert times(p.out.bytes(), "fn pool_turn") == 0
     let data = of(read(p.out.bytes()), 3)
     assert data.len() == 1 && data[0][0] == POOLS && data[0][2] == 128
     let a = [std.f32.from_bits(data[0][i]) for i in 3u64..35u64]
@@ -1856,7 +1857,7 @@ test "pools take one draw for the nearest 64 and none when empty" {
     assert p.wrong.is_empty()
     p.out.clear()
     for _ in 0..63u32 { q.pool(kit.Liquid { at: kit.UP }) }
-    p.paint_pools(q, View.Lamp)
+    p.paint_pools<Plain>(q, View.Lamp)
     let last = read(p.out.bytes())
     let draws = of(last, 17)
     assert draws.len() == 1 && draws[0][1] == 64 && p.wrong.is_empty()
@@ -1868,17 +1869,17 @@ test "pools take one draw for the nearest 64 and none when empty" {
     hidden.camera = kit.camera(kit.UP, kit.UP.plus(kit.AHEAD), 60.0)
     let view = View.Camera(sight_of(hidden.camera.matrix(1.5), hidden.camera.at))
     for _ in 0..64u32 { hidden.pool(kit.Liquid { at: kit.vec3(0.0, 0.0, 4.0) }) }
-    other.paint_pools(hidden, view)
+    other.paint_pools<Plain>(hidden, view)
     assert other.out.bytes().is_empty() && !other.pool_room
     hidden.pool(kit.Liquid { at: kit.vec3(0.0, 0.0, -10.0) })
-    other.paint_pools(hidden, view)
+    other.paint_pools<Plain>(hidden, view)
     let visible = of(read(other.out.bytes()), 17)
     assert visible.len() == 1 && visible[0][1] == 1 && other.wrong.is_empty()
     other.out.clear()
     let mixed = kit.Picture.new()
     mixed.pool(kit.Liquid { at: kit.UP, yaw: std.f32.NAN })
     mixed.pool(kit.Liquid { at: kit.RIGHT })
-    other.paint_pools(mixed, View.Lamp)
+    other.paint_pools<Plain>(mixed, View.Lamp)
     assert other.wrong.contains("Pool 0") && of(read(other.out.bytes()), 17)[0][1] == 1
 }
 
@@ -2154,7 +2155,7 @@ test "only a flat sheet of glass is told from a bubble, and a bubble's numbers a
         q.camera = from_afar()
         q.add(kit.Thing { thin, ..t })
         p.paint(q, 640, 360)
-        if thin { let _ = p.lenses(q, [(0, 0)], 0, mut flat, mut [], mut [], mut []) } else { let _ = p.lenses(q, [(0, 0)], 0, mut round, mut [], mut [], mut []) }
+        if thin { let _ = p.lenses<Everything>(q, [(0, 0)], 0, mut flat, mut [], mut [], mut []) } else { let _ = p.lenses<Everything>(q, [(0, 0)], 0, mut round, mut [], mut [], mut []) }
     }
     assert thing_bytes(mut old, kit.Thing { metal: 0.35, ..t }, from_afar().at)
     assert round.view_of() == old.view_of() && flat.len() == round.len()

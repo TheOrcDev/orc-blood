@@ -28,17 +28,21 @@ async function built(word, figures = '') {
 // The last number is what yes brought when it was last weighed. A tenth more is allowed, or 1,500 bytes where that is more: beyond it a game pays for
 // something new. When a word rightly grows, put the number that this test prints in its place and say in the commit what the bytes are for.
 const PARTS = [['meshes_change', '', 6500, 8874], ['decals', 'fn mask(', 8500, 12880], ['cones', 'fn shaft(', 6500, 11054], ['lit_smoke', 'fn lamps_in_smoke(', 2000, 3079], ['soft_shadows', 'const LAMP_DISK', 1500, 5251], ['pools', 'struct Patch', 5000, 11414], ['rooms', 'fn wall_ray(', 1400, 2884], ['monitors', 'p: Display', 12000, 15146], ['wall_mirrors', 'fn env_uv(', 15500, 18733], ['refracts', 'fn behind(', 11600, 19400], ['depth_of_field', 'struct FocusPoint', 4000, 7412], ['filters', 'fn on_lens(', 28000, 40509], ['harms', 'fn harmed_by(', 42000, 75639], ['highlights', 'fn silhouette(', 6500, 8298], ['wears', 'fn aged(', 80000, 219761]];
+PARTS.push(['carries', ['CARRIED_WIND', 'plant_finish', 'plant_rhythm'], 1300, 1959]);
 // What a part may add to a game that doesn't ask for it, packed (gzip, level 9), weighed by hand with and without the change on the same base,
 // for a test has no older engine to build: 500 bytes. One exception: for `wears` it is 1,380 bytes not packed and 850 packed, allowed for it alone
 // on 2027-01-01. `wear` is a field of every `kit.Thing`, because ageing one wall by itself is the point of it, and the painter keeps its lists for
 // it. Two limits, because the packed size of the same few changes wavers by a hundred bytes.
 const none = built('');
-for (const [word, name, least, was] of PARTS) {
+for (const [word, names, least, was] of PARTS) {
   const most = was + Math.max(1500, Math.round(was / 10));
   test(`a game that doesn't say \`${word}\` has nothing of it`, async (t) => {
     const without = await none, by = await built(word), more = by.length - without.length;
     t.diagnostic(`${word}: ${more} bytes more with it (${least} to ${most})`);
-    if (name) assert.ok(by.includes(name) && !without.includes(name), `the shader with \`${name}\` belongs only into a game that says \`${word}\``);
+    for (const name of [names].flat()) {
+      if (name) assert.ok(by.includes(name) && !without.includes(name), `the shader with \`${name}\` belongs only into a game that says \`${word}\``);
+    }
+    if (word === 'pools') assert.ok(!by.includes('fn pool_turn'), 'a level pool needs no deck rotation');
     assert.ok(more >= least, `saying \`${word}\` brings only ${more} bytes, so all games carry it`);
     assert.ok(more <= most, `saying \`${word}\` costs a game ${more} bytes, and it was ${was}: what is new in it?`);
   });

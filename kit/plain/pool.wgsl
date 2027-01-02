@@ -1,28 +1,24 @@
 // Bounded patches of liquid. The rim stays put while the surface moves past it.
-struct Patch {
-  @builtin(position) at: vec4f,
-  @location(0) place: vec3f,
-  @location(1) uv: vec2f,
-  @location(2) @interpolate(flat) shape: vec3f,
-  @location(3) @interpolate(flat) color: vec4f,
-  @location(4) @interpolate(flat) flow: vec3f,
+// pool_level or carried_pool supplies the axes and the vertex outputs.
+fn level_place(at: vec3f, size: vec4f, uv: vec2f) -> vec3f {
+  let side = uv * size.xy * 0.5;
+  return at + vec3f(dot(side, size.zw), 0.0, side.y * size.z - side.x * size.w);
 }
 
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) at: vec4f, @location(1) size: vec4f,
               @location(2) color: vec4f, @location(3) flow: vec4f) -> Patch {
   let uv = array<vec2f, 6>(vec2f(-1,-1), vec2f(1,-1), vec2f(-1,1), vec2f(-1,1), vec2f(1,-1), vec2f(1,1))[i];
-  let side = uv * size.xy * 0.5;
-  let place = at.xyz + vec3f(dot(side, size.zw), 0.0, side.y * size.z - side.x * size.w);
-  return Patch(frame.matrix * vec4f(place, 1.0), place, uv, vec3f(size.xy, at.w), color, flow.xyz);
+  return pool_corner(at, size, color, flow, uv);
 }
 
 @fragment fn fs(p: Patch) -> @location(0) vec4f {
   let t = frame.more.w;
-  let q = (p.place.xz + sun.eye.xz - t * p.flow.xy) * 4.0;
+  let q = (pool_coords(p) - t * p.flow.xy) * 4.0;
   let bend = sin(q.yx * 0.78 + t * vec2f(0.9, -0.7)) + 0.42 * cos(q * 2.3 - t);
   let rolls = sin(q + bend * 1.7 + sin(q.yx * 2.9 + bend) * 0.42);
-  let normal = normalize(vec3f(rolls.x * p.flow.z * 0.32, 1.0, rolls.y * p.flow.z * 0.32));
-  let shade = sun_shadow(p.place, vec3f(0, 1, 0), p.at.xy) * cloud_shade(p.place);
+  let normal = pool_axis(p, normalize(vec3f(rolls.x * p.flow.z * 0.32, 1.0, rolls.y * p.flow.z * 0.32)));
+  let up = pool_axis(p, vec3f(0, 1, 0));
+  let shade = sun_shadow(p.place, up, p.at.xy) * cloud_shade(p.place);
   let day = sun.sun_light.rgb * shade;
   let edge = (1.0 - abs(p.uv)) * p.shape.xy;
   let margin = select(min(edge.x, edge.y), (1.0 - length(p.uv)) * min(p.shape.x, p.shape.y), p.shape.z > 0.5);

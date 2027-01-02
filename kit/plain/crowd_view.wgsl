@@ -21,17 +21,20 @@ fn walk_unit(v: vec3f) -> vec3f {
     p.paint = w.paint.rgb * w.look.rgb;
     p.surface = vec2f(w.paint.a, w.shine.a);
   } else {
-    let bearing = -w.body.xz;
+    let local = crowd_turn(-w.body.xyz, w.turn.xy, true);
+    let bearing = local.xz;
     let eye = select(vec2f(0.0, 1.0), bearing / max(length(bearing), 0.0001), length(bearing) > 0.0001);
-    let angle = atan2(eye.x * w.turn.y - eye.y * w.turn.x, dot(eye, w.turn.xy));
+    let way = crowd_way(w.turn.xy);
+    let angle = atan2(eye.x * way.y - eye.y * way.x, dot(eye, way));
     // Stagger view changes across neighbours. The seed follows the list, even after culling.
     let id = u32(w.look.w);
     let dice = vec2f((vec2u(2654435761u, 1801439851u) * id) >> vec2u(16u)) / 65536.0;
     let side = floor(angle / 0.7853981634 + 8.0 + dice.x) % 8.0;
-    let pitch = atan2(max(-w.body.y, 0.0), max(length(bearing), 0.0001));
+    let pitch = atan2(max(local.y, 0.0), max(length(bearing), 0.0001));
     let row = side + 8.0 * min(3.0, floor(pitch / 0.5235987756 + dice.y));
-    let right = vec3f(eye.y, 0.0, -eye.x);
-    let up = cross(vec3f(eye.x * cos(pitch), sin(pitch), eye.y * cos(pitch)), right);
+    let side_axis = vec3f(eye.y, 0.0, -eye.x);
+    let right = crowd_turn(side_axis, w.turn.xy, false);
+    let up = crowd_turn(cross(vec3f(eye.x * cos(pitch), sin(pitch), eye.y * cos(pitch)), side_axis), w.turn.xy, false);
     let corner = array<vec2f,6>(vec2f(0,0),vec2f(1,0),vec2f(1,1),vec2f(0,0),vec2f(1,1),vec2f(0,1))[w.v];
     let span = cycle[0].place.w * w.body.w;
     let width = cycle[0].normal.w * w.body.w;

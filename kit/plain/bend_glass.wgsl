@@ -16,12 +16,12 @@ struct Glass {
   let c = vec4f(corner, 1.0);
   let still = vec3f(dot(x, c), dot(y, c), dot(z, c));
   let foot = vec3f(x.w, y.w, z.w);
-  let place = still + swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), sway_of(surface.w)).xyz;
+  let place = still + swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), surface).xyz;
   let a = vec3f(x.x, y.x, z.x);
   let b = vec3f(x.y, y.y, z.y);
   let d = vec3f(x.z, y.z, z.z);
   let n = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
-  return Glass(frame.matrix * vec4f(place, 1.0), place, n, vec4f(colour.rgb, surface.y), max(colour.a, 0.0),
+  return Glass(frame.matrix * vec4f(place, 1.0), place, n, tint_of(colour.rgb, surface.y), max(colour.a, 0.0),
     select(-1.0, 1.0 - smoothstep(0.90, 0.99, max(abs(normal.x), max(abs(normal.y), abs(normal.z)))), surface.x >= 2.0));
 }
 

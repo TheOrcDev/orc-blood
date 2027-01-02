@@ -45,6 +45,7 @@ priv fn odd_thing(t: Thing) -> str {
 priv fn odd_actor(a: Actor) -> str {
     let odd = a.odd()
     if !odd.is_empty() { return odd }
+    if a.riding is .Some(d) && !(whole3(d.at) && whole(d.turn.x) && whole(d.turn.y) && whole(d.turn.z) && whole(d.turn.w)) { return "has a bad pose in `carried`" }
     let s = a.seen(1.0)
     if !whole3(s.at) || !whole3(a.seen(0.0).at) { return "stands at ${say(s.at)}" }
     if !whole(a.glow) { return "has a glow of ${a.glow}" }
@@ -98,6 +99,7 @@ priv fn valid_screen(s: Screen) -> bool {
         && (s.wide <= 0.0 || s.high <= 0.0 || (whole(s.wide / s.high) && whole(s.high / s.wide)))
 }
 priv fn odd_pool(s: Liquid) -> bool {
+    if s.tilt is .Some(t) && !(whole(t.x) && whole(t.y) && whole(t.z) && whole(t.w)) { return true }
     !(whole3(s.at) && whole3(s.size) && whole(s.yaw)
         && whole(s.glow) && whole(s.waves) && whole3(s.flow))
 }
@@ -238,7 +240,7 @@ fn Picture.has_pools(p: Picture) -> bool { let s = p.sea ?? Sea {} ; !p.pools.is
 fn Picture.mend_pools(mut p: Picture) -> str {
     let why = ""
     for i in 0..p.pools.len() {
-        if odd_pool(p.pools[i]) { complain(mut why, "Pool $i needs finite numbers. Check at, size, yaw, glow, waves and flow.") }
+        if odd_pool(p.pools[i]) { complain(mut why, "Pool $i needs finite numbers. Check at, size, yaw, tilt, glow, waves and flow.") }
     }
     p.pools.retain { s => !odd_pool(s) }
     if p.sea is .Some(s) && !(whole(s.caustics) && whole(s.surf)) { complain(mut why, "The picture's `sea` has `caustics` ${s.caustics} and `surf` ${s.surf}. $WHY") ; p.sea = .None }
@@ -302,8 +304,15 @@ fn Picture.mend_filter(mut p: Picture) -> str {
 /// Leaves out what can't be drawn and keeps the last whole camera. Gives a sentence about the first thing it found, or
 /// nothing.
 pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
+    p.mend_picture(last, true)
+}
+
+// In a game that never carries anything, keep the checks and repair of
+// the rhythm list out of the program as well as out of the drawing loop.
+fn Picture.mend_picture(mut p: Picture, last: Camera, decks: bool) -> str {
     let why = odd_camera(p.camera)
     if !why.is_empty() { p.camera = last }
+    if decks && p.bad_deck { complain(mut why, "A pose in `carried` has a bad place or turn. Give it finite metres and a unit turn.") }
     let bad = 0u64
     for i in 0..p.things.len() {
         let odd = odd_thing(p.things[i])
@@ -311,7 +320,12 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
         bad += 1
         complain(mut why, "Thing $i in the picture, a ${p.things[i].shape}, $odd. $WHY")
     }
-    if bad > 0 { p.things.retain { t => odd_thing(t).is_empty() } }
+    if bad > 0 {
+        if decks && !p.rhythms.is_empty() {
+            p.rhythms = [p.rhythms[i] for i in 0..std.num.min(p.things.len(), p.rhythms.len()) if odd_thing(p.things[i]).is_empty()]
+        }
+        p.things.retain { t => odd_thing(t).is_empty() }
+    }
     for i in 0..p.lamps.len() {
         let l = p.lamps[i]
         if odd_lamp(l) { complain(mut why, "Lamp $i in the picture stands at ${say(l.at)}, reaches ${l.reach} metres, is ${l.bright} bright and has `clear` ${l.clear}. $WHY") }

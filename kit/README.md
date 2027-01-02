@@ -65,6 +65,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `leaves.blood` | Hedges, bushes, treetops, ivy and grass out of real leaves | `kit.leaves_on(body, kit.Leaf { long: 0.2, many: 60.0 }, 7)` |
 | `season.blood` | Leaves that come down from trees, and those that lie under them | `p.leaves_fall(..)`, `p.leaves_lie(..)`, `kit.falling(g.season)` |
 | `wind.blood` | Wind in gusts, for plants and for their sound | `p.wind = kit.Wind { strong: 0.6 }`, `p.wind.at(ears, p.time)` |
+| `carried.blood` | Draw on a moving deck | `fn carries() -> bool { true }`, then `p.carried(deck) { q => g.garden(mut q) }` draws everything in a `kit.Pose`. A plant's rhythm goes with it; the wind comes from the world. |
 | `clouds.blood` | Shadows of clouds that drift over the land | `p.cloud_shade = .Some(kit.CloudShade { much: 0.5 })` |
 | `painted.blood` | A painted sky that the game brings | `kit.about("Meadow").sky("evening.jpg")`, `p.painted.yaw = kit.yaw_of(p.sun)` |
 | `shots.blood` | Cuts, glides, looking around and chasing a moving target | `kit.shots()`, `director.play([kit.shot_cut(..), kit.shot_home(..)])`, `director.step_looking(cam, anchor, look_x, look_y)`, `director.chase(name, eye, target, lens, land_steps)`, `director.skip(20)`, `director.seen(cam, p.between, p.calm)` |
@@ -1894,6 +1895,21 @@ For rain alone use `p.precipitation(seed, .Rain, at, kit.vec3(16.0, 10.0, 16.0),
 - A model **without pictures**: `TEXCOORD_0.x` is `bend`, `TEXCOORD_0.y` the cluster's number plus `loose` (up to 0.98), and the fourth of `COLOR_0` is 1 minus `flutter`. What hangs on something shares at least one corner with it exactly: the same place, and the same bend, looseness, cluster and flutter. A leaf that begins in the middle of a twig's triangle moves otherwise than the twig does there, and slips off it. With pictures it says the first two in `TEXCOORD_1`, its leaves flutter by themselves, and one that shines stands still.
 - Leaves in a model: a material called `thin_leaves` lets the sun through and gets no pattern.
 - The game asks how strong it blows somewhere: `wind.at(place, p.time)`, for the sound of it or for leaves that fly. It never changes the rules by itself.
+
+**A moving deck.** Write `fn carries() -> bool { true }` in `impl kit.Game`. Set the world camera and wind first. In `draw`, use the same pose for the whole deck, including figures, what they hold, lamps, marks, sprites and both ends of a rope:
+```blood
+let deck = before.mix(now, p.between)    // two kit.Pose values
+p.carried(deck) { q =>
+    q.box(kit.Vec3 {}, kit.vec3(4.0, 0.2, 3.0), kit.rgb(0x98603A))
+    q.lamp(kit.UP, kit.rgb(0xFFB050), 4.0, 1.0)
+    q.add(kit.Thing { shape: .Own(0), at: kit.vec3(0.8, 0.1, 0.3), sway: 0.12 })
+}
+```
+Append to `q` as usual. Its camera and wind direction are in deck axes. Don't move the parts yourself: on leaving, only the new entries move. A `carried` inside another takes a pose relative to the first. Keep joint offsets in joint axes, mesh corners in shape axes, screen words on the screen and the sun and sea in the world.
+
+A plant takes its rhythm from its place on the innermost deck. `q.wind.at(root, q.time)` there gives the same gust as `p.wind.at(deck.point(root), p.time)` outside. Don't reorder the picture's lists after drawing: the rhythm stays with the entry's number. As for any picture, use positions near the origin for millimetre detail: `Vec3` has single precision.
+
+In the engine checkout, run `node kit/example/build-carried.mjs`, then `orc check` and `orc see --at 10s` in the folder it prints. Watch the mooring posts pass the travelling garden.
 
 **Trees and seasons:** `orc make` grows trees out of numbers (`docs/models.md`, "A tree"). One number from 0 to 1 is their year: 0 midwinter, 0.25 buds, 0.5 summer, 0.8 the height of autumn, 1 is 0 again.
 ```blood

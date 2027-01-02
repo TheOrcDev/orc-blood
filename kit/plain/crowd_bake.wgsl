@@ -16,9 +16,9 @@ struct Tile {
   let right = vec3f(cos(yaw), 0.0, -sin(yaw));
   let eye = vec3f(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch));
   let up = cross(eye, right);
-  let p = s.place.xyz / s.place.w;
+  let p = s.place.xyz / cycle[0].place.w;
   let tile = vec2f(f32(i % 16u), f32(i / 16u)) + 0.5;
-  let at = (tile + vec2f(dot(s.place.xyz, right) / s.normal.w, -dot(p, up))) / vec2f(16.0, 32.0);
+  let at = (tile + vec2f(dot(s.place.xyz, right) / cycle[0].normal.w, -dot(p, up))) / vec2f(16.0, 32.0);
   return Tile(vec4f(at * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.5 - dot(p, eye), 1.0), uv, paint.rgb, s.normal.xyz);
 }
 struct Ink { @location(0) color: vec4f, @location(1) normal: vec4f }

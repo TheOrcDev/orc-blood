@@ -26,8 +26,8 @@ fn mark_colour(mut bytes: std.bytes.Bytes, mark: Option<kit.Color>) {
 fn Painter.mark_pipelines(mut p: Painter, code: str, layout: u32, slots: [render.VertexSlot], skin: bool) {
     let mask = if skin { SKIN_MASK_SHADER } else { MARK_MASK_SHADER }
     let colour = if skin { XRAY_SKIN_SHADER } else { XRAY_SHADER }
-    p.out.shader(mask, code.replace("fn visible_id(", "fn fs("))
-    p.out.shader(colour, code.replace("fn silhouette(", "fn fs("))
+    p.send_shader(mask, code.replace("fn visible_id(", "fn fs("))
+    p.send_shader(colour, code.replace("fn silhouette(", "fn fs("))
     p.out.pipeline(if skin { SKIN_MASK } else { MARK_MASK }, render.Pipeline { shader: mask, layouts: [layout],
         slots: [s.clone() for s in slots], targets: [.Rgba8], depth: .Some(.GreaterEqual), depth_write: false, cull: 0 })
     p.out.pipeline(if skin { XRAY_SKIN } else { XRAY }, render.Pipeline { shader: colour, layouts: [layout, ONE_LAYOUT],

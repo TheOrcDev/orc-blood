@@ -1,0 +1,153 @@
+namespace kit
+
+test "a carried scope can capture the game and nest" {
+    let p = Picture.new()
+    let place = vec3(0.5, 0.8, -0.4)
+    let deck = pose(vec3(73.0, 100.0, -3.0), turn_about(RIGHT, 0.4))
+    let seat = pose(UP, turn_about(AHEAD, 0.5))
+    let (eye, wind) = (camera(deck.point(vec3(0.0, 1.6, 4.0)), deck.point(UP), 56.0), Wind { way: AHEAD, strong: 0.8 })
+    p.camera = eye
+    p.wind = wind
+    p.see = .Some(See { at: RIGHT })
+    p.ball(place, 0.25, rgb(0xABABAB))
+    p.carried(deck) { q =>
+        let outer = q.camera
+        q.carried(seat) { r =>
+            let both = deck.child(seat)
+            assert pose_near3(r.camera.at, both.unpoint(eye.at))
+            assert pose_near3(r.camera.ahead, both.turn.back().apply(eye.ahead))
+            assert pose_near3(r.camera.up, both.turn.back().apply(eye.up))
+            assert pose_near3(r.wind.way, both.turn.back().apply(wind.way))
+            assert (r.wind.at(place, 127.0) - wind.at(both.point(place), 127.0)).abs() < 0.0001
+            r.add(Thing { shape: .Own(0), at: place, sway: 0.12 })
+        }
+        assert q.camera == outer
+        q.ball(place, 0.25, rgb(0xABCDEF))
+    }
+    p.ball(place, 0.25, rgb(0x000000))
+    assert p.camera == eye && p.wind == wind && p.see == .Some(See { at: RIGHT })
+    assert p.things[0].at == place && p.things[3].at == place
+    assert pose_near3(p.things[1].at, deck.point(seat.point(place)))
+    assert pose_near3(p.things[1].turn.apply(UP), deck.turn.apply(seat.turn.apply(UP)))
+    assert p.rhythm(1) == .Some(place.x * 0.731 + place.z * 1.193)
+    assert pose_near3(p.things[2].at, deck.point(place)) && p.rhythm(2).is_none()
+}
+
+priv struct UnsaidDeck {}
+impl Game for UnsaidDeck {
+    fn about() -> About { about("deck") }
+    fn meshes(_level: u32) -> Vec<Mesh> { [] }
+    fn start(_seed: u64, _level: u32) -> Self { UnsaidDeck {} }
+    fn step(mut _g: Self, _i: Input, mut _s: Sound) {}
+    fn draw(_g: Self, mut p: Picture) {
+        let before = Pose {}
+        p.carried(before.mix(pose(UP, Turn {}), p.between), { q => q.ball(RIGHT, 0.5, rgb(0xFFFFFF)) })
+    }
+    fn state(_g: Self) -> State { .Playing }
+    fn numbers(_g: Self, mut _n: Numbers) {}
+    fn auto(_g: Self) -> Option<Moves> { .None }
+}
+
+test "drawing on a deck without saying so names the switch" {
+    let r = run<UnsaidDeck>(1, 0)
+    let p = r.picture(0.5)
+    assert p.things[0].at == vec3(1.0, 0.5, 0.0)
+    assert r.problem().contains("fn carries() -> bool { true }")
+}
+
+test "a bad deck is reported and does not take its neighbour with it" {
+    for deck in [Pose { at: vec3(std.f32.INFINITY, 0.0, 0.0) }, Pose { turn: Turn { x: std.f32.NAN } }] {
+        let p = Picture.new()
+        let eye = p.camera
+        p.carried(deck) { q => q.ball(UP, 0.25, rgb(0)) }
+        p.ball(RIGHT, 0.25, rgb(0))
+        assert p.mend(eye).contains("`carried`") && p.camera == eye && p.things.len() == 1
+        assert p.things[0].at == RIGHT
+    }
+}
+
+test "no rhythm list until a plant rides, and skipping a bad thing keeps the next plant's beat" {
+    let p = Picture.new()
+    p.add(Thing { shape: .Own(0), at: UP, sway: 0.3 })
+    p.carried(Pose {}) { q => q.ball(UP, 0.25, rgb(0)) }
+    assert p.rhythms.is_empty()
+    p.carried(pose(UP, Turn {})) { q =>
+        q.add(Thing { shape: .Own(0), at: AHEAD, sway: std.f32.NAN })
+        q.add(Thing { shape: .Own(0), at: RIGHT, sway: 0.12 })
+    }
+    let eye = p.camera
+    assert p.mend(eye).contains("sway")
+    assert p.things.len() == 3 && p.rhythm(0).is_none() && p.rhythm(2) == .Some(0.731)
+}
+
+priv fn on_board(mut p: Picture, line: Rope) {
+    let at = vec3(-0.7, 0.9, -1.3)
+    let turn = turn_about(RIGHT, 0.5)
+    let gold = rgb(0xFFCB67)
+    p.box(Vec3 {}, vec3(6.0, 0.25, 5.0), rgb(0x876340))
+    p.add(Thing { shape: .Model(1), at, turn, size: vec3(2.0, 1.0, 0.6) })
+    p.lamps.push(Lamp { at, color: gold, way: turn.apply(AHEAD), cone: 0.8 })
+    p.sprite(Sprite { at, tail: UP, look: .Smoke })
+    p.trail(line.points(), 0.04, gold, 1.0)
+    p.tether(End { at }, End { at: UP }, 0.02, gold, 1.0)
+    p.decal(Decal { at, turn, kind: .Footprint })
+    p.sign(Sign { at, turn, text: "port" })
+    p.screen(Screen { at, turn, camera: Camera { at: RIGHT } })
+    p.mirror(WallMirror { at, turn })
+    p.pool(Liquid { at, yaw: 0.2 })
+    p.warp(Warp { at })
+    p.label(at, 1.0, gold, "kettle")
+    p.bar_at(at, 2.0, 1.0, 0.5, gold)
+    p.arrow_to(ArrowTo { at })
+    p.debug_solid(block(at, UP).turned(turn).facing(0.3))
+    p.debug_ray(ray(at, AHEAD), 1.0, .Some(Hit { far: 0.5, at: at.plus(AHEAD.times(0.5)), normal: RIGHT }))
+    p.see = .Some(See { at })
+}
+
+priv fn in_eye(c: Camera, at: Vec3) -> Vec3 {
+    let v = at.minus(c.at)
+    vec3(v.dot(c.right()), v.dot(c.up), v.dot(c.ahead))
+}
+
+test "the same deck at rest and in motion agrees to a millimetre from a camera on it" {
+    let line = loose_rope(UP, vec3(1.0, 0.5, -2.0), 9)
+    line.step(RIGHT, [])
+    let still = Picture.new()
+    still.camera = camera(vec3(0.5, 1.6, 4.0), UP, 55.0)
+    on_board(mut still, line)
+    for i in 0..120u32 {
+        let time = i.to_f32() / 6.0
+        let turn = turn_about(UP, 0.3 * time).then(turn_about(AHEAD, 0.4 * time.sin())).then(turn_about(RIGHT, 0.6))
+        let deck = pose(vec3(3.0 * time, 110.0 + time.sin(), -time), turn)
+        let p = Picture.new()
+        let eye = still.camera
+        p.camera = Camera { at: deck.point(eye.at), ahead: turn.apply(eye.ahead), up: turn.apply(eye.up), ..eye }
+        p.carried(deck) { q => on_board(mut q, line) }
+        for k in 0..still.things.len() {
+            for pt in [Vec3 {}, UP, AHEAD, RIGHT] {
+                assert in_eye(eye, still.things[k].point(pt)).far_from(in_eye(p.camera, p.things[k].point(pt))) < 0.001
+            }
+        }
+        assert p.sprites.len() == 10
+        for k in 0..still.sprites.len() {
+            assert in_eye(eye, still.sprites[k].at).far_from(in_eye(p.camera, p.sprites[k].at)) < 0.001
+            assert in_eye(eye, still.sprites[k].tail).far_from(in_eye(p.camera, p.sprites[k].tail)) < 0.001
+        }
+        let at = in_eye(eye, still.lamps[0].at)
+        for v in [p.lamps[0].at, p.lines[0].from.at, p.decals[0].at, p.signs[0].at, p.screens[0].at,
+                p.mirrors[0].at, p.pools[0].at, p.warps[0].at, p.labels[0].at, p.bars[0].at, p.arrows[0].at,
+                p.debug_solids[0].middle, p.debug_rays[0].ray.from, (p.see ?? See { at: Vec3 {} }).at] {
+            assert at.far_from(in_eye(p.camera, v)) < 0.001
+        }
+        assert pose_near3(p.lines[0].to.at, deck.point(UP))
+        assert pose_near3(p.lamps[0].way, turn.apply(still.lamps[0].way))
+        assert pose_near3(p.screens[0].camera.at, deck.point(RIGHT))
+        assert pose_near3(p.screens[0].camera.up, turn.apply(UP))
+        assert p.pools[0].tilt is .Some(tilt) && pose_near3(tilt.apply(UP), turn.apply(UP))
+        assert pose_near3(p.debug_solids[0].turn.apply(UP), turn.apply(still.debug_solids[0].turn.apply(UP).turned(0.3)))
+        assert p.debug_rays[0].hit is .Some(h) && pose_near3(h.normal, turn.apply(RIGHT))
+        for t in [p.decals[0].turn, p.signs[0].turn, p.mirrors[0].turn, p.screens[0].turn] {
+            assert pose_near3(t.apply(UP), turn.apply(still.decals[0].turn.apply(UP)))
+        }
+    }
+}

@@ -15,7 +15,7 @@ priv const BACKDROP_LAYOUT: u32 = 259
 priv const MOST_WARPS: u32 = 64
 
 /// Share the instance buffer and culling with ordinary things, without writing depth or casting shadows.
-fn Painter.lenses(mut p: Painter, picture: kit.Picture, bending: [(u64, u32)], first: u32, mut bytes: std.bytes.Bytes,
+fn Painter.lenses<G: kit.Game>(mut p: Painter, picture: kit.Picture, bending: [(u64, u32)], first: u32, mut bytes: std.bytes.Bytes,
         mut blocks: Vec<Block>, mut whose: Vec<u64>, mut whose_mesh: Vec<u32>) -> Vec<Draw> {
     let draws: Vec<Draw> = []
     for (i, mesh) in bending {
@@ -24,7 +24,7 @@ fn Painter.lenses(mut p: Painter, picture: kit.Picture, bending: [(u64, u32)], f
         // This finish takes the place of metal in the instance.
         t.metal = t.refract.clamp(0.0, 1.0)
         // glass has no roughness of its own: 2 more there say that it is a flat sheet
-        if !thing_bytes_with(mut bytes, t, picture.camera.at, if t.thin { 1 } else { 0 }, 0.0, 0) { p.says("Glass on thing $i has a bad place, size, turn or glow. Use finite numbers.") ; continue }
+        if !thing_in<G>(mut bytes, t, picture, i, if t.thin { 1 } else { 0 }, 0.0, 0) { p.says("Glass on thing $i has a bad place, size, turn or glow. Use finite numbers.") ; continue }
         let blown = if p.blows[m] { wind_reach(picture.wind, t.sway) } else { 0.0 }
         blocks.push(blown_block(t, p.boxes[m], blown))
         whose.push(i)
@@ -41,7 +41,7 @@ fn Painter.prepare_glass(mut p: Painter) {
     p.out.layout(BACKDROP_LAYOUT, [.Texture, .Sampler, .Texture])
     p.out.shader(COPY_SHADER, COPY_LIGHT_WGSL)
     p.out.pipeline(COPY_LIGHT, render.Pipeline { shader: COPY_SHADER, layouts: [ONE_LAYOUT], targets: [.Rgba16Float], cull: 0 })
-    p.out.shader(BEND_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$REFRACT_WGSL$BEND_GLASS_WGSL")
+    p.send_shader(BEND_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$REFRACT_WGSL$BEND_GLASS_WGSL")
     let spec = render.Pipeline { shader: BEND_SHADER, layouts: [FRAME_LAYOUT, p.light.layout(), DEPTH_LAYOUT, BACKDROP_LAYOUT], slots: [corner_slot(), thing_slot()], targets: [.Rgba16Float], depth_write: false }
     p.out.pipeline(BEND_GLASS, spec)
     spec.cull = 0

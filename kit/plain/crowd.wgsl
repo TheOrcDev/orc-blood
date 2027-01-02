@@ -10,8 +10,21 @@ struct Walker {
   @location(2) uv: vec2f, @location(3) paint: vec4f, @location(4) shine: vec4f,
   @location(5) body: vec4f, @location(6) turn: vec4f, @location(7) look: vec4f,
 }
-fn rotated(p: vec3f, way: vec2f) -> vec3f {
-  return vec3f(p.x * way.y + p.z * way.x, p.y, p.z * way.y - p.x * way.x);
+// Four above the first component of a unit way means the whole group turns.
+// The first sample has the atlas sizes, the next two have the shared turn.
+const ON_DECK = false;
+fn crowd_turn(p: vec3f, way: vec2f, inverse: bool) -> vec3f {
+  if (!ON_DECK || way.x < 2.0) { return p; }
+  let xyz = vec3f(cycle[1].place.w, cycle[1].normal.w, cycle[2].place.w);
+  let w = cycle[2].normal.w;
+  return p + 2.0 * cross(xyz, cross(xyz, p) + select(w, -w, inverse) * p);
+}
+fn crowd_way(way: vec2f) -> vec2f {
+  return select(way, way - vec2f(4.0, 0.0), ON_DECK && way.x >= 2.0);
+}
+fn rotated(p: vec3f, encoded: vec2f) -> vec3f {
+  let way = crowd_way(encoded);
+  return crowd_turn(vec3f(p.x * way.y + p.z * way.x, p.y, p.z * way.y - p.x * way.x), encoded, false);
 }
 fn moment(w: Walker) -> Sample {
   let n = arrayLength(&cycle) / 16u;

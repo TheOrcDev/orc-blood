@@ -93,8 +93,8 @@ fn harm_plain(m: model.Model) -> u32 {
     one ?? 0
 }
 
-priv const ROW_AT: str = "select(vec2f(paint.a, shine.a), surface.xy, plain);"
-priv const ROW_OFF: str = "select(vec2f(paint.a, shine.a), vec2f(surface.x - 2.0 * floor(surface.x * 0.5), surface.y), plain);"
+priv const ROW_AT: str = "select(vec2f(paint.a, shine.a), vec2f(surface.x, tint.a), plain);"
+priv const ROW_OFF: str = "select(vec2f(paint.a, shine.a), vec2f(surface.x - 2.0 * floor(surface.x * 0.5), tint.a), plain);"
 /// The usual shader of things. In a game with harm it takes the row off the roughness, too: it draws what is harmed until the other one is there.
 fn Painter.thing_text(p: Painter) -> str { if p.harm_room.thing.is_empty() { THING_WGSL.clone() } else { p.harm_room.thing.clone() } }
 /// Before `Painter.model` gets the same one.
@@ -109,7 +109,7 @@ priv const HARM_CHANGES: [(str, str); 9] = [
     (SHINE_READ, ""),
     ("// mask varying", "@location(13) @interpolate(flat) harm: u32,"),
     // the number of its row stands in twos above its roughness
-    ("select(vec2f(paint.a, shine.a), surface.xy, plain);", "select(vec2f(paint.a, shine.a), vec2f(surface.x - 2.0 * floor(surface.x * 0.5), surface.y), plain);\n  out.harm = u32(surface.x * 0.5);"),
+    (ROW_AT, "select(vec2f(paint.a, shine.a), vec2f(surface.x - 2.0 * floor(surface.x * 0.5), tint.a), plain);\n  out.harm = u32(surface.x * 0.5);"),
     ("  // the last slope is taken, and", HARM_HIGH),
     ("  // the mirror's eye is as far", HARM_ON),
     // only the sun shines through ice: of a lamp there would be next to nothing, for some work with each

@@ -12,7 +12,7 @@ pub struct Person {
     pub color: Color = Color { r: 255, g: 255, b: 255 }
 }
 
-pub struct Crowd { pub kind: u64, pub people: Vec<Person> }
+pub struct Crowd { pub kind: u64, pub people: Vec<Person>, pub riding: Option<Pose> = .None }
 
 /// The number in Game.crowds and the people to show. The list belongs to this picture from here on.
 pub fn Picture.crowd(mut p: Picture, kind: u64, move people: Vec<Person>) {

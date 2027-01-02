@@ -1,0 +1,124 @@
+/// Draw a deck in its own metres. Turn the camera back into those metres too:
+/// a helper that leaves out distant things must see the same distances as the painter.
+namespace kit
+
+/// Draw in `here`'s axes. Append as usual, including directly to the lists.
+/// In `impl kit.Game` say `fn carries() -> bool { true }`.
+/// The camera and wind are the world's, seen from here. Set them before drawing.
+/// Scopes nest: an inner pose is relative to the outer one.
+///
+///     p.carried(deck) { q =>
+///         q.box(kit.Vec3 {}, kit.vec3(4.0, 0.2, 3.0), kit.rgb(0x98603A))
+///         q.lamp(kit.UP, kit.rgb(0xFFB050), 5.0, 1.0)
+///     }
+pub fn Picture.carried(mut p: Picture, here: Pose, draw: (mut Picture) -> ()) {
+    // Keep the starts on the stack. No second picture, copies of figures or
+    // changes to the ordinary drawing calls, even for a game with many decks.
+    p.on_deck = true
+    // A bad turn would otherwise become the identity when the painter tidies it.
+    let t = here.turn
+    if !here.at.is_finite() || !(t.x * t.x + t.y * t.y + t.z * t.z + t.w * t.w).is_finite() {
+        p.bad_deck = true
+        return
+    }
+    let here = pose(here.at, t)
+    let (things, lamps, sprites, lines) = (p.things.len(), p.lamps.len(), p.sprites.len(), p.lines.len())
+    let (actors, held, borne, riders) = (p.actors.len(), p.held.len(), p.borne.len(), p.actors_on.len())
+    let (flashes, panels, sweeps) = (p.sprites_on.len(), p.signs_on.len(), p.sweeps.len())
+    let (limbs, crowds, pools) = (p.limbs.len(), p.crowds.len(), p.pools.len())
+    let (decals, signs, screens, mirrors) = (p.decals.len(), p.signs.len(), p.screens.len(), p.mirrors.len())
+    let (warps, labels, bars, arrows) = (p.warps.len(), p.labels.len(), p.bars.len(), p.arrows.len())
+    let (solids, rays) = (p.debug_solids.len(), p.debug_rays.len())
+    let (eye, wind, see) = (p.camera, p.wind, p.see)
+    p.camera = Camera { at: here.unpoint(eye.at), ahead: here.turn.back().apply(eye.ahead), up: here.turn.back().apply(eye.up), ..eye }
+    p.wind.way = here.turn.back().apply(wind.way)
+    p.wind.space = .Some(if wind.space is .Some(outer) { outer.child(here) } else { here })
+    p.see = .None
+    draw(mut p)
+    p.camera = eye
+    p.wind = wind
+    p.see = if p.see is .Some(s) { .Some(See { at: here.point(s.at), ..s }) } else { see }
+
+    for i in things..p.things.len() {
+        if p.things[i].sway > 0.0 {
+            let at = p.things[i].at
+            p.rooted(i, at)
+        }
+        p.things[i].at = here.point(p.things[i].at)
+        p.things[i].turn = p.things[i].turn.then(here.turn)
+    }
+    for i in lamps..p.lamps.len() {
+        p.lamps[i].at = here.point(p.lamps[i].at)
+        p.lamps[i].way = here.turn.apply(p.lamps[i].way)
+    }
+    for i in sprites..p.sprites.len() {
+        p.sprites[i].at = here.point(p.sprites[i].at)
+        p.sprites[i].tail = here.point(p.sprites[i].tail)
+    }
+    for i in lines..p.lines.len() {
+        p.lines[i].from.ride(here)
+        p.lines[i].to.ride(here)
+    }
+
+    // Keep joint offsets, footprints, floors and aims in their own space.
+    // The painter turns the finished skeleton, before it looks up a hand.
+    for i in actors..p.actors.len() { p.actors[i].ride(here) }
+    for i in held..p.held.len() { p.held[i].by.ride(here) }
+    for i in borne..p.borne.len() { p.borne[i].by.ride(here) }
+    for i in riders..p.actors_on.len() {
+        p.actors_on[i].by.ride(here)
+        p.actors_on[i].carried.ride(here)
+    }
+    for i in flashes..p.sprites_on.len() { p.sprites_on[i].by.ride(here) }
+    for i in panels..p.signs_on.len() { p.signs_on[i].by.ride(here) }
+    for i in sweeps..p.sweeps.len() { p.sweeps[i].by.ride(here) }
+    for i in limbs..p.limbs.len() {
+        p.limbs[i].at = here.point(p.limbs[i].at)
+        p.limbs[i].turn = p.limbs[i].turn.then(here.turn)
+    }
+    for i in crowds..p.crowds.len() { p.crowds[i].riding = .Some(here.child(p.crowds[i].riding ?? Pose {})) }
+    for i in pools..p.pools.len() {
+        p.pools[i].at = here.point(p.pools[i].at)
+        p.pools[i].tilt = .Some((p.pools[i].tilt ?? Turn {}).then(here.turn).tidy())
+    }
+    for i in decals..p.decals.len() {
+        p.decals[i].at = here.point(p.decals[i].at)
+        p.decals[i].turn = p.decals[i].turn.then(here.turn)
+    }
+    for i in signs..p.signs.len() {
+        p.signs[i].at = here.point(p.signs[i].at)
+        p.signs[i].turn = p.signs[i].turn.then(here.turn)
+    }
+    for i in screens..p.screens.len() {
+        p.screens[i].at = here.point(p.screens[i].at)
+        p.screens[i].turn = p.screens[i].turn.then(here.turn)
+        let c = p.screens[i].camera
+        p.screens[i].camera = Camera { at: here.point(c.at), ahead: here.turn.apply(c.ahead), up: here.turn.apply(c.up), ..c }
+    }
+    for i in mirrors..p.mirrors.len() {
+        p.mirrors[i].at = here.point(p.mirrors[i].at)
+        p.mirrors[i].turn = p.mirrors[i].turn.then(here.turn)
+    }
+    for i in warps..p.warps.len() { p.warps[i].at = here.point(p.warps[i].at) }
+    for i in labels..p.labels.len() { p.labels[i].at = here.point(p.labels[i].at) }
+    for i in bars..p.bars.len() { p.bars[i].at = here.point(p.bars[i].at) }
+    for i in arrows..p.arrows.len() { p.arrows[i].at = here.point(p.arrows[i].at) }
+    for i in solids..p.debug_solids.len() {
+        let s = p.debug_solids[i]
+        p.debug_solids[i] = Solid { middle: here.point(s.middle), turn: s.turn.then(turn_about(UP, s.yaw)).then(here.turn), yaw: 0.0, ..s }
+    }
+    for i in rays..p.debug_rays.len() {
+        let r = p.debug_rays[i]
+        p.debug_rays[i].ray = Ray { from: here.point(r.ray.from), way: here.turn.apply(r.ray.way) }
+        if r.hit is .Some(h) { p.debug_rays[i].hit = .Some(Hit { at: here.point(h.at), normal: here.turn.apply(h.normal), ..h }) }
+    }
+}
+
+priv fn Actor.ride(mut a: Actor, here: Pose) { a.riding = .Some(here.child(a.riding ?? Pose {})) }
+
+priv fn End.ride(mut e: End, here: Pose) {
+    if std.mem.replace(mut e.by, .None) is .Some(a) {
+        a.ride(here)
+        e.by = .Some(move a)
+    } else { e.at = here.point(e.at) }
+}
