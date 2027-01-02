@@ -23,6 +23,7 @@ pub struct Surround {
     /// A turn that nobody ends with `done` is over after so many steps.
     pub longest: u32 = 300
     /// Only who is nearer than this gets a turn, metres, counted level: somebody a floor higher counts as near. `able` says that they can't.
+    /// Who waits in a ring further out than this gets none: for a crowd of more than about 90 raise it.
     pub reach: f32 = 8.0
     /// How far from the middle the nearest ring waits, and how much room each one has on it, metres. Who finds no room there waits further out.
     pub away: f32 = 3.0
