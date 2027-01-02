@@ -890,7 +890,7 @@ test('17. No thin triangle stands across a broken face, or single pixels along e
     for (const node of json.nodes) if (/^bit\./.test(node.name)) for (const part of json.meshes[node.mesh].primitives) {
       const at = readAccessor(json, bin, part.attributes.POSITION), ways = readAccessor(json, bin, part.attributes.NORMAL), order = readAccessor(json, bin, part.indices), three = (l, i) => [l[3 * i], l[3 * i + 1], l[3 * i + 2]];
       for (let i = 0; i < at.length; i++) outside = Math.max(outside, Math.abs(at[i]) - size[i % 3] / 2);
-      if (json.materials[part.material].name !== 'broken stone') continue;
+      if (part.material < json.materials.length - 3) continue;
       for (let i = 0; i < order.length; i += 3) {
         const [a, b, c] = [0, 1, 2].map((k) => three(at, order[i + k])), way = [0, 1, 2].map((k) => three(ways, order[i])[k] + three(ways, order[i + 1])[k] + three(ways, order[i + 2])[k]), [u, v] = [b.map((x, k) => x - a[k]), c.map((x, k) => x - a[k])];
         const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], long = Math.max(Math.hypot(...u), Math.hypot(...v), Math.hypot(...c.map((x, k) => x - b[k])));
