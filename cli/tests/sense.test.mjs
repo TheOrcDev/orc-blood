@@ -8,6 +8,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
+import { held } from '../lib/held.mjs';
 import { covers } from '../lib/leaves.mjs';
 import { IN_LIGHT, IN_SUN, SUN, lightOf, standsOut, sunAt } from '../lib/light.mjs';
 import { markOf, swaying } from '../lib/wind.mjs';
@@ -221,6 +222,56 @@ test('a figure is as its joints bend it, and a box only where no drawing shows i
   // the eye in its box: who plays, seen through their own eyes
   actors[0].bounds = [[-1, -1, -1], [1, 1, 1]];
   assert.equal(see(reader).all.length, 0);
+});
+test('what keeps its place by a joint that tilts is held, and nothing else is', () => {
+  // [about x, about y, metres to the right]; the file of the figure is in centimetres
+  const turned = ([x, y, right], size = 1) => { const [a, b, c, d] = [Math.cos(x), Math.sin(x), Math.cos(y), Math.sin(y)]; return [c * size, d * b * size, d * a * size, right, 0, a * size, -b * size, 0, -d * size, c * b * size, c * a * size, -4]; };
+  const times = (a, b) => [0, 4, 8].flatMap((r) => [0, 1, 2, 3].map((k) => a[r] * b[k] + a[r + 1] * b[4 + k] + a[r + 2] * b[8 + k] + (k === 3 ? a[r + 3] : 0)));
+  const skin = new DataView(new ArrayBuffer(24)), still = [0, 0, 0];
+  for (const k of [0, 1]) { skin.setUint8(k * 12, k); skin.setUint16(k * 12 + 4, 65535, true); }
+  const inHand = [100, 0, 0, 5, 0, 100, 0, -6, 0, 0, 100, 1];
+  // one look: how hip and hand stand, and where the thing is
+  const look = (kept, hip, hand, rows) => {
+    const joints = new Float32Array([...Array(12).fill(0), ...turned(hip, 0.01), ...turned(hand, 0.01)]), reader = { buffers: new Map([[CREW + 1, new Uint8Array(joints.buffer)], [5, new Uint8Array(skin.buffer)]]) };
+    const things = [{ k: 3, parts: [{ rows: [...STAND], draw: { body: true, crew: { skin: 5, first: 1, lo: [hand[2] - 0.5, -1, -4.5], hi: [hand[2] + 0.5, 1, -3.5] } } }] }, { k: 8, parts: [{ rows, draw: { corners: 1, from: 0 } }] }];
+    return [...held(reader, things, kept)];
+  }, STAND = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -4], by = (hand) => times(turned(hand, 0.01), inHand);
+  const kept = new Map(), swung = [0.5, 0.2, 0.3];
+  assert.deepEqual(look(kept, still, still, by(still)), [], 'one look alone says nothing');
+  assert.deepEqual(look(kept, still, still, by(still)), [], 'nor does the same pose twice');
+  assert.deepEqual(look(kept, still, swung, by(swung)), [[8, 3]]);
+  assert.deepEqual(look(kept, still, still, by(still)), [[8, 3]], 'proved once it stays so');
+  assert.deepEqual(look(kept, still, swung, by(still)), [], 'let go it stays where it was');
+  // a crate on a lift, and on a cart that turns, beside somebody who stands still
+  for (const rides of [[0, 0, 2], [0, 1.2, 0.4]]) { const on = new Map(); look(on, still, still, by(still)); assert.deepEqual(look(on, rides, rides, by(rides)), [], `${rides}`); }
+  // what lies there while the hand swings by, and what is farther away than an arm
+  const lies = new Map(), far = times(turned(still, 0.01), [100, 0, 0, 400, 0, 100, 0, 0, 0, 0, 100, 0]), farToo = times(turned(swung, 0.01), [100, 0, 0, 400, 0, 100, 0, 0, 0, 0, 100, 0]);
+  look(lies, still, still, by(still)); assert.deepEqual(look(lies, still, swung, by(still)), []);
+  look(lies, still, still, far); assert.deepEqual(look(lies, still, swung, farToo), []);
+});
+test('who holds something is named only when one sees them, and what is held needs nothing under it', async () => {
+  const s = new Session(room, module, { seed: 1 });
+  await moment(s);
+  const key = s.view.now.find((g) => g.name === 'key'), lever = s.view.now.find((g) => g.name === 'rusty lever'), row = () => gather(s).inSight.find((t) => t.name === 'key');
+  assert.equal(row().on, undefined);
+  key.by = lever;
+  assert.deepEqual(row().on, [{ name: 'rusty lever', many: 1 }]);
+  assert.match(inWords(gather(s)).join('\n'), /\n {2}key .*held or worn by rusty lever/);
+  // a second key that nobody holds
+  s.view.now.push({ ...key, by: undefined, far: key.far + 1 });
+  assert.match(inWords(gather(s)).join('\n'), /\n {2}key x2 .*1 held or worn by rusty lever/);
+  s.view.now.pop();
+  // it hangs in the air
+  key.low = [{ gap: 0.7, k: [...lever.ks][0] }];
+  const air = () => gather(s, 1000).odd.some((o) => o.what === 'nothing under it' && o.name === 'key');
+  assert.equal(air(), false);
+  key.by = undefined;
+  assert.equal(air(), true);
+  key.by = lever;
+  s.view.now = s.view.now.filter((g) => g !== lever);
+  assert.equal(row().on, undefined);
+  assert.equal(air(), false);
+  assert.doesNotMatch(inWords(gather(s)).join('\n'), /held or worn/);
 });
 test('marks, signs and what a monitor shows are named, for they can\'t be read', () => {
   const words = (...all) => new Uint8Array(Uint32Array.from(all.flatMap(([op, ...more]) => [op, more.length, ...more])).buffer);
