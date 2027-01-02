@@ -42,6 +42,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `patrol.blood` | A guard that walks a list of stops and waits at each | `kit.patrol([gate, well], 60)`, `g.round.goal()`, `g.round.step(there)`, `g.ways.lead_to(goal)`, `g.ways.far(at).is_none()` then `g.round.skip()`, `g.round.resume(from)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
+| `wall_run.blood` | Running along a wall. The jump off it is `kit.wall_jump` | `kit.wall_run()`, `run.step(mut hero, want, level)` after `hero.step` and before the step of the wall jump, `run.began`, `run.side`, `run.active()`, `run.along()`, `run.share()`, `run.lean(camera, p.between, p.calm)` |
 | `flight.blood` | Bursts in the air, a jet with fuel, a parachute, a wingsuit and a drone | `kit.BoostPack`, `kit.boost_pack(2)`, `boost.step(mut hero, i.pressed(JUMP), want)`, `boost.charges`, `kit.Jetpack`, `kit.jetpack(3.5)`, `pack.step(mut hero, i.holds(BOOST), want)`, `pack.thrusting`, `pack.fuel.share()`, `kit.Glider`, `kit.parachute()`, `kit.wingsuit()`, `wings.step(mut hero, steer, pull, wind, level)`, `wings.step_on`, `wings.seen_turn(between)`, `kit.Drone`, `kit.drone(at)`, `eye.step(right, ahead, rise, look_x, look_y, level)`, `eye.step_on`, `eye.camera(between, 60.0)`, `eye.out_of_range` |
 | `heap.blood` | Boxes that fall, tip, slide, stack and come to rest | `let h = kit.heap(300)`, `h.add(at, kit.Turn {}, size, 600.0)`, `h.free([crate])`, `h.step()`, `h.pose(crate, p.between)` |
 | `wreck.blood` | Things that crack and break where they are struck: clay, glass, stone, wood | `let w = kit.wreck(200)`, `let vases = w.kind(vase_bits(), .File(0))`, `w.stand(vases, at, kit.Turn {}, .Floor)`, `w.strike(at, way, 40.0)`, `w.step()`, `w.news`, `p.wreck(w)`; pieces from `orc crack` |
@@ -821,6 +822,25 @@ A pull adds a share of the whole stroke. Use `handle.pull(1.0)` to open all the 
 Say `fn depth_of_field() -> bool { true }` in `impl kit.Game` to prepare the shader before the first picture. In `draw`, set `p.sharp_at = 0.46` for a thing held 46 cm ahead of the camera. The room behind it goes soft. Use the distance along the view in metres, or 0 for a sharp view throughout. The effect uses the depth of solid surfaces. Glass and sparks have no depth of their own. Words stay clear.
 
 Keep `view: kit.Inspect` in the game. Start with `kit.inspect(0.5, true)`. Weight runs from 0 for light to 1 for heavy. Set the second argument for flat things to tip them a little away from the light. Call `g.view.step(i.now, i.holds(TURN), i.pressed(HOME))` each step. Use `.Look` for the mouse. Turn while held and use the wheel to zoom. Home puts it back by the short way. In draw, `let (turn, zoom) = g.view.seen(p.between, p.calm)` gives the turn relative to the camera and the scale from 0.5 to 2.6. Place the thing ahead of `p.camera.at` and turn it by `turn.then(p.camera.turned_as())`. While holding it, leave the look out of the camera's step or the room will turn too.
+
+### Running along a wall
+
+Whoever jumps beside an upright wall and is fast along it runs on it for about a second. `kit.WallJump` is the jump off it, to the next wall.
+
+```blood
+// in the struct `run: kit.WallRun, off_walls: kit.WallJump`, and in `start`
+run: kit.wall_run(), off_walls: kit.wall_jump(),
+
+// in `step`, in this order, with the same `want` as the hero
+g.hero.step(want, i.pressed(JUMP), i.holds(JUMP), g.level)
+let _ = g.run.step(mut g.hero, want, g.level)
+if g.off_walls.step(mut g.hero, i.pressed(JUMP), g.level) { s.play(.Jump, kit.How {}) }
+
+// in `draw`: the picture leans a little away from the wall
+p.camera = g.run.lean(g.eye.seen(p.between, p.calm), p.between, p.calm)
+```
+
+It begins by itself, from 3 m/s along the wall and 0.6 m above the ground, and ends with its time, with the wall, with a jump, or when one stops wanting to go that way. The wall one comes from doesn't count again before the ground or another wall, and two in one line are the same one: along a fence with a gap there is one run, not two. A run carries higher than a jump: with the walker's own numbers 1.7 m along a whole wall, and up to 2.2 m where the wall begins in the middle of the jump, in place of 1.3 m. Who falls faster than 10 m/s falls past. `lasts`, `speed` and `falls` are for the game to set. `run.side` says where the wall is, 1 right and -1 left: for the figure's clip, with `run.along()` for the way it faces. In the air the walker follows the stick, so to get from wall to wall one has to steer over. It knows solids, not triangles of a collider.
 
 ## Doors, things to take, people
 A game with a key for "use" says the same thing in three places: what the key does, what the hint promises, and what `orc sense` tells. Write it once. One function of the game lists what is here and what one can do with it now; `kit.Focus` chooses the one that is meant, and all three go by that.
