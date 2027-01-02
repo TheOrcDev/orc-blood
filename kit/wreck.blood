@@ -772,9 +772,9 @@ priv fn Wreck.let_go(mut w: Wreck, thing: u32, at: Vec3, way: Vec3, joules: f32)
         } else if glass {
             // a pane never comes down standing: what gets loose tips out of it at once, or it would stand on its edge for a second
             let to = w.tips_to(part, way)
-            // a small one whirls, a big one turns slowly; and each goes round in its own plane as well, and turns one side to the front: only so does a sun that stands aside
+            // a small one whirls, a big one turns more slowly, but is over on its back before it is down; and each goes round in its own plane as well, and turns one side to the front: only so does a sun that stands aside
             // flash in some of them
-            let quick = (0.16 / w.heap.parts[part].half.length().max(0.03)).clamp(0.7, 2.4)
+            let quick = (0.16 / w.heap.parts[part].half.length().max(0.03)).clamp(1.3, 2.4)
             (to.times(tipping.range_f32(0.25, 0.80)), UP.cross(to).times(tipping.range_f32(1.6, 4.2) * quick).plus(to.times(tipping.range_f32(-2.6, 2.6) * quick)).plus(UP.times(tipping.range_f32(-2.8, 2.8) * quick)))
         } else if joules > 0.0 && w.cut(thing).stuff == .Wood && all < 12.0 {
             // a long strip knocked out of a door doesn't drop upright as if in a guide: its foot or its head goes first, and it leans to one side
