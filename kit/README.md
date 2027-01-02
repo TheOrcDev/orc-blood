@@ -16,6 +16,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `turn_to_eye.blood` | The turn that shows a thing's front to the camera | `kit.turn_to_eye(at, p.camera)` for a tree, `kit.turn_to_eye(at, p.camera, false)` for a name plate seen from above. Only for drawing. For a flat thing, `casts: false`. |
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.first_where(level, 50.0, { (k, s) => s.surface.tag != 2 })`, `ray.all(level, 80.0)`, `ray.all_spans(level, 80.0)`, `ray.at_height(0.0)`, `ray.at_plane(point, normal)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)`, `ray.all_balls(0.1, level, 0.5)` |
 | `pose.blood` | Place and turn of a group, with no size | `kit.pose(at, turn)`, `here.point(local)`, `here.unpoint(world)`, `here.child(part)`, `a.mix(b, k)`. Write the parts once around their own middle and put the group wherever you want. |
+| `carrier.blood` | Walk and jump inside a moving frame | `let deck = kit.carrier(first)`, `deck.step(next)`, `deck.before()`, `deck.now()`, `deck.seen(p.between)`, `deck.velocity(local)`, `deck.slant()`, `deck.leave(mut hero)`, `deck.meets(hero, rock)`, `deck.board(mut hero)`. See [the ferry](example/ferry/). |
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.all(level, 80.0)`, `ray.all_spans(level, 80.0)`, `ray.at_height(0.0)`, `ray.at_plane(point, normal)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)`, `ray.all_balls(0.1, level, 0.5)` |
 | `overlaps.blood` | All solids that a ball touches, and how far | `for o in kit.overlaps(bomb.at, 5.0, g.crates) { let much = 1.0 - (o.far / 5.0).clamp(0.0, 1.0) ; g.hurt(o.which, much * 80.0) }`. One pass through the list, for a bang or a few magnets. Walls don't shield: cast a `kit.ray` to `o.at`. |
 | `dungeon.blood` | Connected rooms, doors, corridors and spawn points from a seed | `let d = kit.dungeon(seed, kit.Plan {})`, `d.solids()`, `d.rooms[d.start].middle` |
@@ -247,6 +248,15 @@ for line in g.heard.lines() {
     y += 4.5
 }
 ```
+
+## On a moving deck
+Keep the walker, room, triangle ground and camera in the deck's own metres while aboard. Start with `kit.carrier(first_pose)` at rest. Call `deck.step(next_pose)` **once per rules step**, even at a stop. A teleport starts a fresh carrier. Put the picture at `deck.seen(p.between)`; never round-trip the walker through the world to carry it.
+
+`deck.leave(mut hero)` maps feet and velocity into the world, including the speed of the point underfoot. `deck.board(mut hero)` does the inverse. Both forget contact with the old solids, so step the walker against the new ground next. Keep one carrier per traveller: undoing the last crossing before either moves restores even the old contact and the low bits of its place. After a real trip, world `f32` precision applies. On a jump **within** the deck, stay aboard. On a jump **off** it, a walker still steers towards its wish in the air: set `hero.steer.air_grip` to zero for a free flight.
+
+`deck.meets(hero, rock)` checks a descending world walker's next step against a `Ground` in deck space. For a ladder or a doorway decide when to cross in the game. `deck.velocity(local)` gives world m/s, including the turn. `deck.slant()` gives the extra downhill acceleration in deck metres per second squared, not a second downward pull.
+
+`step`, `board` and `leave` return false on refusal. Report `deck.problem()` in the game: the first error stays, including a bad start or speed query. Replace the carrier after correcting its inputs.
 
 ## Sight in the dark
 

@@ -1,0 +1,133 @@
+namespace kit
+
+priv fn ship_pose(t: u32) -> Pose {
+    let phase = t.to_f32() * std.f32.TAU / 480.0
+    pose(vec3(100000.0, 110.0 + 1.5 * phase.sin(), -t.to_f32() / 12.0),
+        turn_about(AHEAD, degrees(8.0) * phase.cos()))
+}
+
+test "a minute on local triangle ground at 100 km has less than a millimetre of drift" {
+    let .Some(rock) = heightfield(vec3(-10.0, 0.0, -10.0), 20.0, 2, 2, [0.0, 0.0, 0.0, 0.0], Surface { tag: 7 }) else { assert false ; return }
+    let ship = carrier(ship_pose(0))
+    let start = vec3(1.2345, 0.0, -2.3456)
+    let w = walker(start)
+    for i in 1..=3600u32 {
+        assert ship.step(ship_pose(i))
+        w.step_on(Vec3 {}, false, false, [], rock)
+        assert w.on_ground()
+        assert w.ground_surface.tag == 7
+        assert w.at.far_from(start) < 0.001
+        assert ship.now().point(w.at).far_from(ship_pose(i).point(start)) < 0.001
+    }
+    assert ship.problem().is_empty()
+}
+
+test "at five metres a second a jump lands on its mark; leaving gives that speed to the jumper" {
+    let deck = [block(vec3(0.0, -0.5, 0.0), vec3(10.0, 1.0, 10.0))]
+    let ship = carrier(Pose {})
+    let w = walker(RIGHT)
+    w.step(Vec3 {}, false, false, deck)
+    assert w.on_ground()
+    let landed = 0u32
+    for i in 1..=90u32 {
+        assert ship.step(pose(AHEAD.times(i.to_f32() / 12.0), Turn {}))
+        w.step(Vec3 {}, i == 1, true, deck)
+        if i == 1 {
+            let off = w
+            assert ship.leave(mut off)
+            assert off.steer.velocity.y == w.steer.velocity.y
+            assert off.steer.velocity.y > 0.0
+            assert off.steer.velocity.z == -5.0
+            assert off.at == ship.now().point(w.at)
+        }
+        if w.on_ground() { landed = i ; break }
+    }
+    assert landed > 30
+    assert w.at.far_from(RIGHT) < 0.0001
+    assert ship.now().point(w.at).z < -2.5
+}
+
+test "rotation contributes the point's velocity, not the centre's, also far from zero" {
+    let origin = RIGHT.times(100000.0)
+    let c = carrier(pose(origin, Turn {}))
+    assert c.velocity(RIGHT) == Vec3 {}
+    assert c.step(pose(origin.plus(UP), turn_about(UP, std.f32.HALF_PI)))
+    assert c.velocity(RIGHT).far_from(vec3(-60.0, 60.0, -60.0)) < 0.0001
+    assert c.before().at == origin
+    assert c.seen(0.5).at == origin.plus(UP.times(0.5))
+    assert c.seen(0.5).turn.apply(RIGHT).far_from(RIGHT.plus(AHEAD).unit()) < 0.0001
+    assert c.slant() == Vec3 {}
+    assert c.step(pose(origin, turn_about(AHEAD, degrees(30.0))))
+    assert c.slant().far_from(RIGHT.times(4.905)) < 0.0001
+}
+
+test "undoing a crossing on the same tick restores even the ground number at 100 km" {
+    let c = carrier(ship_pose(0))
+    assert c.step(ship_pose(1))
+    let deck = [block(vec3(0.0, -0.5, 0.0), vec3(12.0, 1.0, 12.0))]
+    let w = walker(vec3(0.12345, 0.0, -0.23456))
+    w.step(RIGHT, false, false, deck)
+    let before = w
+    assert before.on_ground()
+    assert c.leave(mut w)
+    assert !w.on_ground()
+    assert c.board(mut w)
+    assert before == w
+}
+
+test "boarding and leaving independently preserve motion in a rotating frame" {
+    let old = pose(vec3(3.0, 1.0, -7.0), turn_about(RIGHT, 0.17))
+    let now = pose(vec3(3.0, 1.04, -7.05), turn_about(RIGHT, 0.19))
+    let c = carrier(old)
+    assert c.step(now)
+    let twin = c
+    let w = walker(vec3(1.0, 0.1, -4.0))
+    w.steer.velocity = vec3(2.3, 1.2, -1.7)
+    let initial = w
+    let by = now.point(w.at).minus(old.point(w.at)).times(60.0)
+    let expect = now.turn.apply(w.steer.velocity).plus(by)
+    assert c.leave(mut w)
+    assert w.steer.velocity.far_from(expect) < 0.0001
+    assert twin.board(mut w)
+    assert w.at.far_from(initial.at) < 0.0001
+    assert w.steer.velocity.far_from(initial.steer.velocity) < 0.0001
+    // Changing velocity after boarding isn't an undo.
+    w.steer.velocity = Vec3 {}
+    assert twin.leave(mut w)
+    assert w.steer.velocity.far_from(by) < 0.0001
+}
+
+test "a descending walker meets a moving heightfield only over its deck" {
+    let .Some(deck) = heightfield(vec3(-2.0, 0.0, -2.0), 4.0, 2, 2, [0.0, 0.0, 0.0, 0.0], Surface {}) else { assert false ; return }
+    let c = carrier(Pose {})
+    assert c.step(pose(UP.times(0.1), Turn {}))
+    let w = walker(UP.times(0.14))
+    assert c.meets(w, deck)
+    w.steer.velocity = UP.times(7.0)
+    assert !c.meets(w, deck)
+    w.steer.velocity = Vec3 {}
+    w.at.x = 8.0
+    assert !c.meets(w, deck)
+}
+
+test "bad carrier numbers are refused with a cause and never change a good pose or walker" {
+    for bad in [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY] {
+        let c = carrier(ship_pose(0))
+        let before = c.now()
+        assert !c.step(Pose { at: vec3(bad, 0.0, 0.0) })
+        assert c.problem().contains("place")
+        assert c.now() == before
+        let turn = carrier(Pose { turn: Turn { y: bad } })
+        assert turn.problem().contains("turn")
+        let p = carrier(Pose {})
+        let _ = p.velocity(vec3(0.0, bad, 0.0))
+        assert p.problem().contains("speed")
+        let w = walker(UP)
+        w.steer.velocity.x = bad
+        let fresh = carrier(ship_pose(1))
+        assert !fresh.board(mut w)
+        assert w.at == UP
+        assert fresh.problem().contains("walker")
+    }
+    assert carrier(Pose { turn: Turn { w: 0.0 } }).problem().contains("turn")
+}
