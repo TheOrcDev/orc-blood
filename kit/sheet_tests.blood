@@ -86,3 +86,9 @@ test "a sprite of a sheet that isn't named, or of a clip that isn't there, is le
     let none = Picture.new()
     assert none.mend_flat([sheet("a.png", 0, 8, 8.0)]).contains("cells of 0 by 8")
 }
+test "pixels keeps a sheet's points square, and the rest of it as it was" {
+    let s = sheet("orc.png", 16, 24, 20.0).clip("walk", 2, [5, 5])
+    assert !s.sharp()
+    let p = s.pixels()
+    assert p.sharp() && p.file() == "orc.png" && p.cell("walk", 5) == 3 && p.cell_size() == (16u32, 24u32)
+}

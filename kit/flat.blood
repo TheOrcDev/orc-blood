@@ -18,8 +18,20 @@ priv const FLAT_LENS: f32 = 50.0
 pub struct FlatCamera {
     pub at: Vec3 = Vec3 {}
     pub high: f32 = 9.0
-    /// Points from top to bottom, for sharp pixels. 0: as many as the window has.
+    /// Points from top to bottom, for sharp pixels: so many rows, each point enlarged by the largest whole number that fits the window. A window
+    /// that is left over shows a little more of the world, never a stretched point. 0: as many as the window has.
     pub rows: u32 = 0
+    /// A view that shows nothing beyond a map: `inside: .Some(kit.FlatLimits { low: kit.vec3(0.0, 0.0, 0.0), top: kit.vec3(64.0, 18.0, 0.0) })`.
+    /// Where the map is smaller than the view, the view shows its middle. Only the painter knows how wide the window is, so `at` stays as it
+    /// is and the view is moved when it is drawn.
+    pub inside: Option<FlatLimits> = .None
+}
+
+/// Where a flat view may go: from the lower left corner to the upper right one.
+@derive(Copy, Eq, Show)
+pub struct FlatLimits {
+    pub low: Vec3 = Vec3 {}
+    pub top: Vec3 = Vec3 {}
 }
 
 /// Pictures that move together. The first layer is drawn first, at the back.
@@ -72,9 +84,66 @@ pub struct Flat {
 
 pub fn Flat.add(mut f: Flat, sprite: FlatSprite) { f.sprites.push(sprite) }
 
-/// Between two cameras, for pictures between two steps. `rows` is that of `b`.
+/// Between two cameras, for pictures between two steps. `rows` and `inside` are those of `b`.
 pub fn FlatCamera.mix(a: FlatCamera, b: FlatCamera, k: f32) -> FlatCamera {
-    FlatCamera { at: a.at.mix(b.at, k), high: a.high + (b.high - a.high) * k, rows: b.rows }
+    FlatCamera { at: a.at.mix(b.at, k), high: a.high + (b.high - a.high) * k, ..b }
+}
+/// What a flat camera shows in a window of so many points: for the painter and the tools, which know the window. A game doesn't need it.
+@derive(Copy, Eq, Show)
+pub struct FlatView {
+    /// The view as the window shows it: its middle, moved inside the limits of `inside` and onto whole points, and as many metres from
+    /// the lower edge to the upper one as the window has room for.
+    pub camera: FlatCamera
+    /// Metres from one drawn point to the next.
+    pub grid: f32
+    /// Points of the window that one drawn point is wide and high.
+    pub size: u32
+    /// The point of the window, from its top left, where the middle of the camera lies.
+    pub mid_x: u32
+    pub mid_y: u32
+    /// The window's points.
+    pub wide: u32
+    pub high: u32
+    priv metres: f64
+    /// Where the middle of the camera lies, in drawn points: whole numbers.
+    priv x: f64
+    priv y: f64
+}
+/// A whole number from `low` to `top`, as near to `v` as it can be. Where the room is too small, the one nearest to its middle.
+priv fn kept_whole(v: f64, low: f64, top: f64) -> f64 {
+    // a millionth of a point, for metres that are whole drawn points and come out a little less
+    let (a, b) = ((low - 0.000001).ceil(), (top + 0.000001).floor())
+    if a > b { ((low + top) * 0.5).round() } else { v.round().max(a).min(b) }
+}
+/// How the view is drawn in a window of `wide` by `high` points. The camera's middle goes onto whole drawn points, and so does every picture
+/// in `points`, so that figures and the ground move by a point at the same time and nothing trembles against the ground.
+pub fn FlatCamera.seen_in(c: FlatCamera, wide: u32, high: u32) -> FlatView {
+    let (w, h) = (std.num.max(wide, 1), std.num.max(high, 1))
+    let size = if c.rows > 0 { std.num.max(h / c.rows, 1) } else { 1 }
+    let tall = if c.high > 0.0 && whole(c.high) { c.high } else { 9.0 }
+    let grid = tall.to_f64() / (if c.rows > 0 { c.rows } else { h }).to_f64()
+    let (mx, my) = (w / 2, h / 2)
+    let n = size.to_f64()
+    // drawn points from the camera's middle to the left, right, upper and lower edges of the window
+    let (left, right, up, down) = (mx.to_f64() / n, (w - mx).to_f64() / n, my.to_f64() / n, (h - my).to_f64() / n)
+    let (x, y) = (c.at.x.to_f64() / grid, c.at.y.to_f64() / grid)
+    if c.inside is .Some(l) {
+        let (low, top) = (vec3(l.low.x.min(l.top.x), l.low.y.min(l.top.y), 0.0), vec3(l.low.x.max(l.top.x), l.low.y.max(l.top.y), 0.0))
+        x = kept_whole(x, low.x.to_f64() / grid + left, top.x.to_f64() / grid - right)
+        y = kept_whole(y, low.y.to_f64() / grid + down, top.y.to_f64() / grid - up)
+    } else {
+        x = x.round()
+        y = y.round()
+    }
+    // the middle of the window, which lies half a point beside that of the camera when the window has an odd number of points
+    let (cx, cy) = ((x + (w.to_f64() * 0.5 - mx.to_f64()) / n) * grid, (y - (h.to_f64() * 0.5 - my.to_f64()) / n) * grid)
+    let camera = FlatCamera { at: vec3(cx.to_f32(), cy.to_f32(), 0.0), high: (h.to_f64() / n * grid).to_f32(), rows: c.rows }
+    FlatView { camera, grid: grid.to_f32(), size, mid_x: mx, mid_y: my, wide: w, high: h, metres: grid, x, y }
+}
+/// A place in drawn points, right and up from the camera's middle. Not rounded: the painter rounds where a picture's edge falls.
+pub fn FlatView.points(v: FlatView, at: Vec3) -> (f32, f32) {
+    let g = v.metres
+    ((at.x.to_f64() / g - v.x).to_f32(), (at.y.to_f64() / g - v.y).to_f32())
 }
 /// How far the camera of `as_camera` stands in front of z 0.
 priv fn FlatCamera.away(c: FlatCamera) -> f32 { c.high * 0.5 / (degrees(FLAT_LENS) * 0.5).tan() }
@@ -124,6 +193,10 @@ fn Picture.mend_flat(mut p: Picture, sheets: [Sheet]) -> str {
     if !(c.high > 0.0 && whole(c.high)) {
         complain(mut why, "The flat camera's `high` is ${c.high}. It is how many metres the view shows from its lower edge to its upper one, above 0.")
         p.flat.camera.high = 9.0
+    }
+    if c.inside is .Some(l) && !(whole3(l.low) && whole3(l.top)) {
+        complain(mut why, "The flat camera is kept `inside` ${say(l.low)} and ${say(l.top)}. $WHY")
+        p.flat.camera.inside = .None
     }
     for sheet in sheets { complain(mut why, sheet.odd()) }
     for l in mut p.flat.layers {

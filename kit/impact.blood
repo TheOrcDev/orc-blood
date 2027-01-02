@@ -95,12 +95,26 @@ pub fn Impact.between(h: Impact, p: Picture) -> f32 { if h.stood { 1.0 } else { 
 /// everything would tremble between that step and the one before. It holds it for a player who wants less motion, too, and only the shake is left out.
 pub fn Impact.seen(h: Impact, camera: Camera, mut p: Picture) -> Camera {
     p.between = h.between(p)
-    if p.calm { return camera }
-    let left = h.left() * (if h.shakes.is_finite() { h.shakes.clamp(0.0, 3.0) } else { 1.0 })
+    let left = h.shaking(p)
     if left <= 0.0 { return camera }
     // by an angle and not by metres: so it is the same from near and from far, and through every lens
     let much = SHAKE * camera.lens * left
     let t = h.gone.to_f32() + p.between
     let turn = turn_about(camera.up, (t * 1.9).sin() * much).then(turn_about(camera.right(), (t * 2.7 + 0.8).sin() * much))
     Camera { ahead: turn.apply(camera.ahead), up: turn.apply(camera.up), ..camera }
+}
+/// How much it shakes in this picture, with `shakes` and a player who wants less motion.
+priv fn Impact.shaking(h: Impact, p: Picture) -> f32 {
+    if p.calm { return 0.0 }
+    h.left() * (if h.shakes.is_finite() { h.shakes.clamp(0.0, 3.0) } else { 1.0 })
+}
+/// The same for a flat game: `p.flat.camera = g.hit.seen_flat(kit.FlatCamera { at, high: 9.0 }, mut p)`, before anything that moves. It shakes
+/// by the same part of the picture's height as `seen` does.
+pub fn Impact.seen_flat(h: Impact, camera: FlatCamera, mut p: Picture) -> FlatCamera {
+    p.between = h.between(p)
+    let left = h.shaking(p)
+    if left <= 0.0 { return camera }
+    let much = SHAKE * camera.high * left
+    let t = h.gone.to_f32() + p.between
+    FlatCamera { at: camera.at.plus(vec3((t * 1.9).sin() * much, (t * 2.7 + 0.8).sin() * much, 0.0)), ..camera }
 }

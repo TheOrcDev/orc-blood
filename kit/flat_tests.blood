@@ -89,3 +89,77 @@ test "in a flat game the camera is the flat view's, step by step" {
     assert r.problem().is_empty() && p.camera == p.flat.camera.as_camera() && p.camera.at.x == 0.5 && r.eye().at.y == 2.0
     assert Game.sheets<Side>()[0].file() == "hero.png"
 }
+test "with rows a drawn point is the largest whole number of window points that fits, and what is left over shows more" {
+    let c = FlatCamera { high: 9.0, rows: 180 }
+    let v = c.seen_in(1280, 720)
+    assert v.size == 4 && v.grid == 0.05 && v.camera.high == 9.0 && v.mid_x == 640 && v.mid_y == 360
+    // 768 points are 192 rows of 4, 9.6 metres; 1366 points are 341.5 drawn points across
+    let v = c.seen_in(1366, 768)
+    assert v.size == 4 && (v.camera.high - 9.6).abs() < 0.0001 && v.mid_x == 683 && v.camera.at == (Vec3 {})
+    // an odd window: its middle lies half a point to the right of and below the camera's
+    let v = c.seen_in(1281, 721)
+    assert v.size == 4 && v.mid_x == 640 && v.mid_y == 360 && (v.camera.at.x - 0.00625).abs() < 0.00001 && (v.camera.at.y + 0.00625).abs() < 0.00001
+    // a narrow phone, and a window smaller than the rows: a point stays a point and shows less
+    let v = c.seen_in(390, 844)
+    assert v.size == 4 && (v.camera.high - 10.55).abs() < 0.0001
+    let v = c.seen_in(160, 100)
+    assert v.size == 1 && (v.camera.high - 5.0).abs() < 0.0001
+    // without rows a drawn point is one of the window
+    let v = FlatCamera { high: 9.0 }.seen_in(320, 180)
+    assert v.size == 1 && v.grid == 0.05 && v.camera.high == 9.0 && v.wide == 320 && v.high == 180
+}
+test "the camera's middle goes onto whole drawn points, and places are counted from it" {
+    let v = FlatCamera { at: vec3(0.03, -0.07, 0.0), high: 9.0 }.seen_in(320, 180)
+    assert (v.camera.at.x - 0.05).abs() < 0.00001 && (v.camera.at.y + 0.05).abs() < 0.00001
+    let (x, y) = v.points(vec3(0.05, 0.0, 0.0))
+    assert x.abs() < 0.0001 && (y - 1.0).abs() < 0.0001
+    let (x, _) = v.points(vec3(0.0625, 0.0, 0.0))
+    assert (x - 0.25).abs() < 0.0001
+}
+test "a view kept inside a map shows nothing beyond it, and the middle of a map smaller than the view" {
+    // 16 by 9 metres
+    let map = FlatLimits { low: vec3(0.0, 0.0, 0.0), top: vec3(40.0, 20.0, 0.0) }
+    let c = FlatCamera { at: vec3(1.0, 1.0, 0.0), high: 9.0, inside: .Some(map) }
+    let v = c.seen_in(1280, 720)
+    assert v.camera.at == vec3(8.0, 4.5, 0.0)
+    let v = FlatCamera { at: vec3(39.0, 19.0, 0.0), ..c }.seen_in(1280, 720)
+    assert v.camera.at == vec3(32.0, 15.5, 0.0)
+    // in the middle it stays where it is, and the corners may come in any order
+    let v = FlatCamera { at: vec3(20.0, 10.0, 0.0), high: 9.0, inside: .Some(FlatLimits { low: map.top, top: map.low }) }.seen_in(1280, 720)
+    assert v.camera.at == vec3(20.0, 10.0, 0.0)
+    let v = FlatCamera { at: vec3(1.0, 1.0, 0.0), high: 9.0, inside: .Some(FlatLimits { top: vec3(10.0, 5.0, 0.0) }) }.seen_in(1280, 720)
+    assert v.camera.at == vec3(5.0, 2.5, 0.0)
+    // with rows the window shows 17.075 by 9.6 metres, and its left and lower edges stay on the map
+    let v = FlatCamera { high: 9.0, rows: 180, inside: .Some(map) }.seen_in(1366, 768)
+    let (wide, high) = (1366.0f32 / 4.0 * 0.05, 768.0f32 / 4.0 * 0.05)
+    assert v.camera.at.x - wide * 0.5 >= -0.0001 && v.camera.at.x - wide * 0.5 < 0.05 && (v.camera.at.y - high * 0.5).abs() < 0.0001
+    // mix keeps the limits of where it goes
+    let m = FlatCamera {}.mix(c, 0.5)
+    assert m.seen_in(1280, 720).camera.at.x == 8.0
+}
+test "a view kept inside limits that are no number is told, and goes free" {
+    let p = Picture.new()
+    p.flat.camera = FlatCamera { at: vec3(1.0, 1.0, 0.0), inside: .Some(FlatLimits { low: vec3(0.0, std.f32.NAN, 0.0), top: vec3(10.0, 5.0, 0.0) }) }
+    let why = p.mend_flat([])
+    assert why.contains("kept `inside`") && p.flat.camera.inside.is_none() && p.flat.camera.seen_in(1280, 720).camera.at == vec3(1.0, 1.0, 0.0)
+}
+test "a hit shakes the flat view by a part of its height, and not for a player who wants less motion" {
+    let h = Impact.new()
+    let c = FlatCamera { at: vec3(2.0, 1.0, 0.0), high: 9.0 }
+    let p = Picture.new()
+    assert h.seen_flat(c, mut p) == c
+    h.lands(1.0)
+    for _ in 0..8u32 { let _ = h.step(Input {}) }
+    let s = h.seen_flat(c, mut p)
+    assert s != c && s.high == 9.0 && s.at.z == 0.0 && s.at.far_from(c.at) <= 0.008 * 9.0 * 1.5
+    p.calm = true
+    assert h.seen_flat(c, mut p) == c
+}
+test "a dead zone follows in the flat view as it does in 3D, along x and y" {
+    let z = dead_zone(vec3(0.0, 0.0, 0.0), 1.0, 0.5)
+    assert z.step(vec3(0.5, 0.2, 0.0), RIGHT, UP, []) == vec3(0.0, 0.0, 0.0)
+    let aim = z.step(vec3(1.7, 0.9, 0.0), RIGHT, UP, [])
+    assert aim.far_from(vec3(0.7, 0.4, 0.0)) < 0.0001
+    let v = FlatCamera { at: aim, high: 9.0 }.seen_in(320, 180)
+    assert v.camera.at.far_from(vec3(0.7, 0.4, 0.0)) < 0.05
+}

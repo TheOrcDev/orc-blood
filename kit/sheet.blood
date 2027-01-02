@@ -24,6 +24,7 @@ pub struct Sheet {
     priv foot_x: f32
     priv foot_y: f32
     priv clips: Vec<SheetClip> = []
+    priv sharp: bool = false
 }
 
 /// A PNG below `assets/`, with the size of one cell in points, and how many points make a metre. A cell stands on the middle of its lower
@@ -37,6 +38,11 @@ pub fn Sheet.file(s: Sheet) -> str { s.file.clone() }
 pub fn Sheet.cell_size(s: Sheet) -> (u32, u32) { (s.wide, s.high) }
 /// How many points make a metre.
 pub fn Sheet.per_metre(s: Sheet) -> f32 { s.per_metre }
+/// For pixel art: its points stay square, one colour each, when a sprite is larger than the sheet's own size, also turned and between two
+/// points of the screen. Without it they are smoothed into each other.
+pub fn Sheet.pixels(move s: Sheet) -> Sheet { Sheet { sharp: true, ..s } }
+/// Whether `pixels` was said.
+pub fn Sheet.sharp(s: Sheet) -> bool { s.sharp }
 /// The point of each cell that stands at a sprite's `at`, in points from the cell's top left, to the right and down.
 pub fn Sheet.foot(s: Sheet) -> (f32, f32) { (s.foot_x, s.foot_y) }
 /// The names of its clips, in the order they were given.
