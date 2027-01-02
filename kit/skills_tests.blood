@@ -192,27 +192,32 @@ test "skill tree: a save with fewer nodes is still held to the rules, and one wi
 }
 
 test "skill tree: two nodes of which only one names the other come back from a save, with all points" {
-    // 3 excludes 0, and 0 says nothing: whoever takes 3 first may take 0 after it
+    // as 0.13.0 wrote it for a player with five points who took 3 and then 0, which excludes nothing itself
+    let .Some(old) = read_save(std.bytes.of_str("orc-save 1 1\ntree.pts 3\ntree.r 1 0 0 1\nend 2\n"), 1) else { assert false ; return }
     let t = sample()
-    t.grant(5)
-    assert t.unlock(3) && t.unlock(0) && t.points() == 3
+    t.load("tree", old, 10)
+    assert t.rank(0) == 1 && t.rank(3) == 1 && t.points() == 3
+    // the player goes on with it, and the next save is whole too
+    assert t.unlock(0) && t.rank(0) == 2 && t.points() == 2
     let out = Save.new(1)
     t.save("tree", mut out)
-    // the same pair as 0.13.0 wrote it
-    for text in [out.whole(), "orc-save 1 1\ntree.pts 3\ntree.r 1 0 0 1\nend 2\n"] {
-        let .Some(saved) = read_save(std.bytes.of_str(text), 1) else { assert false ; return }
-        let again = sample()
-        again.load("tree", saved, 10)
-        assert again.rank(0) == 1 && again.rank(3) == 1 && again.points() == 3
-        assert again == t
-    }
+    let .Some(saved) = read_save(std.bytes.of_str(out.whole()), 1) else { assert false ; return }
+    let again = sample()
+    again.load("tree", saved, 10)
+    assert again == t
+    assert again.refund(3) && again.refund(0) && again.refund(0) && again.points() == 5
 }
 
-test "skill tree: a node that names a taken one is refused, as before" {
+test "skill tree: where only one of two nodes names the other, a player gets one of them, whichever comes first" {
     let t = sample()
     t.grant(5)
     assert t.unlock(0) && !t.can_unlock(3) && !t.unlock(3)
     assert t.rank(0) == 1 && t.rank(3) == 0 && t.points() == 4
+    assert t.refund(0) && t.unlock(3)
+    assert !t.can_unlock(0) && !t.unlock(0)
+    assert t.rank(0) == 0 && t.rank(3) == 1 && t.points() == 4
+    // given back, it leaves the other free
+    assert t.refund(3) && t.unlock(0) && t.unlock(0) && t.rank(0) == 2
 }
 
 test "skill tree: of two nodes that name each other a player gets one, and a save with both is refused" {
@@ -231,4 +236,31 @@ test "skill tree: of two nodes that name each other a player gets one, and a sav
     let t = rivals()
     t.load("tree", both, 10)
     assert t.rank(0) == 0 && t.rank(3) == 0 && t.points() == 0
+}
+
+test "skill tree: however one unlocks and refunds, no point is lost or made, and every save brings it back" {
+    let nodes = [
+        SkillNode { id: 5, cost: 1, max_rank: 3 }, SkillNode { id: 2, cost: 2, need: [5u32] },
+        SkillNode { id: 9, cost: 3, max_rank: 2, need: [5u32, 2] },
+        SkillNode { id: 7, cost: 1, excludes: [8u32] }, SkillNode { id: 8, cost: 1, excludes: [7u32] },
+    ]
+    let t = skill_tree(nodes)
+    t.grant(9)
+    let r = dice(3, "skills")
+    for k in 0..300u32 {
+        let id = [5u32, 2, 9, 7, 8][r.below(5)]
+        if r.below(3) == 0 { let _ = t.refund(id) } else { let _ = t.unlock(id) }
+        let spent = t.rank(5) + 2 * t.rank(2) + 3 * t.rank(9) + t.rank(7) + t.rank(8)
+        assert t.points() + spent == 9
+        assert !(t.has(7) && t.has(8)) && (!t.has(9) || (t.has(5) && t.has(2)))
+        if k % 10 != 0 { continue }
+        let out = Save.new(1)
+        t.save("tree", mut out)
+        let .Some(saved) = read_save(std.bytes.of_str(out.whole()), 1) else { assert false ; return }
+        let again = skill_tree(nodes)
+        again.load("tree", saved, 9)
+        assert again == t
+    }
+    t.reset_all()
+    assert t.points() == 9
 }

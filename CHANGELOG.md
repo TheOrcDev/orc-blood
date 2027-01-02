@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Breaks
+
+- `kit.SkillTree`: `excludes` holds both ways. Where node 3 has `excludes: [0]` and node 0 says nothing, a player who had 3 could still take 0. Now `can_unlock(0)` and `unlock(0)` are false then, as the other way round. Nothing to change where two nodes name each other, or where the pair was meant to shut each other out. Shall a player be able to have both, take the id out of `excludes`. A save that has both already keeps them, and they can be raised as before.
+
 ### New
 
 - `orc check` says so when a kept play shows nothing of the game for two seconds or more while somebody plays, such as with a camera below the ground, and where the camera stands then. `orc see` says it of its pictures. It is a remark and never a fault: games with only words and flat shapes, menus and ends get none.
@@ -23,6 +27,12 @@ For those who change the engine: whoever changes something that a game notices w
 
 - Painted light switched on in the middle of a game no longer makes the picture stand still while the card takes in its shaders: the page begins one of their pipelines in each picture instead of all in one. So the new light comes up to about 24 pictures later than before, and until then the old one stays. Shaders for burnt, wet and frozen things that are asked for in the middle of a game come the same way. What a game asks for with its first picture is begun behind the loading page, as before.
 - Frost on metal keeps its white while one comes close. At 0.9 to 0.6 m it faded for a moment and came back glittery. From two and a half metres its white patches are smaller. Pictures of frosted metal kept for `--compare` have to be made again.
+- `kit.Missile`: one that has hit stands still in the picture when the game goes on stepping it. Before, `seen_at` and `seen_turn` went to and fro between its last two places.
+- `kit.Shots`: `left()` holds at the largest number. Before, a shot as long as `std.u32.MAX` with another behind it stopped the game that asked.
+- `Vec3.at_most` and `towards` with a length below 0 leave nothing as nothing. Before, it became a place that is no number.
+- `kit.HingeDoor`: a door whose `lock_hp` is above 1e9 or below 0 comes back from a save, held to 0 and 1e9. Before, it was saved but not loaded, and stood as in `start`. A save from before with more than 1e9 loads too.
+- `kit.Heap`: `push` and `launch` with something that is no number do nothing. Before, that box and the ones beside it got a place that is no number.
+- `kit.turn_towards` with a `most` below 0, or one that is no number, turns nothing. Before, it stopped the game.
 
 ## 0.13.1 (2027-01-02)
 
