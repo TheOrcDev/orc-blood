@@ -217,6 +217,42 @@ test "of a large model only what one sees is drawn, from one buffer and with one
     let low = of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED)
     assert !low.is_empty() && light(low) * 2 < light(high) && p.wrong.is_empty()
 }
+test "bent glass and what is harmed are drawn whole, in the file's own order, and everything else in stretches" {
+    let m = a_wide_model(80, 2.0)
+    let indices = pieces(m)[0].indices
+    let p = Painter.new(0)
+    p.keeps_whole = true
+    p.prepare([])
+    p.out.clear()
+    p.model(0, m)
+    let many = p.mesh_count(.Model(0))
+    assert many > 1
+    // all of it as the file has it, then the stretches
+    let mesh = p.wholes[0][0]
+    let sent = of_id(read(p.out.bytes()), MESHES + mesh * 2 + 1)
+    assert sent.len() > indices.len() * 2
+    assert sent[sent.len() - indices.len() * 2..sent.len() - indices.len()] == indices.view_of()
+    let plain = kit.Thing { shape: .Model(0), at: kit.Vec3 {} }
+    let glass = kit.Thing { shape: .Model(0), at: kit.Vec3 {}, refract: 0.35 }
+    let burnt = kit.Thing { shape: .Model(0), at: kit.Vec3 {}, harm: kit.Harm { burnt: 0.5 } }
+    assert !p.is_whole(plain) && p.is_whole(glass) && p.is_whole(burnt)
+    assert p.homes[mesh.to_u64()] == (mesh, 0) && p.counts[mesh.to_u64()] == 38400
+    let next = 38400u32
+    for k in 0..many {
+        let part = p.mesh_at(.Model(0), k).to_u64()
+        assert p.homes[part] == (mesh, next)
+        next += p.counts[part]
+    }
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 400.0, 1.0), kit.Vec3 {}, 50.0)
+    q.add(glass)
+    let bent = of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED)
+    assert bent.len() == 1 && bent[0][0] == 38400 && bent[0][2] == 0 && p.wrong.is_empty()
+    // another game has the stretches alone
+    let small = ready([])
+    small.model(0, m)
+    assert small.wholes[0].is_empty() && !small.is_whole(glass) && small.homes[small.mesh_at(.Model(0), 0).to_u64()].1 == 0
+}
 test "what the card gets for a thing takes its corners to the right place" {
     let turn = kit.turn_about(kit.UP, 0.5).then(kit.turn_about(kit.RIGHT, 0.3))
     // a turn that lost its length does no harm
