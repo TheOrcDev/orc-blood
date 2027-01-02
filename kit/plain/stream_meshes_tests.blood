@@ -1,0 +1,38 @@
+namespace plain
+
+priv struct Streamed { version: u64 = 1 }
+impl kit.Game for Streamed {
+    fn about() -> kit.About { kit.about("streamed") }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [kit.Mesh.new()] }
+    fn meshes_change() -> bool { true }
+    fn start(_seed: u64, _level: u32) -> Self { Streamed {} }
+    fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) { g.version += 1 }
+    fn draw(_g: Self, mut p: kit.Picture) { p.add(kit.Thing { shape: .Own(0), at: kit.AHEAD.times(3.0) }) }
+    fn stream_meshes(g: Self, known: [u64], mut changes: Vec<kit.MeshUpdate>) {
+        if known.len() == 1 && known[0] == g.version { return }
+        let mesh = kit.plane_mesh()
+        if g.version == 6 { mesh.indices[0] = 500 }
+        changes.push(kit.MeshUpdate { index: 0, version: g.version, mesh })
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(_g: Self, mut _n: kit.Numbers) {}
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
+
+test "streamed meshes: only real draws ask, the painter remembers, and bad shapes still get a message" {
+    let s = open<Streamed>(1, 0)
+    assert s.run.picture(1.0).mesh_updates.is_empty()
+    assert s.run.picture_with_meshes(1.0, []).mesh_updates.len() == 1
+    s.draw(640, 360, 1.0)
+    assert s.painter.mesh_versions[0] == 1 && s.painter.mesh_sent[0] == 1
+    assert s.run.picture_with_meshes(1.0, s.painter.mesh_versions).mesh_updates.is_empty()
+    s.draw(640, 360, 1.0)
+    assert s.painter.mesh_sent[0] == 1
+    for _ in 0..4u32 { s.run.step(kit.Moves {}) }
+    s.draw(640, 360, 1.0)
+    assert s.painter.mesh_versions[0] == 5 && s.painter.mesh_sent[0] == 2
+    assert s.run.problem().is_empty() && s.painter.wrong.is_empty()
+    s.run.step(kit.Moves {})
+    s.draw(640, 360, 1.0)
+    assert s.run.problem().contains("corner") && s.painter.mesh_sent[0] == 2
+}

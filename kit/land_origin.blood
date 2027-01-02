@@ -1,0 +1,81 @@
+/// An address never depends on the current view. Only small differences travel as f32.
+namespace kit
+
+pub const HORIZON_TILE: f32 = 1024.0
+@derive(Copy, Eq, Show)
+pub struct LandOrigin { pub x: i64 = 0, pub z: i64 = 0 }
+@derive(Copy, Eq, Show)
+pub struct LandPosition { pub tile: LandOrigin, pub metres: Vec3 }
+
+// Even a difference of the two extremes fits in i64. Keep room for the ring and exact
+// whole grid addresses in f64 too. The limit is over a trillion kilometres either way.
+priv const LAST_TILE: i64 = 1099511627776
+priv fn good_origin(o: LandOrigin) -> bool {
+    o.x >= -LAST_TILE && o.x <= LAST_TILE && o.z >= -LAST_TILE && o.z <= LAST_TILE
+}
+priv fn local_range(p: Vec3) -> bool { whole3(p) && p.x.abs().max(p.z.abs()) <= 1048576.0 }
+priv fn land_tile_at(p: Vec3) -> LandOrigin {
+    // A negative subnormal still belongs on the negative side of the border.
+    LandOrigin { x: (p.x.to_f64() / HORIZON_TILE.to_f64()).floor().to_i64(), z: (p.z.to_f64() / HORIZON_TILE.to_f64()).floor().to_i64() }
+}
+priv fn offset_of(tile: LandOrigin, zero: LandOrigin) -> Vec3 {
+    vec3((tile.x - zero.x).to_f32() * HORIZON_TILE, 0.0, (tile.z - zero.z).to_f32() * HORIZON_TILE)
+}
+
+/// A place to keep in a save, waypoint or trail. North of zero the row is negative.
+pub fn LandOrigin.world(o: LandOrigin, here: Vec3) -> Result<LandPosition, str> {
+    if !good_origin(o) || !local_range(here) {
+        return .Err("LandOrigin.world: check the origin $o and give a finite place within 1048576 m in x and z, not ${say(here)}.")
+    }
+    let t = land_tile_at(here)
+    let tile = LandOrigin { x: o.x + t.x, z: o.z + t.z }
+    let metres = here.minus(offset_of(t, LandOrigin {}))
+    // A point less than half an ulp west of the border can round up to the border.
+    if metres.x == HORIZON_TILE { tile.x += 1 ; metres.x = 0.0 }
+    if metres.z == HORIZON_TILE { tile.z += 1 ; metres.z = 0.0 }
+    if !good_origin(tile) { return .Err("LandOrigin.world: tile $tile lies beyond ±$LAST_TILE. Choose a closer place.") }
+    .Ok(LandPosition { tile, metres })
+}
+
+/// Put a nearby saved place back in this step's space. Never subtract two large floats.
+pub fn LandOrigin.local(o: LandOrigin, place: LandPosition) -> Result<Vec3, str> {
+    let p = place.metres
+    if !good_origin(o) || !good_origin(place.tile) || !whole3(p) || !(p.x >= 0.0 && p.x < HORIZON_TILE && p.z >= 0.0 && p.z < HORIZON_TILE) {
+        return .Err("LandOrigin.local: check the tiles in $o and $place. Metres within a tile must be finite, x and z from 0 up to but not including $HORIZON_TILE.")
+    }
+    let at = offset_of(place.tile, o).plus(p)
+    if !local_range(at) { return .Err("LandOrigin.local: $place is too far from $o. Move the origin to within 1048576 m first.") }
+    .Ok(at)
+}
+
+/// Counts from the original zero, also far beyond the precision of LandPlace.at().
+pub fn LandPlace.metres(p: LandPlace) -> (f64, f64) {
+    (p.col.to_f64() * p.spacing.to_f64(), p.row.to_f64() * p.spacing.to_f64())
+}
+
+/// Move the remembered floor too. Otherwise a stationary lift would carry its rider twice.
+pub fn Walker.rebase(mut w: Walker, by: Vec3) {
+    w.at = w.at.plus(by)
+    w.ground.middle = w.ground.middle.plus(by)
+}
+pub fn Vehicle.rebase(mut car: Vehicle, by: Vec3) {
+    car.prev_at = car.prev_at.plus(by)
+    car.at = car.at.plus(by)
+}
+/// Keep the interpolation, bob and footfall phase. A change of zero isn't a step.
+pub fn FirstPerson.rebase(mut e: FirstPerson, by: Vec3) {
+    e.feet = e.feet.plus(by)
+    e.ground.middle = e.ground.middle.plus(by)
+    e.from = e.from.plus(by)
+    e.before.at = e.before.at.plus(by)
+    e.now.at = e.now.at.plus(by)
+    e.calm_before.at = e.calm_before.at.plus(by)
+    e.calm_now.at = e.calm_now.at.plus(by)
+}
+pub fn Follow.rebase(mut f: Follow, by: Vec3) {
+    f.aim = f.aim.plus(by)
+    f.fall.feet = f.fall.feet.plus(by)
+    f.fall.stood += by.y
+    f.before.at = f.before.at.plus(by)
+    f.now.at = f.now.at.plus(by)
+}

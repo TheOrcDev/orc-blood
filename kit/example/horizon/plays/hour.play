@@ -1,0 +1,14 @@
+seed 37
+hold north 1800s
+expect north > 8985
+expect north < 9015
+expect shifts = 9
+expect air = 0
+hold north 1800s
+expect state = playing
+expect north > 17970
+expect north < 18030
+expect shifts = 18
+expect air = 0
+expect grounded = true
+expect pending = 0

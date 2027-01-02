@@ -1,0 +1,299 @@
+namespace kit
+
+priv fn far_hill(seed: u64, p: LandPlace) -> LandPoint {
+    let (x, z) = p.metres()
+    let y = (x * 0.005 + (seed % 97).to_f64()).sin() * 8.0 + (z * 0.011).cos() * 4.0
+    LandPoint { height: y.to_f32(), color: rgb(0x2D7547).mix(rgb(0xAD8265), (y.to_f32() + 12.0) / 24.0),
+        stuff: .Grass, surface: Surface { tag: 11 } }
+}
+
+test "horizon: addresses keep centimetres beyond the range of a float, including negative rows" {
+    let o = LandOrigin { x: -46000000000, z: 69000000000 }
+    let p = vec3(-0.0625, 14.0625, 4096.25)
+    let .Ok(world) = o.world(p) else { assert false ; return }
+    assert world.tile.x == o.x - 1 && world.tile.z == o.z + 4
+    assert world.metres == vec3(1023.9375, 14.0625, 0.25)
+    let .Ok(back) = o.local(world) else { assert false ; return }
+    assert p == back
+    let .Ok(next) = world.tile.local(world) else { assert false ; return }
+    assert next == world.metres
+    let .Ok(edge) = o.world(vec3(-1024.0, 0.0, 1024.0)) else { assert false ; return }
+    assert edge.metres == (Vec3 {}) && edge.tile.x == o.x - 1 && edge.tile.z == o.z + 1
+    let .Ok(tiny) = o.world(vec3(-std.f32.from_bits(1), 0.0, 0.0)) else { assert false ; return }
+    assert o.local(tiny).is_ok() && tiny.metres.x >= 0.0
+    let g = horizon(7, o)
+    let _ = g.step(vec3(14.0, 0.0, 12.0), far_hill)
+    let .Some(h) = g.sample(32.0, 32.0) else { assert false ; return }
+    let expected = far_hill(7, LandPlace { col: o.x * 32 + 1, row: o.z * 32 + 1, spacing: 32.0 })
+    assert (expected.height - h.at.y).abs() < 0.00001 && h.surface == expected.surface
+}
+
+// Check each directed triangle edge: exactly one opposite edge inside, and just
+// 32 exposed edges on each of the four sides. Equal area alone could hide a hole.
+priv fn closed_tile(m: Mesh) {
+    let edges = Set.new<u64>()
+    let area = 0.0f32
+    for i in 0..m.triangles() {
+        let j = i * 3
+        let a = vertex(m, j)
+        let twice = vertex(m, j + 1).minus(a).cross(vertex(m, j + 2).minus(a)).y
+        assert twice > 0.0
+        area += twice
+        for k in 0..3u64 {
+            let from = m.indices[j + k].to_u64()
+            let to = m.indices[j + (k + 1) % 3].to_u64()
+            if !edges.remove(to * 65536 + from) { assert edges.insert(from * 65536 + to) }
+        }
+    }
+    assert area == 2.0 * HORIZON_TILE * HORIZON_TILE && edges.len() == 128
+    for edge in edges.items_view() {
+        let a = m.corners[edge / 65536]
+        let b = m.corners[edge % 65536]
+        assert (a[0] == b[0] && (a[0] == 0.0 || a[0] == HORIZON_TILE) && (a[2] - b[2]).abs() == 32.0)
+            || (a[2] == b[2] && (a[2] == 0.0 || a[2] == HORIZON_TILE) && (a[0] - b[0]).abs() == 32.0)
+    }
+}
+
+priv fn horizon_border(m: Mesh, x: f32, z: f32) -> (f32, Vec3, Vec3) {
+    for i in 0..m.corners.len() {
+        let c = m.corners[i]
+        if c[0] == x && c[2] == z { return (c[1], vec3(c[3], c[4], c[5]), m.paints[i]) }
+    }
+    assert false
+    (0.0, UP, UP)
+}
+
+test "horizon: both coarse rings join the fine grid and each other without cracks or lighting seams" {
+    let previous = std.u64.MAX
+    for stride in [1u64, 2, 4] {
+        let job = ViewJob { tile: LandOrigin { x: -6, z: 4 }, stride }
+        let .Ok(a) = view_tile(7, job, far_hill, { _, _, _, _ => Mesh.new() }) else { assert false ; return }
+        let m = a.patches[0].mesh
+        closed_tile(m)
+        assert m.triangles() < previous
+        previous = m.triangles()
+        for other in [1u64, 2, 4] {
+            let east = ViewJob { tile: LandOrigin { x: -5, z: 4 }, stride: other }
+            let south = ViewJob { tile: LandOrigin { x: -6, z: 5 }, stride: other }
+            let .Ok(b) = view_tile(7, east, far_hill, { _, _, _, _ => Mesh.new() }) else { assert false ; return }
+            let .Ok(c) = view_tile(7, south, far_hill, { _, _, _, _ => Mesh.new() }) else { assert false ; return }
+            for i in 0..=32u64 {
+                let v = i.to_f32() * 32.0
+                assert horizon_border(m, 1024.0, v) == horizon_border(b.patches[0].mesh, 0.0, v)
+                assert horizon_border(m, v, 1024.0) == horizon_border(c.patches[0].mesh, v, 0.0)
+            }
+        }
+    }
+}
+
+priv fn crossing_play(way: Vec3) {
+    let start = way.times(1010.0)
+    let (a, b) = (horizon(32), horizon(32))
+    let fixed = land(32, 32, 32.0)
+    for _ in 0..HORIZON_TILES {
+        let _ = a.step(start, far_hill)
+        let _ = b.step(start, far_hill)
+        fixed.step(start, far_hill)
+    }
+    let .Some(h) = a.sample(start.x, start.z) else { assert false ; return }
+    let w = walker(h.at)
+    w.steer.speed = 5.0
+    let (v, still) = (w, w)
+    let shifts = 0u32
+    let total = Vec3 {}
+    for i in 0..300u32 {
+        let by = a.step(w.at, far_hill)
+        let again = b.step(v.at, far_hill)
+        fixed.step(still.at, far_hill)
+        assert by == again
+        if by != (Vec3 {}) { shifts += 1 ; assert by == way.times(-HORIZON_TILE) }
+        total = total.plus(by)
+        let old = w.at.plus(by)
+        w.rebase(by)
+        v.rebase(again)
+        w.step_on(way, false, false, [], a)
+        v.step_on(way, false, false, [], b)
+        still.step_on(way, false, false, [], fixed)
+        assert w == v && a.origin() == b.origin() && a.pending() == b.pending()
+        for (x, y) in [(w.at.x, v.at.x), (w.at.y, v.at.y), (w.at.z, v.at.z)] { assert x.to_bits() == y.to_bits() }
+        assert w.at.far_from(old) < 0.1 && w.at.minus(total).far_from(still.at) < 0.01
+        if i > 5 { assert w.on_ground() && w.ground_surface == h.surface }
+        if i % 47 == 0 { let p = Picture.new() ; a.draw(mut p) }
+    }
+    assert shifts == 1 && w.at.minus(total).dot(way) > 1033.0
+    assert a.ready() && a.problem().is_empty()
+}
+
+test "horizon: a walk across a rebase is within one centimetre of fixed Land and repeats bit for bit" {
+    crossing_play(AHEAD)
+    crossing_play(RIGHT)
+}
+
+test "horizon: shifting a lift and its rider leaves both cameras, feet, wheel interpolation and a sound in place" {
+    let base = vec3(72.0, 0.0, -1024.0)
+    let by = vec3(0.0, 0.0, 1024.0)
+    let deck = block(base.minus(UP.times(0.5)), vec3(12.0, 1.0, 12.0))
+    let hero = walker(base)
+    hero.step(Vec3 {}, false, false, [deck])
+    assert hero.on_ground()
+    let eyes = first_person(hero, [deck])
+    let above = follow(hero.at, [deck])
+    let car = vehicle(base, vec3(2.0, 1.7, 4.0))
+    car.prev_at = car.at.minus(RIGHT)
+    let sound = base.plus(vec3(2.0, 1.8, -0.5))
+    let ear = eyes.seen(0.5, false)
+    let far = above.seen(0.5)
+    let half = car.seen_at(0.5)
+    deck.middle = deck.middle.plus(by)
+    hero.rebase(by)
+    eyes.rebase(by)
+    above.rebase(by)
+    car.rebase(by)
+    assert car.seen_at(0.5) == half.plus(by)
+    assert eyes.ray().from == ear.at.plus(by)
+    hero.step(Vec3 {}, false, false, [deck])
+    eyes.step(hero, 0.0, 0.0, [deck])
+    above.step(hero.at, 0.0, 0.0, [deck])
+    assert hero.at == base.plus(by) && hero.on_ground() && !eyes.stepped && eyes.landed == 0.0
+    for t in [0.0f32, 0.5, 1.0] {
+        assert above.seen(t).at.far_from(far.at.plus(by)) < 0.001
+        for calm in [false, true] {
+            assert sound.plus(by).minus(eyes.seen(t, calm).at).far_from(sound.minus(ear.at)) < 0.001
+        }
+    }
+}
+
+test "horizon: scenery roots on each face agree with the mesh, also in the transition fans" {
+    for stride in [1u64, 2, 4] {
+        let job = ViewJob { tile: LandOrigin {}, stride }
+        let .Ok(tile) = view_tile(4, job, far_hill, { _, _, ground, _ =>
+            let dots = Mesh.new()
+            assert ground.sample(-0.001, 0.0).is_none() && ground.sample(0.0, std.f32.NAN).is_none()
+            for j in 0..=16u32 {
+                for i in 0..=16u32 {
+                    let x = if i == 16 { 1024.0f32 } else { i.to_f32() * 64.0 + 13.0 }
+                    let z = if j == 16 { 1024.0f32 } else { j.to_f32() * 64.0 + 7.0 }
+                    let .Some(h) = ground.sample(x, z) else { assert false ; continue }
+                    let k = dots.corner(h.at, h.normal)
+                    dots.join(k, k, k)
+                }
+            }
+            dots
+        }) else { assert false ; return }
+        let .Some(collider) = mesh_collider(tile.patches[0].mesh, Surface {}) else { assert false ; return }
+        assert tile.patches.len() == 2 && tile.patches[1].mesh.corners.len() == 289
+        for c in tile.patches[1].mesh.corners {
+            let .Some(hit) = collider.ray(ray(vec3(c[0], 30.0, c[2]), DOWN), 60.0) else { assert false ; return }
+            assert (hit.at.y - c[1]).abs() < 0.0001
+        }
+    }
+}
+
+priv fn view_coverage(g: Horizon, center: LandOrigin, versions: [u64]) {
+    for z in -8i64..=8i64 {
+        for x in -8i64..=8i64 {
+            let tile = LandOrigin { x: center.x + x, z: center.z + z }
+            let slot = view_slot(tile)
+            let .Some(t) = g.tiles[slot] else { assert false ; return }
+            assert t.job.tile == tile
+            if x.abs() <= 2 && z.abs() <= 2 {
+                assert t.job.stride == 1 && t.patches[0].version == versions[view_index(slot, 0, 3)]
+                let at = offset_of(tile, g.origin()).plus(vec3(32.0, 50.0, 32.0))
+                let .Some(h) = g.ray(ray(at, DOWN), 100.0) else { assert false ; return }
+                let (height, _, _) = horizon_border(t.patches[0].mesh, 32.0, 32.0)
+                assert (h.at.y - height).abs() < 0.0001
+            }
+        }
+    }
+}
+
+test "horizon: a diagonal crossing keeps eight kilometres covered and two unchanged, one tile each step" {
+    let g = horizon(9)
+    assert !g.ready() && g.pending() == HORIZON_TILES
+    for i in 1..=HORIZON_TILES {
+        let calls = 0u64
+        let by = g.step(Vec3 {}, { seed, p => calls += 1 ; far_hill(seed, p) })
+        assert by == (Vec3 {}) && calls == 1225 && g.pending() == HORIZON_TILES - i
+    }
+    assert g.ready() && g.ground().ready()
+    let _ = g.step(Vec3 {}, { seed, p => assert false ; far_hill(seed, p) })
+    let known = Vec.filled(horizon_meshes().len() + 3, 0u64)
+    let updates: Vec<MeshUpdate> = []
+    g.stream(known, mut updates, 3)
+    assert updates.len() == HORIZON_TILES
+    for change in updates { known[change.index] = change.version }
+    updates.clear()
+    g.stream(known, mut updates, 3)
+    assert updates.is_empty()
+    let at = vec3(1024.5, 0.0, -0.5)
+    let center = LandOrigin { x: 1, z: -1 }
+    for i in 1..=HORIZON_TILES {
+        let calls = 0u32
+        let by = g.step(at, { seed, p => calls += 1 ; far_hill(seed, p) })
+        at = at.plus(by)
+        assert calls == 1225 && g.ground().ready() && g.pending() == 105 - i
+        view_coverage(g, center, known)
+        if i == 1 || i == 8 {
+            g.stream(known, mut updates, 3)
+            assert updates.len() == i
+            updates.clear()
+        }
+        if g.ready() { break }
+    }
+    assert g.ready() && g.tiles.len() == HORIZON_TILES
+    // Move back and allow a skipped draw: every original slot now has its original version.
+    let here = vec3(-1024.0, 0.0, 0.0)
+    for _ in 0..HORIZON_TILES { here = here.plus(g.step(here, far_hill)) }
+    assert g.ready() && g.origin() == (LandOrigin {})
+    g.stream(known, mut updates, 3)
+    assert updates.is_empty()
+}
+
+test "horizon: a long jump cancels work for the old place and builds just one tile including its scenery" {
+    let g = horizon(1)
+    let _ = g.step(Vec3 {}, far_hill)
+    assert g.sample(13.0, 29.0).is_some()
+    let (calls, grown) = (0u32, 0u32)
+    let at = vec3(32781.0, 1.0, 29.0)
+    let by = g.step_with(at, { seed, p => calls += 1 ; far_hill(seed, p) }, { seed, corner, floor, stride =>
+        grown += 1
+        assert seed == 1 && corner.col == 1024 && corner.row == 0 && stride == 1
+        assert floor.sample(13.0, 29.0).is_some()
+        box_mesh()
+    })
+    assert by == vec3(-32768.0, 0.0, 0.0)
+    assert calls == 1225 && grown == 1 && g.pending() == HORIZON_TILES - 1 && g.ground().count() == 1
+    assert g.sample(13.0, 29.0).is_some() && g.sample(13.0 + by.x, 29.0).is_none()
+    let updates: Vec<MeshUpdate> = []
+    g.stream([], mut updates)
+    assert updates.len() == 2 && updates[1].mesh.triangles() == 12
+}
+
+test "horizon: an invalid origin, focus, recipe or scenery reports the fault before publishing the tile" {
+    let out = LandOrigin { x: std.i64.MAX }
+    assert horizon(1, out).problem().contains("starting tile")
+    assert out.world(UP).is_err()
+    assert (LandOrigin {}).local(LandPosition { tile: out, metres: UP }).is_err()
+    assert (LandOrigin {}).local(LandPosition { tile: LandOrigin {}, metres: AHEAD }).is_err()
+    for x in [std.f32.INFINITY, std.f32.NAN, 1.0e12] {
+        let bad = horizon(1)
+        let _ = bad.step(vec3(x, 0.0, 0.0), far_hill)
+        assert bad.problem().contains("finite local place") && bad.ground().count() == 0
+    }
+    let a = horizon(1)
+    let _ = a.step(Vec3 {}, { _, _ => LandPoint { height: std.f32.NAN, color: rgb(0) } })
+    assert a.problem().contains("tile") && a.problem().contains("height") && a.sample(0.0, 0.0).is_none()
+    let b = horizon(2)
+    let _ = b.step_with(Vec3 {}, far_hill, { _, _, _, _ => let m = Mesh.new() ; m.join(0, 1, 2) ; m })
+    assert b.problem().contains("scenery") && b.problem().contains("corner") && b.ground().count() == 0
+    let c = horizon(3)
+    let _ = c.step_with(Vec3 {}, far_hill, { _, _, _, _ =>
+        let m = Mesh.new()
+        m.corners = Vec.filled(8193, [0.0f32; 6])
+        m
+    })
+    assert c.problem().contains("8192") && c.ground().count() == 0
+    let d = horizon(4)
+    let _ = d.step_with(Vec3 {}, far_hill, { _, _, _, _ => let m = box_mesh() ; m.paints.push(UP) ; m })
+    assert d.problem().contains("one colour") && d.ground().count() == 0
+}

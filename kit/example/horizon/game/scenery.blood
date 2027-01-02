@@ -1,0 +1,158 @@
+namespace game
+
+// One batch per tile. A distant stand of firs has a few broad crowns instead of many thin ones.
+fn dress(seed: u64, corner: kit.LandPlace, ground: kit.TileSurface, stride: u64) -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let r = kit.dice(seed, "willows ${corner.col} ${corner.row}")
+    let span = stride.to_f32()
+    let side = kit.HORIZON_TILE
+    let near_river = corner.col == 0 || corner.col == -32
+    if corner.col.abs() > 96 { return m }
+    let stand = if near_river { 42u64 } else { 76u64 }
+    for band in 0..12u32 {
+        let cx = r.range_f32(60.0, side - 60.0)
+        let cz = r.range_f32(60.0, side - 60.0)
+        let width = r.range_f32(32.0, 115.0)
+        let leaves = kit.rgb(0x16332F).mix(kit.rgb(0x476043), r.unit_f32()).light()
+        for _ in 0..(stand / stride) {
+            let x = cx + (r.unit_f32() - r.unit_f32()) * width
+            let z = cz + (r.unit_f32() - r.unit_f32()) * width * 0.8
+            let .Some(h) = ground.sample(x, z) else { continue }
+            if h.at.y < 1.0 || h.at.y > 315.0 || h.normal.y < 0.67 { continue }
+            if near_river && x < 150.0 && (z - 845.0).abs() < 85.0 { continue }
+            let high = r.range_f32(9.0, 24.0)
+            fir(mut m, h.at, high, r.range_f32(2.5, 5.6) * span, leaves.times(r.range_f32(0.57, 1.42)))
+        }
+    }
+    if near_river {
+        let low = corner.col == 0
+        let along = if low { 850.0f32 } else { 535.0 }
+        let phase = (seed % 97).to_f32() * 0.17 - 6.29
+        let channel = river(corner.at().z + along - START.z, phase)
+        // Fields follow the same diagonals as the hills. Nothing bridges a fold.
+        if stride == 1 {
+            for row in 0..31u32 {
+                let z = row.to_f32() * 32.0
+                for col in 0..7u32 {
+                    let x = if low { 96.0 + col.to_f32() * 32.0 } else { side - 320.0 + col.to_f32() * 32.0 }
+                    let .Some(a) = ground.sample(x, z) else { continue }
+                    if a.at.y < 8.0 || a.at.y > 32.0 || (z - along).abs() < 66.0 || r.unit_f32() < 0.35 { continue }
+                    let .Some(b) = ground.sample(x, z + 32.0) else { continue }
+                    let .Some(c) = ground.sample(x + 32.0, z + 32.0) else { continue }
+                    let .Some(d) = ground.sample(x + 32.0, z) else { continue }
+                    let lift = kit.UP.times(0.08)
+                    let crop = kit.rgb(0x516B38).mix(kit.rgb(0xD49F45), r.unit_f32()).light()
+                    face(mut m, a.at.plus(lift), b.at.plus(lift), c.at.plus(lift), d.at.plus(lift), crop)
+                }
+            }
+        }
+        for block in 0..4u32 {
+            for k in 0..6u32 {
+                if r.unit_f32() < 0.16 { continue }
+                let across = 52.0 + k.to_f32() * 17.0 + r.range_f32(-3.0, 3.0)
+                let x = if low { across } else { side - across }
+                let z = along - 38.0 + block.to_f32() * 20.0 + r.range_f32(-4.0, 4.0) + 6.0 * (x * 0.068).sin()
+                let .Some(h) = ground.sample(x, z) else { continue }
+                if h.at.y < 1.0 { continue }
+                let roof = kit.rgb(0x4E3032).mix(kit.rgb(0xC76739), r.unit_f32()).light()
+                let first = m.corners.len()
+                house(mut m, h.at, r.range_f32(3.6, 6.2), r.range_f32(2.9, 4.2), r.range_f32(4.7, 8.2), roof)
+                let angle = r.range_f32(-0.54, 0.54) + (if r.unit_f32() < 0.32 { std.f32.HALF_PI } else { 0.0 })
+                for i in first..m.corners.len() {
+                    let v = m.corners[i]
+                    let p = kit.vec3(v[0], v[1], v[2]).minus(h.at).turned(angle).plus(h.at)
+                    let n = kit.vec3(v[3], v[4], v[5]).turned(angle)
+                    m.corners[i] = [p.x, p.y, p.z, n.x, n.y, n.z]
+                }
+            }
+        }
+        // A screen of cypress behind the roofs, and small woods along the banks.
+        for k in 0..186u32 {
+            let z = if k < 48 { along + r.range_f32(-77.0, 91.0) } else { r.range_f32(1.0, side - 1.0) }
+            let across = if k < 48 { r.range_f32(146.0, 181.0) } else { r.range_f32(28.0, 290.0) }
+            let x = if low { across } else { side - across }
+            let .Some(h) = ground.sample(x, z) else { continue }
+            if h.at.y < 0.6 || (k >= 48 && (z - along).abs() < 43.0) { continue }
+            let leaves = kit.rgb(0x112F2E).mix(kit.rgb(0x657337), r.unit_f32()).light()
+            fir(mut m, h.at, r.range_f32(7.0, 19.0), r.range_f32(1.8, 5.5), leaves)
+        }
+        let spire_x = if low { 104.0f32 } else { side - 104.0 }
+        if ground.sample(spire_x, along + 49.0) is .Some(h) {
+            house(mut m, h.at, 10.0, 5.1, 10.0, kit.rgb(0x3D464C).light())
+            let tower = h.at.plus(kit.vec3(6.6, 0.0, 0.0))
+            house(mut m, tower, 3.1, 3.1, 19.0, kit.rgb(0x3D464C).light())
+            fir(mut m, tower.plus(kit.UP.times(19.0)), 15.0, 4.4, kit.rgb(0x2F3D42).light())
+        }
+        if low { crossing(mut m, channel, along) }
+    }
+    m
+}
+
+fn fir(mut m: kit.Mesh, at: kit.Vec3, high: f32, wide: f32, color: kit.Vec3) {
+    let top = m.painted(at.plus(kit.UP.times(high)), kit.UP, color.times(1.5))
+    for k in 0..5u32 {
+        let out = kit.way_of(k.to_f32() * std.f32.TAU * 0.2, 0.0)
+        let base = at.plus(out.times(wide)).minus(kit.UP.times(high * 0.22))
+        let _ = m.painted(base, out.plus(kit.UP.times(0.3)).unit(), color.times(0.52))
+    }
+    for k in 0..5u32 { m.join(top, top + 1 + k, top + 1 + (k + 1) % 5) }
+}
+
+fn face(mut m: kit.Mesh, a: kit.Vec3, b: kit.Vec3, c: kit.Vec3, d: kit.Vec3, color: kit.Vec3) {
+    let n = b.minus(a).cross(c.minus(a)).unit()
+    let i = m.painted(a, n, color)
+    for p in [b, c, d] { let _ = m.painted(p, n, color) }
+    m.join(i, i + 1, i + 2)
+    m.join(i, i + 2, i + 3)
+}
+
+fn walls(mut m: kit.Mesh, center: kit.Vec3, x: f32, z: f32, high: f32, color: kit.Vec3) {
+    let bottom = center.minus(kit.UP.times(high))
+    for sign in [-1.0f32, 1.0] {
+        let a = kit.vec3(-x * sign, 0.0, z * sign)
+        let b = kit.vec3(x * sign, 0.0, z * sign)
+        let c = kit.vec3(x * sign, 0.0, -z * sign)
+        face(mut m, bottom.plus(a), bottom.plus(b), center.plus(b), center.plus(a), color)
+        face(mut m, bottom.plus(b), bottom.plus(c), center.plus(c), center.plus(b), color)
+    }
+}
+
+fn house(mut m: kit.Mesh, at: kit.Vec3, x: f32, z: f32, high: f32, roof: kit.Vec3) {
+    let eave = at.plus(kit.UP.times(high))
+    walls(mut m, eave, x, z, high + 3.0, kit.rgb(0xDEBB8B).light())
+    walls(mut m, eave.plus(kit.vec3(x * 0.56, 3.5, 0.91)), 0.42, 0.42, 3.8, kit.rgb(0x7D5140).light())
+    for sign in [-1.0f32, 1.0] {
+        let a = eave.plus(kit.vec3(-(x + 0.65) * sign, -0.4, (z + 0.6) * sign))
+        let b = eave.plus(kit.vec3((x + 0.65) * sign, -0.4, (z + 0.6) * sign))
+        let c = eave.plus(kit.vec3((x + 0.65) * sign, 2.6, 0.0))
+        let d = eave.plus(kit.vec3(-(x + 0.65) * sign, 2.6, 0.0))
+        face(mut m, a, b, c, d, roof)
+        let u = eave.plus(kit.vec3(x * sign, 0.0, z * sign))
+        let v = eave.plus(kit.vec3(x * sign, 0.0, -z * sign))
+        face(mut m, u, v, c, c, kit.rgb(0xCFA270).light())
+        let light = eave.plus(kit.vec3(-2.0, -2.7, (z + 0.05) * sign))
+        let w = kit.RIGHT.times(sign * 1.1)
+        let up = kit.UP.times(1.7)
+        for dx in [0.0f32, 3.0] {
+            let lamp = light.plus(kit.RIGHT.times(dx))
+            face(mut m, lamp, lamp.plus(w), lamp.plus(w).plus(up), lamp.plus(up), kit.vec3(10.0, 4.3, 0.65))
+        }
+    }
+}
+
+fn crossing(mut m: kit.Mesh, x: f32, z: f32) {
+    let stone = kit.rgb(0xA58F77).light()
+    let at = kit.vec3(x, 5.8, z)
+    walls(mut m, at, 77.0, 3.0, 1.6, stone)
+    face(mut m, at.plus(kit.vec3(-77.0, 0.0, -3.0)), at.plus(kit.vec3(-77.0, 0.0, 3.0)),
+        at.plus(kit.vec3(77.0, 0.0, 3.0)), at.plus(kit.vec3(77.0, 0.0, -3.0)), stone)
+    for i in -5i32..=5i32 { walls(mut m, at.plus(kit.RIGHT.times(i.to_f32() * 15.0)), 1.35, 3.0, 14.0, stone) }
+    for sign in [-1.0f32, 1.0] {
+        let foot = at.plus(kit.RIGHT.times(sign * 77.0))
+        let a = foot.plus(kit.AHEAD.times(3.0 * sign))
+        let b = foot.minus(kit.AHEAD.times(3.0 * sign))
+        let out = kit.vec3(35.0 * sign, -6.0, 0.0)
+        face(mut m, a, b, b.plus(out), a.plus(out), stone)
+        walls(mut m, at.plus(kit.vec3(0.0, 0.7, 2.9 * sign)), 77.0, 0.14, 0.9, stone)
+    }
+}

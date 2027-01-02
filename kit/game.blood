@@ -27,6 +27,8 @@ pub trait Game {
     fn harms() -> bool { false }
     /// Whether shapes of its own change while it runs (`Picture.update_mesh`). As with `figures`, a game that doesn't say so has nothing of it to load. ...
     fn meshes_change() -> bool { false }
+    /// With meshes_change: supply large meshes only on a real draw, when their version differs from the painter's.
+    fn stream_meshes(g: Self, known: [u64], mut updates: Vec<MeshUpdate>) {}
     /// ... The same for marks on whatever is there (`Picture.decal`), ...
     fn decals() -> bool { false }
     /// ... for lamps that shine in one direction (`Lamp.cone`), ...
@@ -522,7 +524,15 @@ pub fn Run.preview<G: Game>(r: Run<G>, between: f32) -> Picture {
 priv fn unsaid(what: str, word: str) -> str { "The picture $what, and the game doesn't say that it uses that. Write `fn $word() -> bool { true }` into its `impl kit.Game`." }
 /// Nothing in it is infinite or no number at all: what was is left out, and `problem` tells of it.
 pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
+    r.picture_for(between, [], false)
+}
+/// A host that draws knows which versions it has. A call for words alone needs no shapes.
+pub fn Run.picture_with_meshes<G: Game>(mut r: Run<G>, between: f32, known: [u64]) -> Picture {
+    r.picture_for(between, known, true)
+}
+priv fn Run.picture_for<G: Game>(mut r: Run<G>, between: f32, known: [u64], drawing: bool) -> Picture {
     let p = r.preview(between)
+    if drawing { r.game.stream_meshes(known, mut p.mesh_updates) }
     r.note(p.mend(r.camera))
     if !G.breaks() && p.broken { r.note("The picture has a thing that breaks, and the game doesn't say so. Write fn breaks() -> bool { true } into its impl kit.Game.") }
     // asked like this the compiler leaves all of it out where there are none

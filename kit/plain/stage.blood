@@ -90,7 +90,7 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
 }
 fn Stage.draw<G: kit.Game>(mut s: Stage<G>, width: u32, height: u32, between: f32) {
     if width > 0 && height > 0 { s.aspect = width.to_f32() / height.to_f32() }
-    let p = s.run.picture(between)
+    let p = s.run.picture_with_meshes(between, s.painter.mesh_versions)
     let places = if s.painter.store.rooms.is_empty() && !s.order.open.contains(true) { Vec.new<u64>() } else { places_of<G>(p, s.files.len()) }
     s.order.shows(places)
     // It would have a hole. What came goes to the card all the same, and the page keeps the picture before.

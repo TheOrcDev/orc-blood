@@ -1,0 +1,148 @@
+/// The post road. The hills, the pass between them and the trees all come from the seed.
+namespace game
+
+const AHEAD: u32 = 0
+const BACK: u32 = 1
+const LEFT: u32 = 2
+const RIGHT: u32 = 3
+const JUMP: u32 = 4
+
+pub struct Play {
+    seed: u64
+    hills: kit.Land
+    hero: kit.Walker
+    eyes: kit.FirstPerson
+    air: u32 = 0
+    stress: bool = false
+    replacements: u32 = 0
+    low: f32
+    high: f32
+}
+
+fn hill(seed: u64, place: kit.LandPlace) -> kit.LandPoint {
+    let p = place.at()
+    let phase = (seed % 991).to_f32() * 0.17
+    let x = p.x - 1.0
+    let rise = 4.0 * (p.z * 0.047 + phase).sin() + 2.0 * (p.z * 0.094 - phase).cos()
+    let ridge = 6.0 + 4.5 * (x * 0.094 + 0.056 * p.z).cos() + 3.0 * (p.z * 0.081 - x * 0.052 + phase).sin()
+    let height = rise + ridge * kit.soft(3.0, 37.0, x.abs())
+    let meadow = kit.rgb(0x567853).mix(kit.rgb(0xC3B35C), 0.5 + 0.5 * (0.24 * p.z + 0.29 * x).sin())
+    let color = kit.rgb(0xC69961).mix(meadow, kit.soft(1.0, 3.0, x.abs()))
+    if place.col == 0 { return kit.LandPoint { height, color, stuff: .Earth, surface: kit.Surface { tag: 1 } } }
+    kit.LandPoint { height, color, stuff: .Grass }
+}
+
+// One shape for all the firs. Their roots stand on the triangles, not on the formula between corners.
+fn fir() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    for part in 0..3u32 {
+        let r = 1.0 - 0.21 * part.to_f32()
+        let y = 0.6 + 0.9 * part.to_f32()
+        for i in 0..8u32 {
+            let a = kit.way_of(i.to_f32() * std.f32.TAU / 8.0, 0.0).times(r)
+            let b = kit.way_of(((i + 1) % 8).to_f32() * std.f32.TAU / 8.0, 0.0).times(r)
+            m.triangle(a.plus(kit.UP.times(y)), b.plus(kit.UP.times(y)), kit.UP.times(y + 2.4))
+        }
+    }
+    m
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("The post road").mouse(.Look)
+            .action("ahead", ["KeyW", "ArrowUp"]).action("back", ["KeyS", "ArrowDown"])
+            .action("left", ["KeyA", "ArrowLeft"]).action("right", ["KeyD", "ArrowRight"])
+            .action("jump", ["Space"])
+    }
+    fn meshes_change() -> bool { true }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> {
+        let shapes: Vec<kit.Mesh> = [fir()]
+        shapes.append_move(kit.land_meshes())
+        shapes
+    }
+    fn start(seed: u64, _level: u32) -> Self {
+        let hills = kit.land(seed, 24, 2.0)
+        let start = kit.vec3(1.0, 0.0, 8.0)
+        for _ in 0..25u32 { hills.step(start, hill) }
+        let feet = if hills.sample(start.x, start.z) is .Some(h) { h.at } else { start }
+        let hero = kit.walker(feet)
+        hero.steer.speed = 3.0
+        hero.step_on(kit.Vec3 {}, false, false, [], hills)
+        let eyes = kit.first_person(hero, [])
+        eyes.tilt = -0.13
+        eyes.jump_to(hero, [])
+        Play { seed, hills, hero, eyes, low: feet.y, high: feet.y }
+    }
+    fn scenes() -> Vec<str> { ["streaming"] }
+    fn scene(mut g: Self, _name: str) {
+        // Move the focus back and forth across a seam, not the camera. The
+        // outer two columns take turns to be replaced, one tile every step.
+        g.stress = true
+        g.hills = kit.land(g.seed, 32, 2.0)
+        for _ in 0..25u32 { g.hills.step(g.hero.at, hill) }
+    }
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
+        if g.stress {
+            let focus = g.hero.at
+            focus.x = if g.replacements % 10 < 5 { -1.0 } else { 1.0 }
+            let calls = 0u32
+            g.hills.step(focus, { seed, place => calls += 1 ; hill(seed, place) })
+            if calls == 35 * 35 { g.replacements += 1 }
+        } else { g.hills.step(g.hero.at, hill) }
+        if !g.hills.problem().is_empty() { return }
+        let want = kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), g.eyes.yaw)
+        g.hero.step_on(want, i.pressed(JUMP), i.holds(JUMP), [], g.hills)
+        g.eyes.step(g.hero, i.now.look_x, i.now.look_y, [])
+        if g.eyes.stepped { s.play(.Step, kit.How { loud: 0.3 }) }
+        if !g.hero.on_ground() { g.air += 1 }
+        g.low = g.low.min(g.hero.at.y)
+        g.high = g.high.max(g.hero.at.y)
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = g.eyes.seen(p.between, p.calm)
+        p.sun = kit.vec3(-0.6, 0.45, -0.56)
+        p.sun_color = kit.rgb(0xFFD5A4)
+        p.sky = kit.rgb(0x5185B1)
+        p.horizon = kit.rgb(0xEAD4B2)
+        p.haze = 56.0
+        g.hills.draw(mut p, 1)
+        g.roadside(mut p)
+        let ink = kit.rgb(0xFFFADE)
+        let label = if g.stress { "${g.replacements} tiles made" } else { "${(8.0 - g.hero.at.z).to_i32()} m north" }
+        p.words.text(.TopLeft, 3.0, 3.0, 4.0, ink, label)
+        if !g.hills.problem().is_empty() { p.words.text(.Middle, 0.0, 0.0, 4.0, ink, g.hills.problem()) }
+    }
+    fn state(g: Self) -> kit.State { if g.hills.problem().is_empty() { .Playing } else { .Lost } }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.place("hero", g.hero.at)
+        n.count("air", g.air.to_i64())
+        n.count("tiles", g.hills.count().to_i64())
+        n.count("replacements", g.replacements.to_i64())
+        n.number("relief", g.high - g.low)
+        n.flag("on_road", g.hero.on_ground() && g.hero.ground_surface.tag == 1)
+    }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
+
+fn Play.roadside(g: Play, mut p: kit.Picture) {
+    let row = (g.hero.at.z / 24.0).floor().to_i64()
+    for k in row - 4..=row + 4 {
+        let z = k.to_f32() * 24.0
+        let side = if k % 2 == 0 { -1.0f32 } else { 1.0 }
+        if g.hills.sample(1.0 + 2.8 * side, z) is .Some(h) {
+            let post = h.at.plus(kit.UP.times(0.65))
+            p.add(kit.Thing { shape: .Box, at: post, size: kit.vec3(0.16, 1.4, 0.16), stuff: .Wood, color: kit.rgb(0x74472A) })
+            p.box(post.plus(kit.UP.times(0.46)), kit.vec3(0.18, 0.19, 0.18), kit.rgb(0xF35A30))
+        }
+        let r = kit.dice(g.seed, "firs $k")
+        for _ in 0..13u32 {
+            let x = r.range_f32(5.0, 39.0) * (if r.range_f32(0.0, 1.0) < 0.7 { side } else { -side })
+            let along = z + r.range_f32(-9.0, 9.0)
+            let size = r.range_f32(0.5, 1.9)
+            let color = kit.rgb(0x163931).mix(kit.rgb(0x456047), r.range_f32(0.0, 1.0))
+            let .Some(h) = g.hills.sample(x, along) else { continue }
+            p.cylinder(h.at.plus(kit.UP.times(0.4 * size)), size * 0.12, size * 1.15, kit.rgb(0x593D2B))
+            p.add(kit.Thing { shape: .Own(0), at: h.at, size: kit.vec3(size, size, size), color, rough: 1.0 })
+        }
+    }
+}
