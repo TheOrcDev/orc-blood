@@ -1,0 +1,48 @@
+# Stand still on deck. The ferry carries us without any local speed.
+wait 10
+expect aboard = true
+expect grounded = true
+expect deck_z > 0.3
+expect hero.z > 0.3
+expect vz = 0
+
+# Take off. Only the ferry could give us speed along the shore.
+hold right+jump 1
+expect aboard = false
+expect grounded = false
+expect hero.z > 0.33
+expect hero.z < 0.35
+expect vz > 1.7
+expect vz < 1.9
+hold right+jump 19
+expect hero.y > 1
+hold right+jump 20
+wait 10
+expect visited = true
+expect grounded = true
+expect hero.x > 0.6
+expect aboard = false
+
+# Land as the ferry moves the other way. The old floor number is gone.
+hold left+jump 20
+expect grounded = false
+expect hero.y > 1
+expect hero.z > 0.59
+expect hero.z < 0.61
+until aboard = true within 30 hold left+jump
+expect grounded = false
+expect hero.z > 0.59
+expect hero.z < 0.61
+expect vz > 1.5
+expect vz < 1.7
+wait 1
+expect grounded = true
+wait 12
+expect state = won
+expect vz = 0
+expect hero.z > 0.1
+
+# Even after we stop, the ferry still carries us.
+wait 60
+expect deck_z < -1
+expect hero.z < -1

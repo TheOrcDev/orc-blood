@@ -1,0 +1,111 @@
+/// Jump to shore, then come back and stop on the moving ferry.
+namespace game
+
+const LEFT: u32 = 0
+const RIGHT: u32 = 1
+const JUMP: u32 = 2
+const AGAIN: u32 = 3
+const WATER: f32 = -0.5
+
+pub struct Play {
+    ferry: kit.Carrier
+    hero: kit.Walker
+    aboard: bool = true
+    visited: bool = false
+    last_feet: kit.Vec3
+    steps: u64 = 0
+    state: kit.State = .Playing
+}
+
+// A four-second trip along the shore and back. The origin is on top of the deck.
+fn ferry_at(steps: u64) -> kit.Pose {
+    let phase = (steps % 240).to_f32() * std.f32.TAU / 240.0
+    kit.pose(kit.vec3(-2.25, 0.0, 1.2 * phase.sin()), kit.Turn {})
+}
+
+fn deck(frame: kit.Pose) -> kit.Solid {
+    kit.block(frame.point(kit.vec3(0.0, -0.3, 0.0)), kit.vec3(3.2, 0.6, 4.0))
+}
+
+fn shore() -> kit.Solid { kit.block(kit.vec3(3.0, -0.5, 0.0), kit.vec3(4.8, 1.0, 8.0)) }
+
+fn Play.feet(g: Play) -> kit.Vec3 {
+    if g.aboard { g.ferry.now().point(g.hero.at) } else { g.hero.at }
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("Ferry")
+            .action("left", ["KeyA", "ArrowLeft"])
+            .action("right", ["KeyD", "ArrowRight"])
+            .action("jump", ["Space"])
+            .action("again", ["KeyR"])
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _level: u32) -> Self {
+        let hero = kit.walker(kit.Vec3 {})
+        // Find the floor so a press on the very first step can jump.
+        hero.step(kit.Vec3 {}, false, false, [deck(kit.Pose {})])
+        Play { ferry: kit.carrier(ferry_at(0)), hero, last_feet: ferry_at(0).at }
+    }
+    fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
+        if i.pressed(AGAIN) { g = Play.start(0, 0) ; return }
+        g.last_feet = g.feet()
+        g.steps += 1
+        if !g.ferry.step(ferry_at(g.steps)) { g.state = .Lost ; return }
+        if g.state != .Playing { return }
+
+        let want = kit.RIGHT.times(i.axis(LEFT, RIGHT))
+        if g.aboard {
+            // In deck metres the floor stands still. Leave only on takeoff or a fall.
+            g.hero.step(want, i.pressed(JUMP), i.holds(JUMP), [deck(kit.Pose {})])
+            if !g.hero.on_ground() {
+                if !g.ferry.leave(mut g.hero) { g.state = .Lost ; return }
+                g.aboard = false
+            } else if g.visited && g.hero.steer.velocity == (kit.Vec3 {}) {
+                g.state = .Won
+            }
+        } else {
+            // In world metres the moving deck is solid 1. Only a landing counts.
+            g.hero.step(want, i.pressed(JUMP), i.holds(JUMP), [shore(), deck(g.ferry.now())])
+            if g.hero.stands_on == .Some(0) {
+                g.visited = true
+            } else if g.hero.stands_on == .Some(1) {
+                if !g.ferry.board(mut g.hero) { g.state = .Lost ; return }
+                g.aboard = true
+            } else if g.hero.at.y < WATER {
+                g.state = .Lost
+            }
+        }
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.vec3(0.0, 6.5, 9.0), kit.Vec3 {}, 47.0)
+        p.sea = .Some(kit.Sea { level: WATER, waves: 0.2 })
+        p.solid(shore(), kit.rgb(0x76B85D))
+        let frame = g.ferry.seen(p.between)
+        p.solid(deck(frame), kit.rgb(0xD78B42))
+        for end in [-1.8f32, 1.8] {
+            p.box(frame.point(kit.vec3(0.0, 0.0, end)), kit.vec3(3.2, 0.02, 0.12), kit.rgb(0xFFF0B3))
+        }
+        // Both ends of this blend are in world metres, even on a crossing.
+        let feet = g.last_feet.mix(g.feet(), p.between)
+        p.ball(feet.plus(kit.UP.times(g.hero.radius)), g.hero.radius, kit.rgb(0xF03430))
+
+        let goal = if g.visited { "Jump back to the ferry and stop" } else { "Jump right to the shore" }
+        if g.state == .Won { goal = "Back aboard!" }
+        if g.state == .Lost { goal = "Overboard!" }
+        if !g.ferry.problem().is_empty() { goal = g.ferry.problem() }
+        p.words.text(.Top, 0.0, 4.0, 5.0, kit.rgb(0xFFFFFF), goal)
+        p.words.text(.Bottom, 0.0, 4.0, 3.8, kit.rgb(0xFFFFFF), "A/D move   Hold Space to jump   R restart")
+    }
+    fn state(g: Self) -> kit.State { g.state }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.flag("aboard", g.aboard)
+        n.flag("visited", g.visited)
+        n.flag("grounded", g.hero.on_ground())
+        n.place("hero", g.feet())
+        n.number("deck_z", g.ferry.now().at.z)
+        n.number("vz", g.hero.steer.velocity.z)
+    }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}

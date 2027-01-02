@@ -1,0 +1,123 @@
+/// A moving frame for one traveller. Step the walker in local metres while aboard.
+/// Only a crossing changes its coordinates. See example/ferry.
+namespace kit
+
+@derive(Copy, Eq)
+enum CarrierFault { Clear, Place, Turn, Speed, Traveller }
+
+// At 100 km a world coordinate has already lost several millimetres. Keep both
+// sides of the last crossing until the frame advances, in case it is undone.
+@derive(Copy, Eq)
+struct Crossing { left: bool, from: Walker, to: Walker }
+
+@derive(Copy, Eq)
+pub struct Carrier {
+    priv previous: Pose
+    priv current: Pose
+    priv crossing: Option<Crossing> = .None
+    priv fault: CarrierFault = .Clear
+}
+
+/// Starts at rest. Check `problem()` if the pose came from outside the game.
+pub fn carrier(first: Pose) -> Carrier {
+    let c = Carrier { previous: Pose {}, current: Pose {} }
+    if c.step(first) { c.previous = c.current }
+    c
+}
+
+/// The first refusal stays visible. A bad step never replaces the last good frame.
+pub fn Carrier.problem(c: Carrier) -> str {
+    match c.fault {
+        .Clear => "",
+        .Place => "Carrier: the pose has an infinite place or NaN. Give it a finite position in metres.",
+        .Turn => "Carrier: the turn is zero, infinite or NaN. Use a unit turn, or Turn {} for no turn.",
+        .Speed => "Carrier: the point or its speed is infinite or NaN. Check the local metres and the distance in one step.",
+        .Traveller => "Carrier: the walker's place or speed is infinite or NaN. Check both before crossing.",
+    }
+}
+
+priv fn Carrier.refuse(mut c: Carrier, why: CarrierFault) -> bool {
+    if c.fault == .Clear { c.fault = why }
+    false
+}
+
+/// Once each rules step, before moving the traveller. A teleport starts a new carrier.
+pub fn Carrier.step(mut c: Carrier, next: Pose) -> bool {
+    if !next.at.is_finite() { return c.refuse(.Place) }
+    let t = next.turn
+    let square = t.x * t.x + t.y * t.y + t.z * t.z + t.w * t.w
+    if !(square.is_finite() && square > 1.0e-12) { return c.refuse(.Turn) }
+    if !next.at.minus(c.current.at).times(60.0).is_finite() { return c.refuse(.Speed) }
+    c.crossing = .None
+    c.previous = c.current
+    c.current = pose(next.at, t)
+    true
+}
+
+pub fn Carrier.now(c: Carrier) -> Pose { c.current }
+pub fn Carrier.before(c: Carrier) -> Pose { c.previous }
+/// As with Pose.mix, an invalid `between` stays visible to the picture's checks.
+pub fn Carrier.seen(c: Carrier, between: f32) -> Pose { c.previous.mix(c.current, between) }
+
+/// World metres per second at a point given in deck metres. Subtract the
+/// translations separately so a small turn survives far from the origin.
+pub fn Carrier.velocity(mut c: Carrier, local: Vec3) -> Vec3 {
+    let drift = c.current.at.minus(c.previous.at)
+    let swing = c.current.turn.apply(local).minus(c.previous.turn.apply(local))
+    let v = drift.plus(swing).times(60.0)
+    if v.is_finite() { return v }
+    let _ = c.refuse(.Speed)
+    Vec3 {}
+}
+
+/// Extra acceleration down the deck, in local m/s². Gravity into the floor
+/// remains the simulator's own. A level deck, even turning, gives zero.
+pub fn Carrier.slant(c: Carrier) -> Vec3 {
+    c.current.turn.back().apply(vec3(0.0, -9.81, 0.0)).level()
+}
+
+/// Whether a descending world walker is within one step of the local surface.
+/// Ask before stepping it. `board` itself also works for ladders and open air.
+pub fn Carrier.meets<G: Ground>(mut c: Carrier, who: Walker, deck: G) -> bool {
+    let feet = c.current.unpoint(who.at)
+    let v = c.current.turn.back().apply(who.steer.velocity.minus(c.velocity(feet)))
+    if !feet.is_finite() || !v.is_finite() || !who.radius.is_finite() { return c.refuse(.Traveller) }
+    if v.y > 0.0 || c.fault != .Clear { return false }
+    let near = 0.01
+    let fall = v.times(STEP).minus(UP.times(near * 2.0))
+    let down = ray(feet.plus(UP.times(who.radius + near)), fall)
+    if on_ground_ray(deck, down, who.radius, fall.length()) is .Some(h) {
+        return h.normal.y >= GROUND_NORMAL
+    }
+    false
+}
+
+/// From the deck to the world. The ground's point speed goes along with a jump.
+pub fn Carrier.leave(mut c: Carrier, mut who: Walker) -> bool { c.cross(mut who, true) }
+/// From the world to the deck. Subtract the ground's motion before turning back.
+pub fn Carrier.board(mut c: Carrier, mut who: Walker) -> bool { c.cross(mut who, false) }
+
+priv fn Carrier.cross(mut c: Carrier, mut who: Walker, leaving: bool) -> bool {
+    if c.fault != .Clear { return false }
+    if c.crossing is .Some(last) && last.left != leaving && last.to == who {
+        who = last.from
+        c.crossing = .None
+        return true
+    }
+    let (frame, v) = (c.current, who.steer.velocity)
+    if !who.at.is_finite() || !v.is_finite() { return c.refuse(.Traveller) }
+    let local = if leaving { who.at } else { frame.unpoint(who.at) }
+    let carrying = c.velocity(local)
+    if c.fault != .Clear { return false }
+    let to = who
+    to.at = if leaving { frame.point(local) } else { local }
+    to.steer.velocity = if leaving { frame.turn.apply(v).plus(carrying) } else { frame.turn.back().apply(v.minus(carrying)) }
+    if !to.at.is_finite() || !to.steer.velocity.is_finite() { return c.refuse(.Traveller) }
+    // Solid numbers belong to the old frame. The next sweep finds new contact.
+    to.stands_on = .None
+    to.ground_surface = Surface {}
+    to.bumped = false
+    c.crossing = .Some(Crossing { left: leaving, from: who, to })
+    who = to
+    true
+}
