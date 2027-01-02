@@ -371,6 +371,8 @@ function openTo(pic, at) {
 export function again(seen, now, last, step, sees) {
   const out = new Map(), used = new Set(), names = Map.groupBy(now, (t) => t.name), olds = Map.groupBy([...seen].filter(([, o]) => !o.told && names.has(o.name)), ([, o]) => o.name), far = 0.8 + 4 * (step - last) / STEPS;
   const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+  // asked once for each place, for in a crowd many are near it
+  const asked = new Map(), empty = (o) => { if (!asked.has(o)) asked.set(o, sees(o)); return asked.get(o); };
   for (const [name, all] of names) {
     const old = olds.get(name) ?? [];
     const pair = (fits) => {
@@ -379,7 +381,7 @@ export function again(seen, now, last, step, sees) {
       for (const [, t, key] of pairs.sort((a, b) => a[0] - b[0])) if (!out.has(t) && !used.has(key)) { out.set(t, key); used.add(key); }
     };
     pair((o, t, d) => d < SAME && Math.abs(o.at[1] - t.at[1]) < SAME);
-    pair((o, t, d) => o.step === last && d <= far && sees(o));
+    pair((o, t, d) => o.step === last && d <= far && empty(o));
     pair((_o, _t, d) => d < 0.8);
   }
   return out;
