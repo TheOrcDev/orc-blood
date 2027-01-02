@@ -1,0 +1,241 @@
+/// A level of a flat game, written as letters in the game's source: one letter a square.
+///
+///     const LEVEL: str = r#"
+///     ..o...........G..
+///     ######...=====###
+///     "#
+///     level: kit.flat_map(LEVEL, 1.0, [kit.flat_ground("#", 0), kit.flat_tile("=", 16, .OneWay), kit.flat_place("o"), kit.flat_place("G")])
+///     let start = g.level.place("o") ?? kit.Vec3 {}
+///
+/// x goes right and y up, metres. Row 0 is the top line and column 0 its first letter, as the text reads. `corner` is
+/// the lower left corner of the map, at 0 until the game moves it. What is wrong in the letters stands in `wrong`:
+/// the map is then read as far as it goes, and the game stops with that sentence once the map is drawn.
+namespace kit
+
+/// What a square is for one who walks.
+@derive(Copy, Eq, Show)
+pub enum FlatSolid {
+    /// Holds nobody.
+    None
+    /// Nobody goes through it, from any side.
+    Full
+    /// A floor for one who falls onto it from above. From below and from the sides one goes through.
+    OneWay
+}
+
+/// What a letter of a map means: `flat_tile`, `flat_ground` or `flat_place`.
+@derive(Eq, Show)
+pub struct FlatTile {
+    /// One character. `.` and a space are empty squares without an entry.
+    pub letter: str
+    /// The cell of the sheet that the square shows. For ground the first of its 16.
+    pub cell: u32
+    pub solid: FlatSolid
+    priv ground: bool
+    priv drawn: bool
+}
+
+/// A square that shows `cell`.
+pub fn flat_tile(letter: str, cell: u32, solid: FlatSolid = FlatSolid.None) -> FlatTile {
+    FlatTile { letter: letter.clone(), cell, solid, ground: false, drawn: true }
+}
+/// Solid ground that fits its neighbours: 16 cells from `cell` on. Add 1 if the square above has the same letter, 2 if the
+/// one to the right has, 4 below and 8 to the left. Beside the map counts as another letter.
+pub fn flat_ground(letter: str, cell: u32) -> FlatTile {
+    FlatTile { letter: letter.clone(), cell, solid: .Full, ground: true, drawn: true }
+}
+/// An empty square that only says where something begins: `level.place("o")`.
+pub fn flat_place(letter: str) -> FlatTile {
+    FlatTile { letter: letter.clone(), cell: 0, solid: .None, ground: false, drawn: false }
+}
+
+/// Squares as the letters said, which the game can change.
+@derive(Eq, Show)
+pub struct FlatMap {
+    /// The lower left corner of the map.
+    pub corner: Vec3 = Vec3 {}
+    /// How long a side of a square is, metres.
+    pub size: f32 = 1.0
+    priv cols: u64 = 1
+    priv rows: u64 = 1
+    /// 0 is empty, all else 1 more than its place in `tiles`.
+    priv cells: Vec<u32> = [0]
+    priv tiles: Vec<FlatTile> = []
+    priv wrong: str = ""
+}
+
+/// At most so many squares across and down, as `kit.Tiles` has.
+priv const FLAT_SIDE: u64 = 256
+
+/// Each character of a line on its own.
+priv fn flat_letters(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    for i in 1..=line.len() {
+        if line.is_char_boundary(i) {
+            out.push(line[from..i].clone())
+            from = i
+        }
+    }
+    out
+}
+
+/// Where the letter stands, as a person reads it: the top row is line 1, its first letter column 1.
+priv fn flat_where(row: u64, col: u64) -> str { "line ${row + 1}, column ${col + 1} of the map (the top row is line 1)" }
+
+/// The lines that are rows: what stands before the first line with letters and after the last one doesn't count.
+priv fn flat_lines(letters: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for line in letters.split("\n") { all.push(if line.ends_with("\r") { line[0..line.len() - 1].clone() } else { line.clone() }) }
+    let first: u64 = 0
+    while first < all.len() && all[first].trim().is_empty() { first += 1 }
+    let end = all.len()
+    while end > first && all[end - 1].trim().is_empty() { end -= 1 }
+    let out: Vec<str> = []
+    for i in first..end { out.push(all[i].clone()) }
+    out
+}
+
+/// Reads a map. Every line is a row, the first line with letters is the top one and says how wide the map is; shorter
+/// lines are filled up with empty squares. A letter without a meaning, a line longer than the top one or more than 256
+/// squares to a side stand in `wrong`, and the rest is read as far as it goes.
+pub fn flat_map(letters: str, size: f32, tiles: [FlatTile]) -> FlatMap {
+    let m = FlatMap {}
+    if size > 0.0 && size.is_finite() { m.size = size } else { m.tell("A square of the map is ${size} metres wide, and it has to be more than 0. Give kit.flat_map a size such as 1.0.") }
+    for t in tiles {
+        if flat_letters(t.letter).len() != 1 {
+            m.tell("\"${t.letter}\" is no letter of a map: each tile of kit.flat_map has one character, such as \"#\".")
+        } else if (m.tiles.any { o => o.letter == t.letter }) {
+            m.tell("The letter \"${t.letter}\" has two meanings in the tiles of kit.flat_map. Give it one.")
+        } else {
+            m.tiles.push(t.clone())
+        }
+    }
+    let lines = flat_lines(letters)
+    if lines.is_empty() {
+        m.tell("The map has no line with letters. Write its rows between r#\" and \"#, the top one first.")
+        return m
+    }
+    let wide = flat_letters(lines[0]).len()
+    if wide > FLAT_SIDE || lines.len() > FLAT_SIDE {
+        m.tell("The map is $wide squares wide and ${lines.len()} high, and it may be $FLAT_SIDE by $FLAT_SIDE at most. Cut it into levels of that size.")
+    }
+    m.cols = std.num.min(wide, FLAT_SIDE)
+    m.rows = std.num.min(lines.len(), FLAT_SIDE)
+    m.cells = Vec.filled(m.cols * m.rows, 0u32)
+    for row in 0..m.rows {
+        let line = flat_letters(lines[row])
+        for col in 0..line.len() {
+            let letter = line[col]
+            if col >= m.cols {
+                if wide <= FLAT_SIDE { m.tell("The top row of the map is ${m.cols} squares wide, and \"$letter\" in ${flat_where(row, col)} lies beyond it. The top row says how wide the map is: fill it up with . as far as the longest line.") }
+                break
+            }
+            let .Some(kind) = m.kind_of(letter) else {
+                m.tell("The letter \"$letter\" in ${flat_where(row, col)} has no meaning. Give it one in the tiles of kit.flat_map, such as kit.flat_tile(\"$letter\", 0, .Full), or write . for an empty square.")
+                continue
+            }
+            m.cells[row * m.cols + col] = kind
+        }
+    }
+    m
+}
+
+/// The first thing that is wrong counts: the others often come from it.
+priv fn FlatMap.tell(mut m: FlatMap, why: str) { if m.wrong.is_empty() { m.wrong = why.clone() } }
+
+/// What is wrong in its letters, in a sentence. Empty while nothing is.
+pub fn FlatMap.wrong(m: FlatMap) -> view str from { m } { m.wrong }
+pub fn FlatMap.cols(m: FlatMap) -> u64 { m.cols }
+pub fn FlatMap.rows(m: FlatMap) -> u64 { m.rows }
+
+/// 0 for an empty square, else 1 more than the place of its tile. `.None`: the letter means nothing here.
+priv fn FlatMap.kind_of(m: FlatMap, letter: str) -> Option<u32> {
+    for i in 0..m.tiles.len() { if m.tiles[i].letter == letter { return .Some((i + 1).to_u32()) } }
+    if letter == "." || letter == " " { .Some(0) } else { .None }
+}
+
+priv fn FlatMap.index(m: FlatMap, col: u64, row: u64) -> Option<u64> {
+    if col >= m.cols || row >= m.rows { return .None }
+    .Some(row * m.cols + col)
+}
+
+/// 0 is empty, as beside the map.
+priv fn FlatMap.kind(m: FlatMap, col: u64, row: u64) -> u32 {
+    let .Some(i) = m.index(col, row) else { return 0 }
+    m.cells[i]
+}
+
+/// Column and row of the square a place lies in, whatever its z. On a line between two squares it belongs to the one to the
+/// right of it or above it. `.None` beside the map.
+pub fn FlatMap.cell_at(m: FlatMap, at: Vec3) -> Option<(u64, u64)> {
+    if at.x.is_nan() || at.y.is_nan() { return .None }
+    let u = ((at.x - m.corner.x) / m.size).floor()
+    let v = ((at.y - m.corner.y) / m.size).floor()
+    if !(u >= 0.0 && v >= 0.0 && u < m.cols.to_f32() && v < m.rows.to_f32()) { return .None }
+    .Some((u.to_u64(), m.rows - 1 - v.to_u64()))
+}
+
+/// The middle of a square.
+pub fn FlatMap.middle(m: FlatMap, col: u64, row: u64) -> Vec3 {
+    vec3(m.corner.x + (col.to_f32() + 0.5) * m.size, m.corner.y + (m.rows.to_f32() - row.to_f32() - 0.5) * m.size, m.corner.z)
+}
+
+/// Its letter; `.` for an empty square without an entry. `.None` beside the map.
+pub fn FlatMap.get(m: FlatMap, col: u64, row: u64) -> Option<str> {
+    let .Some(i) = m.index(col, row) else { return .None }
+    let k = m.cells[i]
+    .Some(if k == 0 { "." } else { m.tiles[(k - 1).to_u64()].letter.clone() })
+}
+
+/// True: it has that letter now. False: it had it already, there is no such square, or the letter means nothing in this
+/// map, which `wrong` then says.
+pub fn FlatMap.set(mut m: FlatMap, col: u64, row: u64, letter: str) -> bool {
+    let .Some(i) = m.index(col, row) else { return false }
+    let .Some(kind) = m.kind_of(letter) else {
+        m.tell("FlatMap.set was given the letter \"$letter\", and it has no meaning in this map. Give it one in the tiles of kit.flat_map.")
+        return false
+    }
+    if m.cells[i] == kind { return false }
+    m.cells[i] = kind
+    true
+}
+
+/// What a square is for one who walks. Empty beside the map, at all four sides.
+pub fn FlatMap.solid(m: FlatMap, col: u64, row: u64) -> FlatSolid {
+    let k = m.kind(col, row)
+    if k == 0 { .None } else { m.tiles[(k - 1).to_u64()].solid }
+}
+
+/// The cell of the sheet a square shows, with the neighbours of ground added in. `.None`: it shows nothing.
+pub fn FlatMap.cell(m: FlatMap, col: u64, row: u64) -> Option<u32> {
+    let k = m.kind(col, row)
+    if k == 0 { return .None }
+    let t = m.tiles[(k - 1).to_u64()]
+    if !t.drawn { return .None }
+    if !t.ground { return .Some(t.cell) }
+    let fits: u32 = 0
+    if row > 0 && m.kind(col, row - 1) == k { fits += 1 }
+    if m.kind(col + 1, row) == k { fits += 2 }
+    if m.kind(col, row + 1) == k { fits += 4 }
+    if col > 0 && m.kind(col - 1, row) == k { fits += 8 }
+    .Some(t.cell + fits)
+}
+
+/// The middle of the lower edge of each square with that letter, row by row from the top, each from the left.
+pub fn FlatMap.places(m: FlatMap, letter: str) -> Vec<Vec3> {
+    let out: Vec<Vec3> = []
+    let .Some(kind) = m.kind_of(letter) else { return out }
+    for row in 0..m.rows {
+        for col in 0..m.cols {
+            if m.cells[row * m.cols + col] == kind { out.push(m.middle(col, row).minus(vec3(0.0, 0.5 * m.size, 0.0))) }
+        }
+    }
+    out
+}
+
+/// The first of `places`: reading the map as text, the top row first.
+pub fn FlatMap.place(m: FlatMap, letter: str) -> Option<Vec3> {
+    let all = m.places(letter)
+    if all.is_empty() { .None } else { .Some(all[0]) }
+}
