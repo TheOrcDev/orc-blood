@@ -295,7 +295,7 @@ test "a door in a save that isn't whole stays as it began" {
     let _ = d.use_by(AHEAD, false)
     t_later(mut d, 9, [])
     let text = t_door_text(d)
-    for (from, to) in [("cellar.angle", "cellar.angel"), ("cellar.goal -1", "cellar.goal -9"), ("cellar.goal -1", "cellar.goal x"), ("cellar.locked false", "cellar.locked no"), ("cellar.lock_hp 0", "cellar.lock_hp -1"), ("cellar.tried false", "cellar.tried 0")] {
+    for (from, to) in [("cellar.angle", "cellar.angel"), ("cellar.goal -1", "cellar.goal -9"), ("cellar.goal -1", "cellar.goal x"), ("cellar.locked false", "cellar.locked no"), ("cellar.lock_hp 0", "cellar.lock_hp x"), ("cellar.tried false", "cellar.tried 0")] {
         assert text.contains(from)
         assert t_door_from(std.text.replace(text, from, to)) == t_door()
     }
@@ -339,4 +339,25 @@ test "a door with a lock above the most that a save keeps comes back whole, also
     assert old != text && t_door_from(old) == held
     // and below nothing is nothing
     assert t_door_from(t_door_text(HingeDoor { lock_hp: -1.0, ..d })) == HingeDoor { lock_hp: 0.0, ..d }
+}
+
+test "a door whose lock is no number doesn't spoil the save, and only its lock falls back to 0" {
+    for bad in [std.f32.NAN, std.f32.NEG_INFINITY] {
+        let d = HingeDoor { angle: 0.5, locked: true, tried: true, lock_hp: bad, ..t_door() }
+        let s = Save.new(1)
+        s.count("level", 3)
+        d.save("cellar", mut s)
+        let .Some(saved) = read_save(std.bytes.of_str(s.whole()), 1) else { assert false ; return }
+        assert saved.count("level", 1, 9) == .Some(3)
+        let again = t_door()
+        again.load("cellar", saved)
+        assert again == HingeDoor { lock_hp: 0.0, ..d }
+        // as before only a key helps
+        assert !again.force_open(AHEAD, 10.0, 1000.0) && again.locked
+    }
+}
+test "a door with a lock below 0 in an older save comes back whole, and its lock is 0" {
+    // as 0.13.0 wrote it
+    let old = "orc-save 1 1\ncellar.angle 0.5\ncellar.spin 1.5\ncellar.locked true\ncellar.lock_hp -1\ncellar.breached false\ncellar.tried true\nend 6\n"
+    assert t_door_from(old) == HingeDoor { angle: 0.5, spin: 1.5, locked: true, tried: true, lock_hp: 0.0, ..t_door() }
 }

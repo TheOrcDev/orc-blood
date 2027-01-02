@@ -1214,9 +1214,9 @@ if i.pressed(UNLOCK) && tree.unlock(g.cursor_node) { s.play(.Pass, kit.How {}) }
 let speed_bonus = 1.0 + tree.rank(SWIFT).to_f32() * 0.1
 ```
 
-A node needs every `need` id already unlocked, and nothing taken that it `excludes` or that `excludes` it. `refund` gives the cost back unless a child would be left without its parent. `reset_all` returns every spent point. At most 256 nodes, first id wins if two share one. Save with `tree.save("tree", mut s)` and restore with `tree.load("tree", saved, 99)`. A save that unlocks a child without its parent, two peers that each name the other in `excludes`, a rank above `max_rank`, or more ranks than there are nodes is thrown away: ranks and points are 0 then.
+A node needs every `need` id already unlocked, and nothing taken that it `excludes` or that `excludes` it. `refund` gives the cost back unless a child would be left without its parent. `reset_all` returns every spent point. At most 256 nodes, first id wins if two share one. Save with `tree.save("tree", mut s)` and restore with `tree.load("tree", saved, 99)`. A save that unlocks a child without its parent, a rank above `max_rank`, or more ranks than there are nodes is thrown away: ranks and points are 0 then.
 
-Once somebody has saves of your game, **add new nodes only at the end of the list**. An older save then keeps its ranks and points, and the new nodes begin at 0. Ranks are kept by place, so never reorder nodes or take one out, and don't lower a `max_rank` or add a `need` or `excludes` to an old node: a rank would go to another node, or the whole save be thrown away.
+Once somebody has saves of your game, **add new nodes only at the end of the list**. An older save then keeps its ranks and points, and the new nodes begin at 0. Ranks are kept by place, so never reorder nodes or take one out, and don't lower a `max_rank` or add a `need` to an old node: a rank would go to another node, or the whole save be thrown away. An `excludes` added later costs nobody their save: who has both keeps both. But a node can't rise any further while one that it `excludes` is taken, so of two that name each other neither does until the other is given back.
 
 ## A pause of the game's own
 
