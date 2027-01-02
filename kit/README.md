@@ -603,6 +603,7 @@ At an edge or a jetty up to `climb` (0.6 m) above the water, swim towards it and
 - **For the eye and ear:** `splashed` and `splash_speed` for spray and sound, `depth` and `in_fluid` for the figure's clip, `climbed` for the jump out.
 - **For boats and things of your own:** `kit.fluid_at(fluids, at)` gives the fluid at a place, with `surface_y` and `current`. Ask a little below what floats.
 - **Loose things in water:** call `let under = barrel.float_in([g.lake], 0.5)` in every step before `barrel.step(g.level)`. The number is the weight against as much water: 0.2 a beach ball, 0.5 wood that lies half under, 0.9 ice, above 1 it sinks. A stream takes it along and round a post. Only a flat wall across the stream, or the exact middle of a post, holds it. `under` goes from 0 to 1, for a splash when it is no longer 0. In the hand it is left alone: call it after `hold_toward` and before `step`.
+- **A floating thing is one ball**, however long it is drawn: a log of 3 m with a ball of 0.2 m goes 1.3 m into a flat wall with its end. Draw it hardly longer than the ball, or take several props for it. Nothing holds those together, so the game has to.
 
 As when walking, the body is a ball at the feet. In a tunnel under water the head needs room of its own, and after moving somebody elsewhere start with a fresh `kit.swim()`.
 
@@ -783,7 +784,7 @@ for leaf in g.hall.solids() { g.level.push(leaf) }
 for leaf in g.hall.seen(p.between) { p.solid(leaf, kit.rgb(0x8A9298)) }
 ```
 
-At the usual run of 6 m/s, give the leaves 4 m of warning. With 2 m the runner bumps into them before they part far enough.
+At the usual run of 6 m/s, give the leaves 4 m of warning. With 2 m the runner bumps into them before they part far enough. 3 m is just enough through the very middle. Somebody at 8 to 10 m/s needs 5 m, and beside the middle they may still brush a leaf.
 
 By hand leave `let_in` out: `g.hall.use_by(g.has_key)` opens and shuts it, and answers as a hinged door does. Add `.bolted()` for a lock. `kit.slide_door(gap, 1)` has one leaf, which slides to the block's own +x; turn the block half round for the other side. `.sensed(..)` is for `kit.Focus`.
 
@@ -843,6 +844,8 @@ p.camera = g.run.lean(g.eye.seen(p.between, p.calm), p.between, p.calm)
 ```
 
 It begins by itself, from 3 m/s along the wall and 0.6 m above the ground, and ends with its time, with the wall, with a jump, or when one stops wanting to go that way. The wall one comes from doesn't count again before the ground or another wall, and two in one line are the same one: along a fence with a gap there is one run, not two. A run carries higher than a jump: with the walker's own numbers 1.7 m along a whole wall, and up to 2.2 m where the wall begins in the middle of the jump, in place of 1.3 m. Who falls faster than 10 m/s falls past. `lasts`, `speed` and `falls` are for the game to set. `run.side` says where the wall is, 1 right and -1 left: for the figure's clip, with `run.along()` for the way it faces. In the air the walker follows the stick, so to get from wall to wall one has to steer over. It knows solids, not triangles of a collider.
+
+The walker is a ball of 0.8 m, here too, and feels no ceiling above that. Under a low roof the run goes on and the drawn head goes through it: leave room for the whole figure over the highest place of the run.
 
 ## Doors, things to take, people
 A game with a key for "use" says the same thing in three places: what the key does, what the hint promises, and what `orc sense` tells. Write it once. One function of the game lists what is here and what one can do with it now; `kit.Focus` chooses the one that is meant, and all three go by that.
