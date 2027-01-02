@@ -26,6 +26,7 @@ For those who change the engine: whoever changes something that a game notices w
 - **Smoke takes light from fires and from the moon:** say `fn lit_smoke() -> bool { true }` in `impl kit.Game`. Smoke near a lamp gets its colour, most on the side towards it, and glows where it is thin before the sun or the moon. Without the word smoke looks as before.
 - `orc sense` names what came off a figure and where it lies: `arm of barbarian`, with its place and distance like any other thing in sight, and `on the ground`. `orc see --inspect` has such parts under `limbs`.
 - `orc new NAME --empty`: begins a game from nothing instead of a starter: a floor, light, the player's view, one key in `game/game.blood`, one passing play in `plays/start.play`, and the same engine, agent files and licences as a starter.
+- `kit.flat_map` reads a level of a flat game from letters in its source, one a square, with x to the right and y up: `kit.flat_tile`, `kit.flat_ground` (16 cells that fit their neighbours), `kit.flat_place`, and `cell_at`, `middle`, `get`, `set`, `solid`, `cell`, `place` and `places`. A letter without a meaning, a line longer than the top one or a map above 256 by 256 stands in `level.wrong()`, with its line and column. Nothing draws it yet. Games that don't use it stay as they are.
 
 ### Mended
 

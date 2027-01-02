@@ -1,0 +1,196 @@
+/// Maps as letters: each row about maps in "What happens when" of #545, the 16 cases of ground, and every square of a map
+/// that doesn't begin at 0.
+namespace kit
+
+priv fn flat_tiles() -> Vec<FlatTile> { [flat_ground("#", 32), flat_tile("=", 16, .OneWay), flat_tile("~", 7), flat_place("o"), flat_place("G")] }
+
+priv const FLAT_LEVEL: str = r#"
+..............
+....===.......
+.o........~.G.
+######...#####
+"#
+
+test "flat_map: the breaks after r#\" and before \"# don't count; the first line with letters is the top row and says how wide" {
+    let m = flat_map(FLAT_LEVEL, 1.0, flat_tiles())
+    assert m.wrong().is_empty()
+    assert m.cols() == 14 && m.rows() == 4
+    assert m.get(0, 0) == .Some(".") && m.get(4, 1) == .Some("=") && m.get(1, 2) == .Some("o") && m.get(0, 3) == .Some("#")
+    assert m.get(14, 0).is_none() && m.get(0, 4).is_none()
+    // the same without them, and with blank lines and Windows line ends around it
+    let bare = flat_map("..............\n....===.......\n.o........~.G.\n######...#####", 1.0, flat_tiles())
+    let loose = flat_map("\r\n   \n\n..............\r\n....===.......\r\n.o........~.G.\r\n######...#####\r\n  \n", 1.0, flat_tiles())
+    assert bare == m && loose == m
+}
+
+test "flat_map: . and a space are empty and need no entry; shorter lines are filled up with empty squares" {
+    let m = flat_map("#####\n# ..\n#\n", 1.0, [flat_ground("#", 0)])
+    assert m.wrong().is_empty() && m.cols() == 5 && m.rows() == 3
+    for col in 1..5u64 {
+        assert m.get(col, 1) == .Some(".") && m.solid(col, 1) == .None && m.cell(col, 1).is_none()
+        assert m.get(col, 2) == .Some(".") && m.solid(col, 2) == .None
+    }
+    assert m.solid(0, 2) == .Full
+}
+
+test "flat_map: . and a space can have an entry of their own" {
+    let m = flat_map("._\n _", 1.0, [flat_tile(".", 3), flat_tile("_", 4, .OneWay)])
+    assert m.wrong().is_empty()
+    assert m.get(0, 0) == .Some(".") && m.cell(0, 0) == .Some(3)
+    // a space without one stays empty
+    assert m.cell(0, 1).is_none() && m.solid(1, 1) == .OneWay
+}
+
+test "flat_map: a letter without a meaning names the letter, the line and the column, and the rest is read" {
+    let m = flat_map("......\n..o.x.\n######", 1.0, flat_tiles())
+    assert m.wrong() == "The letter \"x\" in line 2, column 5 of the map (the top row is line 1) has no meaning. Give it one in the tiles of kit.flat_map, such as kit.flat_tile(\"x\", 0, .Full), or write . for an empty square."
+    assert m.get(4, 1) == .Some(".") && m.get(2, 1) == .Some("o") && m.solid(3, 2) == .Full
+}
+
+test "flat_map: a line longer than the top row names the first letter beyond it, its line and column" {
+    let m = flat_map("....\n..o.G#\n####", 1.0, flat_tiles())
+    assert m.wrong() == "The top row of the map is 4 squares wide, and \"G\" in line 2, column 5 of the map (the top row is line 1) lies beyond it. The top row says how wide the map is: fill it up with . as far as the longest line."
+    assert m.cols() == 4 && m.get(2, 1) == .Some("o") && m.solid(0, 2) == .Full && m.place("G").is_none()
+}
+
+test "flat_map: a letter beyond a character counts as one, whatever its bytes" {
+    let m = flat_map("ä.\n██", 1.0, [flat_tile("ä", 1), flat_ground("█", 8)])
+    assert m.wrong().is_empty() && m.cols() == 2 && m.get(0, 0) == .Some("ä") && m.cell(1, 1) == .Some(8 + 8)
+}
+
+test "flat_map: a map above 256 by 256 says the size it may have, and keeps 256 of it" {
+    let wide: str = ""
+    for _ in 0..257u64 { wide.push("#") }
+    let m = flat_map(wide, 1.0, flat_tiles())
+    assert m.wrong() == "The map is 257 squares wide and 1 high, and it may be 256 by 256 at most. Cut it into levels of that size."
+    assert m.cols() == 256 && m.rows() == 1 && m.solid(255, 0) == .Full && m.get(256, 0).is_none()
+    let high: str = ""
+    for _ in 0..300u64 { high.push(".\n") }
+    let h = flat_map(high, 1.0, flat_tiles())
+    assert h.wrong() == "The map is 1 squares wide and 300 high, and it may be 256 by 256 at most. Cut it into levels of that size."
+    assert h.cols() == 1 && h.rows() == 256
+    let most: str = ""
+    for _ in 0..256u64 {
+        for _ in 0..256u64 { most.push(".") }
+        most.push("\n")
+    }
+    let full = flat_map(most, 1.0, flat_tiles())
+    assert full.wrong().is_empty() && full.cols() == 256 && full.rows() == 256
+}
+
+test "flat_map: beside the map is empty at all four sides" {
+    let m = flat_map("###\n###\n###", 1.0, flat_tiles())
+    m.corner = vec3(-5.0, 2.0, 0.0)
+    for at in [vec3(-5.01, 3.5, 0.0), vec3(-1.99, 3.5, 0.0), vec3(-3.5, 1.99, 0.0), vec3(-3.5, 5.01, 0.0), vec3(-900.0, -900.0, 0.0)] {
+        assert m.cell_at(at).is_none()
+    }
+    assert m.solid(3, 0) == .None && m.solid(0, 3) == .None && m.solid(u64.MAX, u64.MAX) == .None
+    assert m.get(3, 1).is_none() && m.cell(1, 3).is_none() && !m.set(3, 0, "#")
+    // what lies at the edge knows nothing beside it: all four edges of the middle square show, and nothing of the outer ones
+    assert m.cell(1, 1) == .Some(32 + 15) && m.cell(0, 0) == .Some(32 + 2 + 4) && m.cell(2, 2) == .Some(32 + 1 + 8)
+}
+
+test "flat_ground: each of the 16 cases, counted 1 above, 2 right, 4 below, 8 left" {
+    for fits in 0..16u32 {
+        let text: str = "."
+        text.push(if (fits & 1) != 0 { "#" } else { "~" })
+        text.push(".\n")
+        text.push(if (fits & 8) != 0 { "#" } else { "~" })
+        text.push("#")
+        text.push(if (fits & 2) != 0 { "#" } else { "~" })
+        text.push("\n.")
+        text.push(if (fits & 4) != 0 { "#" } else { "." })
+        text.push(".")
+        let m = flat_map(text, 1.0, flat_tiles())
+        assert m.wrong().is_empty()
+        // another letter that is solid too doesn't count as the same
+        assert m.cell(1, 1) == .Some(32 + fits)
+    }
+    let one = flat_map("#", 1.0, flat_tiles())
+    assert one.cell(0, 0) == .Some(32)
+    let row = flat_map("###", 1.0, flat_tiles())
+    assert row.cell(0, 0) == .Some(32 + 2) && row.cell(1, 0) == .Some(32 + 2 + 8) && row.cell(2, 0) == .Some(32 + 8)
+    let column = flat_map("#\n#\n#", 1.0, flat_tiles())
+    assert column.cell(0, 0) == .Some(32 + 4) && column.cell(0, 1) == .Some(32 + 1 + 4) && column.cell(0, 2) == .Some(32 + 1)
+}
+
+test "flat_map: tiles show their own cell, places show none, and both say what they are for one who walks" {
+    let m = flat_map(FLAT_LEVEL, 1.0, flat_tiles())
+    assert m.cell(4, 1) == .Some(16) && m.solid(4, 1) == .OneWay
+    assert m.cell(10, 2) == .Some(7) && m.solid(10, 2) == .None
+    assert m.cell(1, 2).is_none() && m.solid(1, 2) == .None
+    assert m.cell(0, 0).is_none()
+}
+
+test "flat_map: cell_at of every middle gives its square back, for a map that doesn't begin at 0" {
+    let m = flat_map(FLAT_LEVEL, 0.7, flat_tiles())
+    m.corner = vec3(-3.3, -9.1, 0.0)
+    for row in 0..m.rows() {
+        for col in 0..m.cols() {
+            let at = m.middle(col, row)
+            assert m.cell_at(at) == .Some((col, row))
+            assert m.cell_at(vec3(at.x, at.y, 40.0)) == .Some((col, row))
+        }
+    }
+    // row 0 is the top line, y goes up
+    assert m.middle(0, 0).y > m.middle(0, 3).y && m.middle(1, 0).x > m.middle(0, 0).x
+    assert near(m.middle(0, 3).y, -9.1 + 0.35) && near(m.middle(0, 3).x, -3.3 + 0.35)
+}
+
+test "flat_map: exactly on a line a place belongs to the square to the right of it and above it" {
+    // 0.5 and -4 are exact in f32
+    let m = flat_map("...\n...\n...", 0.5, flat_tiles())
+    m.corner = vec3(-4.0, -4.0, 0.0)
+    assert m.cell_at(vec3(-3.5, -3.75, 0.0)) == .Some((1u64, 2))
+    assert m.cell_at(vec3(-3.75, -3.5, 0.0)) == .Some((0u64, 1))
+    assert m.cell_at(vec3(-4.0, -4.0, 0.0)) == .Some((0u64, 2))
+    assert m.cell_at(vec3(-2.5, -3.75, 0.0)).is_none() && m.cell_at(vec3(-3.75, -2.5, 0.0)).is_none()
+    assert m.cell_at(vec3(std.f32.NAN, -3.75, 0.0)).is_none() && m.cell_at(vec3(-3.75, std.f32.INFINITY, 0.0)).is_none()
+}
+
+test "flat_map: places are the middles of their lower edges, the top row first, each from the left" {
+    let m = flat_map("o..o\n....\n.o..", 2.0, flat_tiles())
+    m.corner = vec3(10.0, 1.0, 0.0)
+    let all = m.places("o")
+    assert all.len() == 3
+    assert all[0] == vec3(11.0, 5.0, 0.0) && all[1] == vec3(17.0, 5.0, 0.0) && all[2] == vec3(13.0, 1.0, 0.0)
+    assert m.place("o") == .Some(vec3(11.0, 5.0, 0.0))
+    // the lower edge belongs to the square itself
+    assert m.cell_at(all[2]) == .Some((1u64, 2))
+    assert m.places("G").is_empty() && m.place("G").is_none() && m.place("x").is_none()
+}
+
+test "flat_map: set changes a square once, and ground fits its new neighbours" {
+    let m = flat_map("...\n###", 1.0, flat_tiles())
+    assert m.cell(1, 1) == .Some(32 + 2 + 8)
+    assert m.set(1, 0, "#") && m.get(1, 0) == .Some("#") && m.solid(1, 0) == .Full
+    assert m.cell(1, 1) == .Some(32 + 1 + 2 + 8) && m.cell(1, 0) == .Some(32 + 4)
+    assert !m.set(1, 0, "#")
+    assert m.set(1, 0, ".") && m.get(1, 0) == .Some(".") && m.solid(1, 0) == .None
+    assert m.set(2, 0, "o") && m.place("o") == .Some(vec3(2.5, 1.0, 0.0))
+    assert m.wrong().is_empty()
+    assert !m.set(0, 0, "x") && m.get(0, 0) == .Some(".")
+    assert m.wrong() == "FlatMap.set was given the letter \"x\", and it has no meaning in this map. Give it one in the tiles of kit.flat_map."
+}
+
+test "flat_map: a bad size, a letter with two meanings, one that isn't one character and no rows at all are told" {
+    for size in [0.0f32, -1.0, std.f32.NAN, std.f32.INFINITY] {
+        let m = flat_map("#", size, flat_tiles())
+        assert m.wrong().starts_with("A square of the map is ") && m.wrong().ends_with(" metres wide, and it has to be more than 0. Give kit.flat_map a size such as 1.0.")
+        assert m.size == 1.0 && m.cell_at(m.middle(0, 0)) == .Some((0u64, 0u64))
+    }
+    let twice = flat_map("#", 1.0, [flat_ground("#", 0), flat_tile("#", 4)])
+    assert twice.wrong() == "The letter \"#\" has two meanings in the tiles of kit.flat_map. Give it one."
+    assert twice.cell(0, 0) == .Some(0)
+    let long = flat_map("#", 1.0, [flat_tile("##", 0), flat_ground("#", 0)])
+    assert long.wrong() == "\"##\" is no letter of a map: each tile of kit.flat_map has one character, such as \"#\"."
+    assert long.solid(0, 0) == .Full
+    let blank = flat_map(" \n\n  ", 1.0, flat_tiles())
+    assert blank.wrong() == "The map has no line with letters. Write its rows between r#\" and \"#, the top one first."
+    assert blank.cols() == 1 && blank.rows() == 1 && blank.solid(0, 0) == .None
+}
+
+test "flat_map: the first thing that is wrong is kept" {
+    let m = flat_map("x\ny", 0.0, flat_tiles())
+    assert m.wrong().starts_with("A square of the map is 0")
+}
