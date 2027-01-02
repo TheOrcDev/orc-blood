@@ -13,12 +13,13 @@ import { readWords } from '../web/words.js';
 import { asProblem, isGameError, newGame, reader as filesOf } from './project.mjs';
 import { inOneLine } from './say.mjs';
 import { holesOf } from './leaves.mjs';
+import { lightOf, standsOut } from './light.mjs';
 import { Reader, hidden, measures, people, picture, rests } from './seen.mjs';
 
 /** So many points of the small picture a thing needs to get a name: 640 of one of 1280 x 720. What is smaller nobody knows by its look. */
 export const KNOWN = 40;
 /** The last line of every answer, so that nobody takes silence for "all is well". */
-export const UNKNOWN = 'Not known from here: colour, light, surfaces, movement, whether it is too dark to see, what a narrower screen than 16:9 leaves out at the sides, whether it looks right. For these: orc see.';
+export const UNKNOWN = 'Not known from here: colour, surfaces, movement, how bright it is, what a narrower screen than 16:9 leaves out at the sides, whether it looks right. For these: orc see.';
 const deg = (r) => r * 180 / Math.PI, wrap = (d) => ((d + 540) % 360) - 180, r1 = (x) => Number(x.toFixed(1)), r3 = (x) => Number(x.toFixed(3));
 const heading = (v) => deg(Math.atan2(v[0], -v[2]));
 /** An order that could not be done: the reason, and what to do instead. */
@@ -33,7 +34,7 @@ export function screenOf(text) {
 /** birch_a_far.glb and birch_b.glb are both birch. A name that the game gave (`mesh.called`) stays whole: gate 1 is not gate 2. */
 export const plainName = (n) => !n.endsWith('.glb') ? n.replaceAll('_', ' ') : n.replace(/^.*\//, '').replace(/\.glb$/, '').replace(/_(far|near|low|high|lod\d)$/, '').replace(/(_[a-z]|_?\d+)$/, '').replaceAll('_', ' ') || n;
 const nameless = (n) => /^(shape|model) \d+$/.test(n) || ['box', 'ball', 'cylinder', 'plane'].includes(n);
-const NAMELESS = 'shapes without a name', called = (n) => (nameless(n) ? NAMELESS : plainName(n));
+const NAMELESS = 'shapes without a name', UNLIT = 'something too dark to make out', called = (n) => (nameless(n) ? NAMELESS : plainName(n));
 
 /** One game that is played and looked at. `looks`: steps of an earlier call at which it looked, so that this one knows what that one knew. */
 export class Session {
@@ -77,7 +78,7 @@ export class Session {
   async play(orders, { until = Infinity, watch = 2 * STEPS } = {}) {
     const p = new Player(this.g, { orders });
     p.point = this.point;
-    for (let i; this.g.steps < until && (i = p.input());) { await this.step(i); if (watch && (this.g.steps % watch === 0 || this.looks.has(this.g.steps))) await this.look(); }
+    for (let i; this.g.steps < until && (i = p.input());) { await this.step(i); if (watch && (this.g.steps % watch === 0 || this.looks.has(this.g.steps))) await this.look(!this.looks.has(this.g.steps)); }
     this.point = p.point;
     return p.judged.filter((j) => !j.ok);
   }
@@ -97,10 +98,11 @@ export class Session {
     return { at, eye: c.eye, body, way: wrap(on + this.aside[0]), on, tilt: up(c.ahead) + this.aside[1] };
   }
   /** What is before the camera now, as numbers. */
-  async look() {
+  async look(passing = false) {
     const { g } = this;
     this.beat();
-    this.looked.push(g.steps);
+    // glances come back by themselves: the next call plays the same way and has them at the same steps
+    if (!passing) this.looked.push(g.steps);
     g.setInspect(true);
     for (let n = 0; ; n++) { this.reader.feed(g.draw(640, 360, 1)); const held = g.lacks(); await this.settle(); if (!held || n > 50) break; }      // a picture that waited for a file is drawn again
     const scene = g.inspect(), actors = (scene?.actors ?? []).filter((a) => a.seen), of = new Map();
@@ -165,7 +167,14 @@ export class Session {
     }
     // a small thing counts, too, when the game says that one stands before it
     const counts = (t) => t.points >= KNOWN || (t.points > 0 && !!t.told && (!!t.told.meant || t.told.can.some((c) => c.near)));
-    const named = groups.filter((t) => !t.plain), now = named.filter(counts), fresh = [];
+    const named = groups.filter((t) => !t.plain), large = named.filter(counts), stands = standsOut(this.reader, pic, lightOf(this.reader), large, nameOf, (name) => this.holesOf(name), passing), fresh = [], faint = [], dim = [];
+    // What is there and large enough may still be too dark, or too like what is behind it. Only what stands out is in sight; of the rest, one may or may not make it out.
+    const now = large.filter((t, i) => {
+      t.stands = stands[i];
+      if (t.stands === null || t.stands === 'seen') return true;
+      (t.stands === 'dark' ? dim : faint).push(t);
+      return false;
+    });
     const half = deg(Math.atan(Math.tan(camera.lens * Math.PI / 360) * 16 / 9)), sees = (at) => Math.abs(bearing(me, at).turn) < half, rest = now.filter((t) => !t.told);
     for (const t of now) {
       // a name that the game gave is there once, so what moves is known again
@@ -176,7 +185,7 @@ export class Session {
     this.last = g.steps;
     // What can't be read. It may stand behind a wall, so the player gets no names of it.
     const drawn = new Set(actors.map((a) => a.file)), passed = [...this.reader.passed].map(([b, how]) => ({ name: nameOf(b), glass: how === 'glass' })).filter((x) => !drawn.has(x.name));
-    return this.view = { pic, exact: !!scene?.camera, groups, now, small: named.filter((t) => t.points >= 4 && !counts(t)).length, me, camera, ...screenOf(g.words()), step: g.steps, fresh, figures: figures.filter((f) => !f.draw.body).length, passed, look: scene?.look, lamps: scene?.lamps ?? [], air: scene ? Math.max(scene.flags.haze, scene.flags.mist) : 0 };
+    return this.view = { nameOf, faint, dim, pic, exact: !!scene?.camera, groups, now, small: named.filter((t) => t.points >= 4 && !counts(t)).length, me, camera, ...screenOf(g.words()), step: g.steps, fresh, figures: figures.filter((f) => !f.draw.body).length, passed, look: scene?.look, lamps: scene?.lamps ?? [], air: scene ? Math.max(scene.flags.haze, scene.flags.mist) : 0 };
   }
   /** The whole game as it is now, to try something and take it back. */
   keep() {
@@ -348,7 +357,7 @@ const panels = (words, pic) => words.filter((w) => w.w && w.h && w.colour && par
   return [x, y, x + w.w * u, y + w.h * u];
 });
 /** What a thing of the picture is called for the player: a secret has no name. */
-export function calledHere(s, k) { const g = s.view.groups.find((x) => x.ks.has(k)); return !g ? NAMELESS : g.own && !g.told ? NAMELESS : g.told ? g.name : called(g.file); }
+export function calledHere(s, k) { const g = s.view.groups.find((x) => x.ks.has(k)); return !g ? NAMELESS : s.view.dim.includes(g) ? UNLIT : g.own && !g.told ? NAMELESS : g.told ? g.name : called(g.file); }
 /** What hides something, by those names: [name, points], most first. */
 const hiders = (s, h) => { const by = new Map(); for (const [k, n] of h.by) { const name = calledHere(s, k); by.set(name, (by.get(name) ?? 0) + n); } return [...by].sort((a, b) => b[1] - a[1]); };
 /** How far its lowest corner is over what lies below it. */
@@ -400,8 +409,9 @@ export function gather(s, near) {
     let under = 0;
     if (first.box && over.length) for (let y = first.box[1]; y <= first.box[3]; y++) for (let x = first.box[0]; x <= first.box[2]; x++) if (first.ks.has(pic.who[y * pic.wide + x]) && over.some(([x0, y0, x1, y1]) => x + 0.5 >= x0 && x + 0.5 < x1 && y + 0.5 >= y0 && y + 0.5 < y1)) under += 1;
     const covered = under / Math.max(1, first.points);
+    const more = v.faint.some((g) => g.name === name && !g.told === !t);
     return {
-      name, many: all.length, at: first.at.map(r1), ...placed(first), share: r3(all.reduce((n, g) => n + g.share, 0) * 10) / 10, shareSure: !all.some((g) => g.unsure),
+      name, many: all.length, manySure: !more, at: first.at.map(r1), ...placed(first), share: r3(all.reduce((n, g) => n + g.share, 0) * 10) / 10, shareSure: !all.some((g) => g.unsure) && !more,
       hidden: b.hidden, behind: b.behind, hiddenSure: b.sure,
       runsOut: !!box && (box[0] === 0 || box[2] === pic.wide - 1 || box[1] === 0 || box[3] === pic.high - 1), underPanel: covered > 0.3 ? r3(Math.min(1, covered)) : 0,
       ...(t && { state: t.state, can: verbs(s, t, me), ...(t.meant && { meant: true }) }),
@@ -417,31 +427,42 @@ export function gather(s, near) {
   }
   const last = new Map();
   for (const o of s.seen.values()) {
-    if (o.step === v.step || now.some((g) => g.name === o.name && Math.hypot(g.at[0] - o.at[0], g.at[2] - o.at[2]) < 1.5)) continue;
+    // what may be made out is told under "not sure", and only there
+    if (o.step === v.step || [...now, ...v.faint].some((g) => g.name === o.name && Math.hypot(g.at[0] - o.at[0], g.at[2] - o.at[2]) < 1.5)) continue;
     const g = { name: o.name, at: o.at, told: o.told, ...bearing(me, o.at) };
     if ((g.told || !(by.has(`0${o.name}`) || by.has(`1${o.name}`))) && !(last.get(o.name)?.far <= g.far)) last.set(o.name, g);
   }
   const before = [...last.values()].sort((a, b) => !!b.told - !!a.told || a.far - b.far).map((o) => {
     // Hidden by leaves alone it may well be in sight. Only of what is known already: anything else would tell what stands behind them.
-    const g = v.groups.find((x) => x.name === o.name && Math.hypot(x.at[0] - o.at[0], x.at[2] - o.at[2]) < 1.5), h = g && hidden(s.reader, pic, g);
+    // And whether it still stands there in the dark nobody can see, so nothing is said of that either.
+    const g = v.groups.find((x) => x.name === o.name && Math.hypot(x.at[0] - o.at[0], x.at[2] - o.at[2]) < 1.5 && !v.dim.includes(x)), h = g && hidden(s.reader, pic, g);
     return { name: o.name, at: o.at.map(r1), ...placed(o), perhaps: !!h && h.whole >= KNOWN && h.unsure };
   });
+  // Where something was seen before, nobody is told that the dark holds something: it would say that it still stands there.
+  const inDark = v.dim.filter((g) => !before.some((b) => b.name === g.name && Math.hypot(b.at[0] - g.at[0], b.at[2] - g.at[2]) < 1.5)).sort((a, b) => a.far - b.far);
+  // There may be more of each name. What is too dark has no name here, so that goes for every row, and no row gives it away.
+  if (inDark.length) for (const t of inSight) t.manySure = t.shareSure = false;
   const lately = new Map();
   for (const h of s.heard) if (h.step > v.step - STEPS && h.loud > 0.02) lately.set(h.name, { name: h.name, ...(h.at && { at: h.at.map(r1), ...placed(bearing(me, h.at)) }) });
   const notSure = [];
   if (!known) notSure.push('everything that is to be seen: this game draws in a way of its own, and only what engine/plain draws can be read');
   if (v.air > 0) notSure.push('whether haze or mist hides what is far away');
-  const dark = darkness(v.look, v.lamps, now.map((g) => ({ name: g.name, at: g.at, high: g.told?.high ?? 1 })));
+  // for what could not be worked out by its points
+  const dark = darkness(v.look, v.lamps, now.filter((g) => g.stands === null).map((g) => ({ name: g.name, at: g.at, high: g.told?.high ?? 1 })));
   if (dark) notSure.push(dark);
+  // Of each name the nearest. First all those of which none is in sight, for they are told nowhere else; of the others six at most.
+  const faint = [...new Map([...v.faint].sort((a, b) => b.far - a.far).map((g) => [g.name, g])).values()].sort((a, b) => a.far - b.far), seenToo = new Set(inSight.map((t) => t.name)), alone = faint.filter((g) => !seenToo.has(g.name)), too = faint.filter((g) => seenToo.has(g.name)), rest = too.slice(Math.max(0, 6 - alone.length));
+  if (faint.length) notSure.push(`whether one can make out ${[...alone, ...too].slice(0, faint.length - rest.length).map((g) => `${g.name} (${where(placed(g))})`).join(', ')}${rest.length ? ` and more ${rest.slice(0, 6).map((g) => g.name).join(', ')}${rest.length > 6 ? ` and ${rest.length - 6} others` : ''}` : ''}: little of it stands out from what is behind it`);
   if (v.figures) notSure.push(`the outline of ${v.figures === 1 ? 'the figure' : `the ${v.figures} figures`}: each counts as a slim box`);
   const glass = v.passed.filter((x) => x.glass).length, own = v.passed.length - glass;
   if (!v.exact) notSure.push('directions, should the picture look past the middle: this game has no orc_inspect');
+  if (inDark.length && (glass || s.reader.laid.size)) notSure.push(`whether what is called too dark here shows before or through ${[glass && 'glass', ...s.reader.laid].filter(Boolean).join(', ')}`);
   if (glass || own || s.reader.laid.size) notSure.push(`what isn't in this text at all: ${[glass && 'glass', ...s.reader.laid, own && `a crowd or something else with a painter of its own (${own})`].filter(Boolean).join(', ')}`);
   return {
     game: inOneLine(s.g.about.name), step: v.step, seconds: r1(v.step / STEPS), state: s.g.numbers().state, you: { at: me.at.map(r1), looking: (Math.round(me.way) + 360) % 360, tilt: Math.round(me.tilt) },
     screen: v.words.filter((w) => w.says?.trim()).map((w) => ({ says: inOneLine(w.says.trim()), where: lies(w) })),
     ...(v.field && { typing: { who: v.field.who, hint: inOneLine(v.field.says.trim()) } }),
-    known, inSight, small: v.small, shapes: { share: r3([...kinds.values()].reduce((a, b) => a + b, 0)), kinds: [...kinds].sort((a, b) => b[1] - a[1]).map(([name, share]) => ({ name, share: r3(share) })) },
+    known, inSight, dim: inDark.map((g) => ({ at: g.at.map(r1), ...placed(g) })), small: v.small, shapes: { share: r3([...kinds.values()].reduce((a, b) => a + b, 0)), kinds: [...kinds].sort((a, b) => b[1] - a[1]).map(([name, share]) => ({ name, share: r3(share) })) },
     odd, before, heard: [...lately.values()], keys: s.g.about.actions.map((a) => a.name), mouse: s.g.about.mouse, notSure, unknown: UNKNOWN,
   };
 }
@@ -461,10 +482,11 @@ export function inWords(d) {
     if (t.hidden) more.push(t.hiddenSure ? `${percent(t.hidden)} of it behind ${t.behind.join(' and ')}` : `at most ${percent(t.hidden)} of it behind ${t.behind.join(' and ')}, not sure`);
     if (t.runsOut) more.push('runs out of the picture');
     if (t.underPanel) more.push(`about ${percent(t.underPanel)} of it lies under a panel of the screen`);
-    out.push(`  ${`${t.name}${t.many > 1 ? ` x${t.many}` : ''}`.padEnd(18)} ${where(t).padEnd(30)} ${`${t.shareSure ? '' : 'about '}${percent(t.share)}`.padStart(6)}${more.length ? `   ${more.join('; ')}` : ''}`);
+    out.push(`  ${`${t.name}${t.manySure === false && !d.dim.length ? ` x${t.many} or more` : t.many > 1 ? ` x${t.many}` : ''}`.padEnd(18)} ${where(t).padEnd(30)} ${`${t.manySure === false ? 'at least ' : t.shareSure ? '' : 'about '}${percent(t.share)}`.padStart(6)}${more.length ? `   ${more.join('; ')}` : ''}`);
   }
   if (d.inSight.length > 24) out.push(`  and ${d.inSight.length - 24} more kinds, further away`);
   if (d.small) out.push(`  ${d.small} small or far things that one can't make out from here`);
+  if (d.dim.length) out.push(`  Too dark to make out, or too like what is behind it: ${d.dim.length === 1 ? 'something' : `${d.dim.length} things, the nearest`} ${where(d.dim[0])}${d.inSight.length ? '. So there may be more of each name above' : ''}`);
   const { kinds } = d.shapes;
   if (kinds.length) out.push(`  ${NAMELESS}: ${kinds.length === 1 ? '1 kind' : `${kinds.length} kinds`}, ${percent(d.shapes.share)} of the picture (${kinds.slice(0, 4).map((k) => `${k.name} ${percent(k.share)}`).join(', ')})`);
   if (d.odd.length) out.push(`Odd, unless it is meant so: ${d.odd.slice(0, 6).map((o) => (o.gap === undefined ? `${o.name} is right before your eyes and covers ${o.sure ? '' : 'about '}${percent(o.share)}` : `${o.name} (${where(o)}) has nothing under it for ${o.gap} m, then ${o.over}${o.sure ? '' : ' (not sure)'}`)).join('; ')}${d.odd.length > 6 ? `; and ${d.odd.length - 6} more` : ''}`);
@@ -832,7 +854,7 @@ export async function senseHere({ game, module, play, beat, at, orders, near, al
   for (const j of await s.play(play.orders, { until: at ?? Infinity })) hints.push({ where: `${play.name}:${j.line}`, what: `${j.said}: it is ${j.got} after ${j.step} steps`, fix: 'orc play judges a play. Here it only leads to the place.' });
   await s.look();
   for (const [k, order] of orders.entries()) {
-    const were = new Map(s.told().map((x) => [x.name, x.state])), sounds = { ...s.g.begun }, start = s.g.steps, words = new Set(s.view.words.map((w) => w.says)), looked = s.looked.length - 1;      // with the look before it
+    const were = new Map(s.told().map((x) => [x.name, x.state])), sounds = { ...s.g.begun }, start = s.g.steps, words = new Set(s.view.words.map((w) => w.says)), looked = Math.max(0, s.looked.length - 1);      // with the look before it
     let r;
     try { r = await act(s, order); } catch (e) {
       if (!(e instanceof Undone) || e.ends) throw e;
