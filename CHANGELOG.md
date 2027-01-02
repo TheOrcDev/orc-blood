@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Breaks
+
+- **A figure only loses a part in a game that says `fn severs() -> bool { true }`.** It was: `a.sever` and `a.lose` took the part off in any game, and only `p.limb` asked for the line. It is: without it the figure is drawn whole, with what the hand holds, and `problem` names the line. In `game/`: write it in `impl kit.Game` if you call `a.sever` or `a.lose`, as the guide of 0.14.0 already said. Every other game with figures loads 1 KB less for it.
+
 ## 0.14.0 (2027-01-02)
 
 ### Breaks

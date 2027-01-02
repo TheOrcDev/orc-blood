@@ -42,8 +42,8 @@ for (const [word, name, least] of PARTS) {
 // This one is only for figures, so both games have one. What it brings is program code alone, no shader.
 test('a game with figures that doesn\'t say `severs` has nothing of it', async (t) => {
   const figures = '    fn figures() -> Vec<str> { ["nobody.glb"] }\n', without = await built('', figures), by = await built('severs', figures), more = by.length - without.length;
-  t.diagnostic(`severs: ${more} bytes more with it (at least 4000)`);
-  assert.ok(more >= 4000, `saying \`severs\` brings only ${more} bytes, so all games with figures carry it`);
+  t.diagnostic(`severs: ${more} bytes more with it (at least 9000)`);
+  assert.ok(more >= 9000, `saying \`severs\` brings only ${more} bytes, so all games with figures carry it`);
 });
 
 test('no shader of old things is in a game that doesn\'t say `wears`, not even a function of one', async () => {
