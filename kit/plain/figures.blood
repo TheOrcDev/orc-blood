@@ -77,12 +77,13 @@ priv struct Passenger {
     tall: f32
     at: kit.Vec3
     yaw: f32
+    riding: Option<kit.Pose>
     tint: kit.Color
 }
 
 priv fn passenger(a: kit.Actor) -> Passenger {
     let s = a.seen(1.0)
-    Passenger { id: a.reach_id, file: s.file.clone(), tall: s.tall, at: s.at, yaw: s.yaw, tint: a.color }
+    Passenger { id: a.reach_id, file: s.file.clone(), tall: s.tall, at: s.at, yaw: s.yaw, riding: a.riding, tint: a.color }
 }
 
 priv struct Mount {
@@ -296,7 +297,7 @@ priv fn Cast.gather<G: kit.Game>(mut c: Cast, mut picture: kit.Picture, mut p: P
     c.alone = false
     c.high = 2.0 * (picture.camera.lens * 0.5).tan()
     for r in 0..c.roles.len() { if !c.roles[r].guest.is_empty() { c.roles[r].guest[0].casting = 0 ; c.roles[r].guest[0].boxes.clear() ; c.roles[r].guest[0].round.clear() ; c.roles[r].guest[0].actors.clear() ; c.roles[r].guest[0].covers.clear() ; c.roles[r].guest[0].cloaked = false ; c.roles[r].guest[0].shared.clear() } }
-    if !c.marches.is_empty() || !picture.crowds.is_empty() { c.march(mut picture, mut p) }
+    if !c.marches.is_empty() || !picture.crowds.is_empty() { c.march<G>(mut picture, mut p) }
     c.marching = c.standing.len()
     c.mounts.clear()
     c.find_hands<G>(picture, mut p)
@@ -322,6 +323,10 @@ priv fn Cast.hand_out<G: kit.Game>(mut c: Cast, mut picture: kit.Picture, mut p:
         let t = h.thing
         t.at = place.plus(turn.apply(h.thing.at))
         t.turn = h.thing.turn.then(turn)
+        if G.carries() && t.sway > 0.0 && h.by.riding.is_some() {
+            let n = picture.things.len()
+            picture.rooted(n, h.thing.at)
+        }
         picture.things.push(t)
     }
     for b in picture.borne {
@@ -527,10 +532,12 @@ priv fn Cast.hand_at<G: kit.Game>(mut c: Cast, by: kit.Actor, name: str, hangs: 
     if !joint.is_there() || G.severs() && g.figure.lacks(joint) { return .None }
     let m = g.figure.holds(g.body, joint).m
     // the hand's axes are the figure's at rest; ahead is -z in the kit, and the file's front there
-    // what hangs has the figure's way and is upright
+    // What hangs is upright in the space the figure stands in.
     let turn = if hangs {
-        let yaw = if mount is .Some((_, t)) { kit.yaw_of(t.apply(kit.AHEAD)) } else { by.seen(between).yaw }
-        kit.turn_about(kit.UP, yaw)
+        let local = if G.carries() { local_mount(by.riding, mount) } else { mount }
+        let yaw = if local is .Some((_, t)) { kit.yaw_of(t.apply(kit.AHEAD)) } else { by.seen(between).yaw }
+        let facing = kit.turn_about(kit.UP, yaw)
+        if G.carries() && by.riding is .Some(deck) { facing.then(deck.turn) } else { facing }
     } else { file_way(by.front).then(turn_of(m)) }
     .Some((kit.vec3(m[3], m[7], m[11]), turn))
 }
@@ -538,7 +545,24 @@ priv fn Cast.hand_at<G: kit.Game>(mut c: Cast, by: kit.Actor, name: str, hangs: 
 fn Cast.stand_up_for<G: kit.Game>(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {
     c.pose_at<G>(a, between, .None)
 }
+priv fn local_mount(riding: Option<kit.Pose>, mount: Option<(kit.Vec3, kit.Turn)>) -> Option<(kit.Vec3, kit.Turn)> {
+    if riding is .Some(deck) && mount is .Some((at, turn)) { return .Some((deck.unpoint(at), turn.then(deck.turn.back()))) }
+    mount
+}
 priv fn Cast.pose_at<G: kit.Game>(mut c: Cast, a: kit.Actor, between: f32, mount: Option<(kit.Vec3, kit.Turn)>) -> Option<u64> {
+    if !G.carries() { return c.pose_here<G>(a, between, mount) }
+    let r = c.pose_here<G>(a, between, local_mount(a.riding, mount))
+    // Solve feet, looks and reaches on the deck. Only then move the root:
+    // bounds, shadows, glows and every joint now see the same world pose.
+    if a.riding is .Some(deck) && r is .Some(i) {
+        let v = c.roles[i].guest[0].figure.at
+        let t = deck.turn
+        c.roles[i].guest[0].figure.at = m3(deck.point(kit.vec3(v.x, v.y, v.z)))
+        c.roles[i].guest[0].figure.turn = model.Quat { x: t.x, y: t.y, z: t.z, w: t.w }.times(c.roles[i].guest[0].figure.turn)
+    }
+    r
+}
+priv fn Cast.pose_here<G: kit.Game>(mut c: Cast, a: kit.Actor, between: f32, mount: Option<(kit.Vec3, kit.Turn)>) -> Option<u64> {
     let s = a.seen(between)
     // An absent partner or a file still on its way leaves the hand with the clip.
     if !s.reaches.is_empty() {
@@ -551,6 +575,7 @@ priv fn Cast.pose_at<G: kit.Game>(mut c: Cast, a: kit.Actor, between: f32, mount
                 if t.id != id || t.joint != joint { continue }
                 if t.pose is .Some((at, turn)) {
                     grip.to = at.plus(turn.apply(grip.to))
+                    if G.carries() && a.riding is .Some(deck) { grip.to = deck.unpoint(grip.to) }
                     grip.on = .None
                     grip.other = .None
                 }
@@ -584,7 +609,8 @@ priv fn Cast.pose_at<G: kit.Game>(mut c: Cast, a: kit.Actor, between: f32, mount
     }
     let straight = if print is .Some(f) { f.much <= 0.0 || kit.turn_between(f.yaw, s.yaw).abs() < TURNED } else { true }
     // not every number is one: only a clear yes makes it small
-    if mount.is_none() && !c.alone && straight && tall * size < s.at.minus(c.eye).dot(c.ahead).abs() * c.high * SMALL && !(G.severs() && a.is_cut()) && c.roles[r].guest[0].shares(s) { return .Some(r) }
+    let world = if G.carries() && a.riding is .Some(deck) { deck.point(s.at) } else { s.at }
+    if mount.is_none() && !c.alone && straight && tall * size < world.minus(c.eye).dot(c.ahead).abs() * c.high * SMALL && !(G.severs() && a.is_cut()) && c.roles[r].guest[0].shares(s) { return .Some(r) }
     let axes = file_way(a.front)
     let act = figure.Act {
         bends: [figure.ActBend { joint: j.joint.clone(), turn: in_file(axes, j.turn) } for j in s.bends]
@@ -695,7 +721,7 @@ priv fn Cast.put<G: kit.Game>(mut c: Cast, a: kit.Actor, index: u64, between: f3
     let place = kit.vec3(g.figure.at.x, g.figure.at.y, g.figure.at.z)
     // whoever is carried may lie
     let centre = kit.UP.times((g.low + g.tall * 0.5) * g.figure.size)
-    let middle = place.plus(if mount is .Some((_, turn)) { turn.apply(centre) } else { centre })
+    let middle = place.plus(if mount is .Some((_, turn)) { turn.apply(centre) } else if G.carries() && a.riding is .Some(deck) { deck.turn.apply(centre) } else { centre })
     c.put_posed<G>(r, a, index, place, middle, g.tall * g.figure.size, thermal, mut p)
 }
 /// What came off a figure: posed as the figure was then, and brought to where the heap has it.
@@ -895,7 +921,12 @@ impl Others for Cast {
                 if orig_idx >= picture.actors.len() + picture.actors_on.len() { continue }
                 let (s, casts) = if orig_idx < picture.actors.len() {
                     let a = picture.actors[orig_idx]
-                    (a.seen(picture.between), a.casts)
+                    let seen = a.seen(picture.between)
+                    if a.riding is .Some(deck) {
+                        seen.at = deck.point(seen.at)
+                        seen.yaw = kit.yaw_of(deck.turn.apply(kit.way_of(seen.yaw, 0.0)))
+                    }
+                    (seen, a.casts)
                 } else {
                     let k = orig_idx - picture.actors.len()
                     let .Some((at, turn)) = o.mounts[k].pose else { continue }

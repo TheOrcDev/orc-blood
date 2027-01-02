@@ -159,7 +159,7 @@ fn harm_meanwhile() -> str {
     "$line\n"
 }
 /// For a game that says `harms`, once, before its first picture.
-fn Painter.has_harms(mut p: Painter) { p.harm_room.text = "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$HARM_WGSL${harm_shader()}" ; p.harm_room.thing = THING_WGSL.replace(ROW_AT, ROW_OFF) ; p.harm_room.chance = harm_table() }
+fn Painter.has_harms(mut p: Painter) { p.harm_room.text = "$FRAME_WGSL${p.wind_code}${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$HARM_WGSL${harm_shader()}" ; p.harm_room.thing = THING_WGSL.replace(ROW_AT, ROW_OFF) ; p.harm_room.chance = harm_table() }
 /// All that may be needed soon, by what has come so far.
 fn Painter.harm_ahead(p: Painter, alone: bool) -> u32 {
     let all = 0u32

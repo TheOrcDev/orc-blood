@@ -6,6 +6,7 @@ impl kit.Game for Everything {
     fn about() -> kit.About { kit.about("everything") }
     fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
     fn breaks() -> bool { true }
+    fn carries() -> bool { true }
     fn harms() -> bool { true }
     fn wears() -> bool { true }
     fn meshes_change() -> bool { true }

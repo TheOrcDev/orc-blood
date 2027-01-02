@@ -13,7 +13,8 @@ const NO_BELOW: str = "fn below(s: Spot, there: f32) -> vec4f { return vec4f(0.0
 
 fn Painter.prepare_pools(mut p: Painter) {
     p.pool_room = true
-    p.out.shader(POOL_SHADER, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$POOL_WGSL")
+    let pool = if p.carries { POOL_WGSL.replace("const ON_DECK = false;", "const ON_DECK = true;") } else { POOL_WGSL.clone() }
+    p.out.shader(POOL_SHADER, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$pool")
     let slot = render.VertexSlot { stride: POOL_BYTES, per_instance: true, attrs: [(0, 0, .F32x4), (1, 16, .F32x4), (2, 32, .F32x4), (3, 48, .F32x4)] }
     p.out.pipeline(POOL_PIPELINE, render.Pipeline { shader: POOL_SHADER, layouts: [FRAME_LAYOUT, p.light.layout()], slots: [slot], targets: [.Rgba16Float], depth: .Some(.Greater), depth_write: false, cull: 0, blend: 1 })
     p.out.buffer(POOLS, MOST_POOLS * POOL_BYTES.to_u64(), render.VERTEX)
@@ -34,6 +35,10 @@ fn Painter.paint_pools(mut p: Painter, picture: kit.Picture, view: View) {
         let (c, w) = (s.yaw.cos(), s.yaw.sin())
         let across = kit.vec3(c, 0.0, -w).times(0.5 * s.size.x)
         let along = kit.vec3(w, 0.0, c).times(0.5 * s.size.z)
+        if p.carries && s.tilt is .Some(tilt) {
+            across = tilt.apply(across)
+            along = tilt.apply(along)
+        }
         if view.sees(Block { middle: s.at, halves: [across, kit.Vec3 {}, along] }) { order.push((at.dot(at), i)) }
     }
     if order.is_empty() { return }
@@ -46,6 +51,19 @@ fn Painter.paint_pools(mut p: Painter, picture: kit.Picture, view: View) {
         let s = picture.pools[order[k].1]
         let at = s.at.minus(picture.camera.at)
         let color = s.color.light()
+        // Keep the same stride. Negative width marks a full turn; the sign
+        // of the length takes over the round bit, freeing the fourth slot.
+        if p.carries && s.tilt is .Some(tilt) {
+            let t = kit.turn_about(kit.UP, s.yaw).then(tilt).tidy()
+            let flow = s.flow.turned(-s.yaw)
+            let _ = put(mut b, [
+                at.x, at.y, at.z, t.x,
+                -s.size.x, if s.round { -s.size.z } else { s.size.z }, t.y, t.z,
+                color.x, color.y, color.z, s.glow.clamp(0.0, 100.0),
+                flow.x, flow.z, s.waves.clamp(0.0, 1.0), t.w,
+            ])
+            continue
+        }
         let _ = put(mut b, [
             at.x, at.y, at.z, if s.round { 1.0 } else { 0.0 },
             s.size.x, s.size.z, s.yaw.cos(), s.yaw.sin(),

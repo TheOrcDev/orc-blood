@@ -219,6 +219,9 @@ pub struct Sea {
 @derive(Copy, Eq, Show)
 pub struct Liquid {
     pub at: Vec3
+    /// `carried` turns the whole patch after its yaw. Keep the waves local
+    /// also at the instant the deck passes through level.
+    pub tilt: Option<Turn> = .None
     /// Whole width and length in metres. Height is ignored.
     pub size: Vec3 = Vec3 { x: 4.0, y: 0.0, z: 4.0 }
     pub yaw: f32 = 0.0
@@ -414,6 +417,11 @@ pub struct Picture {
     pub mesh_updates: Vec<MeshUpdate> = []
     /// `p.wreck` was called: the game has to have said `breaks`.
     broken: bool = false
+    on_deck: bool = false
+    bad_deck: bool = false
+    /// Indexed like `things`, only as far as the last plant on a deck.
+    /// An empty list keeps ordinary things the same size.
+    pub rhythms: Vec<Option<f32>> = []
     pub warps: Vec<Warp> = []
     /// Mix the ordinary picture (0) with a view by heat (1).
     pub thermal: f32 = 0.0

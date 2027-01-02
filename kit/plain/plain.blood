@@ -138,6 +138,9 @@ struct Painter {
     boxes: Vec<(kit.Vec3, kit.Vec3)>
     /// Whether the wind takes any corner of it.
     blows: Vec<bool>
+    /// Only games with moving decks turn on the extra shader paths.
+    carries: bool = false
+    wind_code: str = WIND_WGSL
     lamp_maps: LampMaps = LampMaps {}
     /// The lights of the last picture: how many there were, and how many it had room for.
     lamp_count: LampCount = LampCount {}
@@ -266,8 +269,8 @@ fn corner_slot() -> render.VertexSlot { render.VertexSlot { stride: CORNER_BYTES
 fn thing_slot() -> render.VertexSlot { render.VertexSlot { stride: THING_BYTES, per_instance: true, attrs: [(5, 0, .F32x4), (6, 16, .F32x4), (7, 32, .F32x4), (8, 48, .F32x4), (9, 64, .F32x4)] } }
 /// What lights things. It runs a second time if a game has both the usual and painted light (own_light.blood).
 fn Painter.light_pipelines(mut p: Painter) {
-    p.shader(SHADERS + THING, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${p.thing_text()}")
-    p.shader(PAINTED_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${painted_shader()}")
+    p.shader(SHADERS + THING, "$FRAME_WGSL${p.wind_code}${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${p.thing_text()}")
+    p.shader(PAINTED_SHADER, "$FRAME_WGSL${p.wind_code}${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL${painted_shader()}")
     let (corner, thing) = (corner_slot(), thing_slot())
     // a pass before it has made the depth, so only what is really seen is lit
     p.cut_pipelines(corner, thing)
@@ -304,13 +307,13 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL${p.below}"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL$WIND_WGSL${sun.CAST_WGSL}$SHADE_WGSL"), (LAMP_SHADE, "$FRAME_WGSL$WIND_WGSL$LAMP_CAST_WGSL$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL${p.sprites}"), (BEAMS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$BEAMS_WGSL${p.shafts}"), (BEAMS_SOFT, BEAMS_SOFT_WGSL), (BEAMS_ON, "$FRAME_WGSL$BEAMS_ON_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, p.warmed("$FRAME_WGSL$TONE_WGSL${if p.finish.is_empty() { FINISH_WGSL.clone() } else { p.finish.clone() }}")), (EDGES, ("$FRAME_WGSL$EDGES_WGSL").replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
+    for (n, wgsl) in [(SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL${p.below}"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL${p.wind_code}${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "$FRAME_WGSL${p.wind_code}${sun.CAST_WGSL}$SHADE_WGSL"), (LAMP_SHADE, "$FRAME_WGSL${p.wind_code}$LAMP_CAST_WGSL$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL${p.sprites}"), (BEAMS, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$BEAMS_WGSL${p.shafts}"), (BEAMS_SOFT, BEAMS_SOFT_WGSL), (BEAMS_ON, "$FRAME_WGSL$BEAMS_ON_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, p.warmed("$FRAME_WGSL$TONE_WGSL${if p.finish.is_empty() { FINISH_WGSL.clone() } else { p.finish.clone() }}")), (EDGES, ("$FRAME_WGSL$EDGES_WGSL").replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
         p.out.shader(SHADERS + n, wgsl)
     }
     p.light_pipelines()
     let (corner, thing) = (corner_slot(), thing_slot())
     let form = render.Pipeline { shader: SHADERS + FORM, layouts: [FRAME_LAYOUT], slots: [corner.clone(), thing.clone()], targets: p.form_targets(), depth: .Some(.Greater) }
-    p.out.shader(OPEN_SHADER, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}${open_form()}")
+    p.out.shader(OPEN_SHADER, "$FRAME_WGSL${p.wind_code}${lens.NORMAL_WGSL}${open_form()}")
     p.out.pipeline(PIPELINES + FORM, form)
     form.shader = OPEN_SHADER
     p.out.pipeline(OPEN_FORM, form)
@@ -907,7 +910,8 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
                     let marked = G.harms() && harmed && row < MOST_HARMED && harm_bytes(mut rows, thing, p.stuffs[m], p.harm_room.chance)
                     if G.harms() && harmed && row >= MOST_HARMED && p.hint.is_empty() { p.hint = "More than ${MOST_HARMED - 1} parts of the picture have `harm`, and the others are drawn whole. Leave it off what is far away." }
                     if G.harms() && harmed && !marked && row < MOST_HARMED { p.says("The harm of thing number $i of the picture has a number that is infinite or none at all (NaN). Something was divided by 0.") }
-                    if thing_bytes_with(mut bytes, thing, picture.camera.at, if marked { row } else { 0 }, thermal, record) {
+                    let rhythm = if G.carries() { picture.rhythm(i) } else { Option<f32>.None }
+                    if thing_bytes_with(mut bytes, thing, picture.camera.at, if marked { row } else { 0 }, thermal, record, rhythm) {
                         if thing.opens && focus[3] > 0.0 { opens = true }
                         let blown = if p.blows[m] { wind_reach(picture.wind, picture.things[i].sway) } else { 0.0 }
                         let block = blown_block(picture.things[i], p.boxes[m], blown)
@@ -1402,7 +1406,7 @@ priv const BRIGHTEST: f32 = 2000.0
 fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> bool { thing_bytes_with(mut b, t, eye, 0, 0.0, 0) }
 /// `row`: which of the harmed it is. It stands in twos above the roughness, which is 1 at most. With `thermal` above 0 its heat stands above
 /// the red in the same way. `record`: its place among the worn ones and one more (wear.blood), which stands where the seed and the season do. 0 for all others.
-fn thing_bytes_with(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3, row: u32, thermal: f32, record: u32) -> bool {
+fn thing_bytes_with(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3, row: u32, thermal: f32, record: u32, rhythm: Option<f32> = .None) -> bool {
     // nothing is quite flat, or its normals would have no length
     let (sx, sy, sz) = (t.size.x.abs().max(0.0001), t.size.y.abs().max(0.0001), t.size.z.abs().max(0.0001))
     let turn = t.turn.tidy()
@@ -1415,8 +1419,16 @@ fn thing_bytes_with(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3, row: u3
     let year = if t.season == 0.5 { 0.0f32 } else { ((std.f32.rem_euclid(t.season - 0.5, 1.0) * 4096.0 + 0.5).to_u32() % 4096 * 4096).to_f32() }
     // its look, 0 to 31; 32 more when no shadow falls on it, 64 when it opens; from 128 on how far the wind takes it, in millimetres
     let last = ((if record > 0 && t.stuff == .Plaster { 16 } else { look_of(t) }) + (t.sway.clamp(0.0, 100.0) * 1000.0).to_u32() * 128).to_f32() + (if t.shaded { 0.0 } else { 32.0 }) + (if t.opens { 64.0 } else { 0.0 })
+    // A carried plant needs one more number in every pass, including shadows.
+    // Metal is in 0..1. Move it above blue (like heat above red), leaving
+    // that slot for the rhythm, two units away from zero. Same 80 bytes.
+    let metal = t.metal.clamp(0.0, 1.0)
+    if rhythm is .Some(own) {
+        color.z += (metal * 1023.0).round() * 2.0
+        metal = if own < 0.0 { own - 2.0 } else { own + 2.0 }
+    }
     put(mut b, [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z, if thermal > 0.0 { warm_red(color.x, t.heat) } else { color.x }, color.y, color.z, t.glow.clamp(-1.0, 1000.0),
-        t.rough.clamp(0.0, 1.0) + (row * 2).to_f32(), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (if record > 0 { (record - 1).to_f32() * 4.0 } else { (t.seed % 1024).to_f32() * 4.0 + year }), last])
+        t.rough.clamp(0.0, 1.0) + (row * 2).to_f32(), metal, match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (if record > 0 { (record - 1).to_f32() * 4.0 } else { (t.seed % 1024).to_f32() * 4.0 + year }), last])
 }
 
 /// Shadows of clouds, or five zeros: a sun without light throws none.

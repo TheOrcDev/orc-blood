@@ -309,12 +309,12 @@ struct Glass {
   let c = vec4f(corner, 1.0);
   let still = vec3f(dot(x, c), dot(y, c), dot(z, c));
   let foot = vec3f(x.w, y.w, z.w);
-  let place = still + swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), sway_of(surface.w)).xyz;
+  let place = still + swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), surface).xyz;
   let a = vec3f(x.x, y.x, z.x);
   let b = vec3f(x.y, y.y, z.y);
   let d = vec3f(x.z, y.z, z.z);
   let n = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
-  return Glass(frame.matrix * vec4f(place, 1.0), place, n, vec4f(colour.rgb, surface.y), max(colour.a, 0.0),
+  return Glass(frame.matrix * vec4f(place, 1.0), place, n, vec4f(colour.rg, plant_finish(colour.b, surface.y)), max(colour.a, 0.0),
     select(-1.0, 1.0 - smoothstep(0.90, 0.99, max(abs(normal.x), max(abs(normal.y), abs(normal.z)))), surface.x >= 2.0));
 }
 
@@ -446,8 +446,21 @@ struct Walker {
   @location(2) uv: vec2f, @location(3) paint: vec4f, @location(4) shine: vec4f,
   @location(5) body: vec4f, @location(6) turn: vec4f, @location(7) look: vec4f,
 }
-fn rotated(p: vec3f, way: vec2f) -> vec3f {
-  return vec3f(p.x * way.y + p.z * way.x, p.y, p.z * way.y - p.x * way.x);
+// Four above the first component of a unit way means the whole group turns.
+// The first sample has the atlas sizes, the next two have the shared turn.
+const ON_DECK = false;
+fn crowd_turn(p: vec3f, way: vec2f, inverse: bool) -> vec3f {
+  if (!ON_DECK || way.x < 2.0) { return p; }
+  let xyz = vec3f(cycle[1].place.w, cycle[1].normal.w, cycle[2].place.w);
+  let w = cycle[2].normal.w;
+  return p + 2.0 * cross(xyz, cross(xyz, p) + select(w, -w, inverse) * p);
+}
+fn crowd_way(way: vec2f) -> vec2f {
+  return select(way, way - vec2f(4.0, 0.0), ON_DECK && way.x >= 2.0);
+}
+fn rotated(p: vec3f, encoded: vec2f) -> vec3f {
+  let way = crowd_way(encoded);
+  return crowd_turn(vec3f(p.x * way.y + p.z * way.x, p.y, p.z * way.y - p.x * way.x), encoded, false);
 }
 fn moment(w: Walker) -> Sample {
   let n = arrayLength(&cycle) / 16u;
@@ -482,9 +495,9 @@ struct Tile {
   let right = vec3f(cos(yaw), 0.0, -sin(yaw));
   let eye = vec3f(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch));
   let up = cross(eye, right);
-  let p = s.place.xyz / s.place.w;
+  let p = s.place.xyz / cycle[0].place.w;
   let tile = vec2f(f32(i % 16u), f32(i / 16u)) + 0.5;
-  let at = (tile + vec2f(dot(s.place.xyz, right) / s.normal.w, -dot(p, up))) / vec2f(16.0, 32.0);
+  let at = (tile + vec2f(dot(s.place.xyz, right) / cycle[0].normal.w, -dot(p, up))) / vec2f(16.0, 32.0);
   return Tile(vec4f(at * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.5 - dot(p, eye), 1.0), uv, paint.rgb, s.normal.xyz);
 }
 struct Ink { @location(0) color: vec4f, @location(1) normal: vec4f }
@@ -566,17 +579,20 @@ fn walk_unit(v: vec3f) -> vec3f {
     p.paint = w.paint.rgb * w.look.rgb;
     p.surface = vec2f(w.paint.a, w.shine.a);
   } else {
-    let bearing = -w.body.xz;
+    let local = crowd_turn(-w.body.xyz, w.turn.xy, true);
+    let bearing = local.xz;
     let eye = select(vec2f(0.0, 1.0), bearing / max(length(bearing), 0.0001), length(bearing) > 0.0001);
-    let angle = atan2(eye.x * w.turn.y - eye.y * w.turn.x, dot(eye, w.turn.xy));
+    let way = crowd_way(w.turn.xy);
+    let angle = atan2(eye.x * way.y - eye.y * way.x, dot(eye, way));
     // Stagger view changes across neighbours. The seed follows the list, even after culling.
     let id = u32(w.look.w);
     let dice = vec2f((vec2u(2654435761u, 1801439851u) * id) >> vec2u(16u)) / 65536.0;
     let side = floor(angle / 0.7853981634 + 8.0 + dice.x) % 8.0;
-    let pitch = atan2(max(-w.body.y, 0.0), max(length(bearing), 0.0001));
+    let pitch = atan2(max(local.y, 0.0), max(length(bearing), 0.0001));
     let row = side + 8.0 * min(3.0, floor(pitch / 0.5235987756 + dice.y));
-    let right = vec3f(eye.y, 0.0, -eye.x);
-    let up = cross(vec3f(eye.x * cos(pitch), sin(pitch), eye.y * cos(pitch)), right);
+    let side_axis = vec3f(eye.y, 0.0, -eye.x);
+    let right = crowd_turn(side_axis, w.turn.xy, false);
+    let up = crowd_turn(cross(vec3f(eye.x * cos(pitch), sin(pitch), eye.y * cos(pitch)), side_axis), w.turn.xy, false);
     let corner = array<vec2f,6>(vec2f(0,0),vec2f(1,0),vec2f(1,1),vec2f(0,0),vec2f(1,1),vec2f(0,1))[w.v];
     let span = cycle[0].place.w * w.body.w;
     let width = cycle[0].normal.w * w.body.w;
@@ -622,7 +638,7 @@ struct CutPoint {
   let c = vec4f(corner, 1.0);
   let still = vec3f(dot(x, c), dot(y, c), dot(z, c));
   let foot = vec3f(x.w, y.w, z.w);
-  return CutPoint(shadow_place(still + swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), sway_of(surface.w)).xyz), vec4f(uv, cut));
+  return CutPoint(shadow_place(still + swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), surface).xyz), vec4f(uv, cut));
 }
 
 @fragment fn fs(p: CutPoint) {
@@ -1133,7 +1149,7 @@ struct Point {
   let c = vec4f(corner, 1.0);
   let still = vec3f(dot(x, c), dot(y, c), dot(z, c));
   let foot = vec3f(x.w, y.w, z.w);
-  let wind = swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), sway_of(surface.w));
+  let wind = swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), surface);
   let place = still + wind.xyz;
   let a = vec3f(x.x, y.x, z.x);
   let b = vec3f(x.y, y.y, z.y);
@@ -2223,7 +2239,7 @@ struct LeafPoint {
   let c = vec4f(corner, 1.0);
   let still = vec3f(dot(x, c), dot(y, c), dot(z, c));
   let foot = vec3f(x.w, y.w, z.w);
-  let place = still + swayed(corner, foot, still.y - foot.y, shine.x, sway_of(surface.w)).xyz;
+  let place = still + swayed(corner, foot, still.y - foot.y, shine.x, surface).xyz;
   return LeafPoint(shadow_place(place), uv, vec3f(shine.y, year_of(surface.z), shine.z));
 }
 
@@ -2256,6 +2272,7 @@ fn painted_over(light: vec3f, way: vec3f, fine: bool) -> vec3f {
 "#
 
 pub const POOL_WGSL: str = r#"// Bounded patches of liquid. The rim stays put while the surface moves past it.
+const ON_DECK = false;
 struct Patch {
   @builtin(position) at: vec4f,
   @location(0) place: vec3f,
@@ -2263,23 +2280,39 @@ struct Patch {
   @location(2) @interpolate(flat) shape: vec3f,
   @location(3) @interpolate(flat) color: vec4f,
   @location(4) @interpolate(flat) flow: vec3f,
+  @location(5) @interpolate(flat) turn: vec4f,
+}
+fn pool_turn(t: vec4f, v: vec3f) -> vec3f {
+  return v + 2.0 * cross(t.xyz, cross(t.xyz, v) + t.w * v);
 }
 
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) at: vec4f, @location(1) size: vec4f,
               @location(2) color: vec4f, @location(3) flow: vec4f) -> Patch {
   let uv = array<vec2f, 6>(vec2f(-1,-1), vec2f(1,-1), vec2f(-1,1), vec2f(-1,1), vec2f(1,-1), vec2f(1,1))[i];
+  if (ON_DECK && size.x < 0.0) {
+    let turn = vec4f(at.w, size.zw, flow.w);
+    let side = uv * abs(size.xy) * 0.5;
+    let place = at.xyz + pool_turn(turn, vec3f(side.x, 0.0, side.y));
+    return Patch(frame.matrix * vec4f(place, 1.0), place, uv, vec3f(abs(size.xy), select(0.0, 1.0, size.y < 0.0)), color, flow.xyz, turn);
+  }
   let side = uv * size.xy * 0.5;
   let place = at.xyz + vec3f(dot(side, size.zw), 0.0, side.y * size.z - side.x * size.w);
-  return Patch(frame.matrix * vec4f(place, 1.0), place, uv, vec3f(size.xy, at.w), color, flow.xyz);
+  return Patch(frame.matrix * vec4f(place, 1.0), place, uv, vec3f(size.xy, at.w), color, flow.xyz, vec4f(0.0));
 }
 
 @fragment fn fs(p: Patch) -> @location(0) vec4f {
   let t = frame.more.w;
-  let q = (p.place.xz + sun.eye.xz - t * p.flow.xy) * 4.0;
+  let tilted = ON_DECK && any(p.turn != vec4f(0.0));
+  let q = (select(p.place.xz + sun.eye.xz, p.uv * p.shape.xy * 0.5, tilted) - t * p.flow.xy) * 4.0;
   let bend = sin(q.yx * 0.78 + t * vec2f(0.9, -0.7)) + 0.42 * cos(q * 2.3 - t);
   let rolls = sin(q + bend * 1.7 + sin(q.yx * 2.9 + bend) * 0.42);
-  let normal = normalize(vec3f(rolls.x * p.flow.z * 0.32, 1.0, rolls.y * p.flow.z * 0.32));
-  let shade = sun_shadow(p.place, vec3f(0, 1, 0), p.at.xy) * cloud_shade(p.place);
+  var normal = normalize(vec3f(rolls.x * p.flow.z * 0.32, 1.0, rolls.y * p.flow.z * 0.32));
+  var up = vec3f(0, 1, 0);
+  if (tilted) {
+    normal = pool_turn(p.turn, normal);
+    up = pool_turn(p.turn, up);
+  }
+  let shade = sun_shadow(p.place, up, p.at.xy) * cloud_shade(p.place);
   let day = sun.sun_light.rgb * shade;
   let edge = (1.0 - abs(p.uv)) * p.shape.xy;
   let margin = select(min(edge.x, edge.y), (1.0 - length(p.uv)) * min(p.shape.x, p.shape.y), p.shape.z > 0.5);
@@ -2541,7 +2574,7 @@ pub const SHADE_WGSL: str = r#"// The shadow pass: only where the corners are. B
   let c = vec4f(corner, 1.0);
   let still = vec3f(dot(x, c), dot(y, c), dot(z, c));
   let foot = vec3f(x.w, y.w, z.w);
-  return shadow_place(still + swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), sway_of(surface.w)).xyz);
+  return shadow_place(still + swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), surface).xyz);
 }
 "#
 
@@ -3500,7 +3533,7 @@ struct Point {
   let still = vec3f(dot(x, c), dot(y, c), dot(z, c));
   let foot = vec3f(x.w, y.w, z.w);
   let mark = mark_of(uv.y, shine.x);
-  let wind = swayed(corner, foot, still.y - foot.y, mark, sway_of(surface.w));
+  let wind = swayed(corner, foot, still.y - foot.y, mark, surface);
   let place = still + wind.xyz;
   // the thing's own sides; a normal is stretched the other way round than a place
   let a = vec3f(x.x, y.x, z.x);
@@ -3516,13 +3549,16 @@ struct Point {
   // it is shorter the larger the thing is, and so has to be what a fluttering leaf adds, or the light on a large plant would flicker
   let n = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
   out.normal = n + vec3f(0.45, 0.0, 0.3) * (wind.w * length(n));
-  out.color = paint.rgb * color.rgb;
+  let finish = plant_finish(color.b, surface.y);
+  let tint = vec3f(color.rg, finish.x);
+  out.color = paint.rgb * tint;
   // a shape shines in its colour, a model where it was made to
   let glowing = shine.rgb;
-  out.glow = select(select(glowing, vec3f(0.0), shine.x <= WIND_MARK) * color.rgb * MADE_TO_SHINE * max(1.0 + color.a, 0.0), out.color * max(color.a, 0.0), plain);
+  out.glow = select(select(glowing, vec3f(0.0), shine.x <= WIND_MARK) * tint * MADE_TO_SHINE * max(1.0 + color.a, 0.0), out.color * max(color.a, 0.0), plain);
   // a mark for the wind is no place in a picture
   out.uv = select(uv, vec2f(uv.x, -1.0), uv.y <= WIND_MARK);
   out.surface = select(vec2f(paint.a, shine.a), surface.xy, plain);
+  if (CARRIED_WIND && plain) { out.surface.y = finish.y; }
   out.within = corner * long;
   out.half_size = long * 0.5;
   // a corner without pictures may say what it is made of where its place in them would stand
@@ -5271,12 +5307,21 @@ pub const WIND_WGSL: str = r#"// Wind in plants, worked out for each corner: the
 
 // How a corner moves stands in its uv.y, below this number, 23 bits: 7 bend, 6 loose, 6 cluster, 4 flutter (wind_mark in models.blood).
 const WIND_MARK = -4096.0;
+const CARRIED_WIND = false;
 // What has pictures needs uv.y for them. Its mark stands where the red of its own light would be, which is never below 0 (leaf_shine in season.blood).
 fn mark_of(down: f32, red: f32) -> f32 { return select(down, red, red <= WIND_MARK); }
 
 // The last number of a thing: its look, 0 to 31, below; 32 when unshaded, 64 when it opens; from 128 on how far the wind takes it, in
 // millimetres (thing_bytes in plain.blood).
 fn sway_of(look: f32) -> f32 { return f32(u32(look) >> 7u) * 0.001; }
+
+// For a carried plant only, surface.y is its rhythm and the metal (or glass)
+// travels above the blue. Leave the seed, year and all 80 bytes in place.
+fn plant_finish(blue: f32, metal: f32) -> vec2f {
+  if (!CARRIED_WIND || abs(metal) < 2.0) { return vec2f(blue, metal); }
+  let steps = floor(blue * 0.5);
+  return vec2f(blue - 2.0 * steps, steps / 1023.0);
+}
 
 // How strong the wind is at a place in the world, 0 to 1: gusts run through the wood along its way, and no two are alike.
 fn wind_at(at: vec2f) -> f32 {
@@ -5292,7 +5337,8 @@ fn wind_at(at: vec2f) -> f32 {
 
 // How far a corner goes, metres, and in w how much a leaf tips over. `foot`: where the thing stands, seen from the camera. `high`: how high
 // above it the corner is. `corner`: its place in the shape, so that corners at one place stay together. `sway`: metres at bend 1.
-fn swayed(corner: vec3f, foot: vec3f, high: f32, mark: f32, sway: f32) -> vec4f {
+fn swayed(corner: vec3f, foot: vec3f, high: f32, mark: f32, surface: vec4f) -> vec4f {
+  let sway = sway_of(surface.w);
   if (sway <= 0.0 || mark > WIND_MARK || frame.wind.z <= 0.0) { return vec4f(0.0); }
   let n = u32(WIND_MARK - mark);
   let bend = f32(n & 127u) / 127.0;
@@ -5303,8 +5349,10 @@ fn swayed(corner: vec3f, foot: vec3f, high: f32, mark: f32, sway: f32) -> vec4f 
   let at = foot.xz + frame.eye.xz;
   let way = vec3f(frame.wind.x, 0.0, frame.wind.y);
   let side = vec3f(-frame.wind.y, 0.0, frame.wind.x);
-  // each plant has a time of its own, and each cluster on it
-  let own = at.x * 0.731 + at.y * 1.193;
+  // The gust passes through the world. The rhythm belongs to the root:
+  // changing it while moving would change the frequency times the whole game time.
+  var own = at.x * 0.731 + at.y * 1.193;
+  if (CARRIED_WIND && abs(surface.y) >= 2.0) { own = surface.y - sign(surface.y) * 2.0; }
   let branch = own + cluster * 2.39996;
   let blow = wind_at(at);
   // What is large swings slowly: a stalk of grass 1.4 times a second, a tree of 10 m 0.6 times, one of 25 m 0.3 times. Measured on real ones:
@@ -5367,7 +5415,7 @@ pub const XRAY_THING_WGSL: str = r#"@vertex fn vs(@location(0) corner: vec3f, @l
   let c = vec4f(corner, 1.0);
   let still = vec3f(dot(x, c), dot(y, c), dot(z, c));
   let foot = vec3f(x.w, y.w, z.w);
-  let wind = swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), sway_of(surface.w));
+  let wind = swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), surface);
   let place = still + wind.xyz;
   let a = vec3f(x.x, y.x, z.x);
   let b = vec3f(x.y, y.y, z.y);

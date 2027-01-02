@@ -12,7 +12,7 @@ struct LeafPoint {
   let c = vec4f(corner, 1.0);
   let still = vec3f(dot(x, c), dot(y, c), dot(z, c));
   let foot = vec3f(x.w, y.w, z.w);
-  let place = still + swayed(corner, foot, still.y - foot.y, shine.x, sway_of(surface.w)).xyz;
+  let place = still + swayed(corner, foot, still.y - foot.y, shine.x, surface).xyz;
   return LeafPoint(shadow_place(place), uv, vec3f(shine.y, year_of(surface.z), shine.z));
 }
 

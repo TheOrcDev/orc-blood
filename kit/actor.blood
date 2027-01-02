@@ -29,6 +29,8 @@ priv struct Morph { name: str, was: f32, now: f32, to: f32, fresh: bool = true }
 priv struct Jolt { joint: str, axis: Vec3, angle: f32, steps: u32, left: u32, was: Turn = Turn {}, now: Turn = Turn {} }
 
 pub struct Actor {
+    /// For the painter: `Picture.carried` sets this on its copies only.
+    pub riding: Option<Pose> = .None
     priv jolts: Vec<Jolt> = []
     /// So long a clip takes to fade into the next, seconds.
     pub fade: f32 = 0.2

@@ -67,7 +67,7 @@ struct Point {
   let still = vec3f(dot(x, c), dot(y, c), dot(z, c));
   let foot = vec3f(x.w, y.w, z.w);
   let mark = mark_of(uv.y, shine.x);
-  let wind = swayed(corner, foot, still.y - foot.y, mark, sway_of(surface.w));
+  let wind = swayed(corner, foot, still.y - foot.y, mark, surface);
   let place = still + wind.xyz;
   // the thing's own sides; a normal is stretched the other way round than a place
   let a = vec3f(x.x, y.x, z.x);
@@ -83,13 +83,16 @@ struct Point {
   // it is shorter the larger the thing is, and so has to be what a fluttering leaf adds, or the light on a large plant would flicker
   let n = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
   out.normal = n + vec3f(0.45, 0.0, 0.3) * (wind.w * length(n));
-  out.color = paint.rgb * color.rgb;
+  let finish = plant_finish(color.b, surface.y);
+  let tint = vec3f(color.rg, finish.x);
+  out.color = paint.rgb * tint;
   // a shape shines in its colour, a model where it was made to
   let glowing = shine.rgb;
-  out.glow = select(select(glowing, vec3f(0.0), shine.x <= WIND_MARK) * color.rgb * MADE_TO_SHINE * max(1.0 + color.a, 0.0), out.color * max(color.a, 0.0), plain);
+  out.glow = select(select(glowing, vec3f(0.0), shine.x <= WIND_MARK) * tint * MADE_TO_SHINE * max(1.0 + color.a, 0.0), out.color * max(color.a, 0.0), plain);
   // a mark for the wind is no place in a picture
   out.uv = select(uv, vec2f(uv.x, -1.0), uv.y <= WIND_MARK);
   out.surface = select(vec2f(paint.a, shine.a), surface.xy, plain);
+  if (CARRIED_WIND && plain) { out.surface.y = finish.y; }
   out.within = corner * long;
   out.half_size = long * 0.5;
   // a corner without pictures may say what it is made of where its place in them would stand

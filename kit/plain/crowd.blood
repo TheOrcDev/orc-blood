@@ -47,7 +47,8 @@ fn walk_pipelines(mut p: Painter) {
     p.pipeline(WALK_PASSES + 5, render.Pipeline { shader: WALK_SHADERS + 5, layouts: [CYCLE_LAYOUT, SURFACE_LAYOUT], slots: [corner.clone()], targets: [.Rgba8, .Rgba8], depth: .Some(.Less), cull: 0 })
     let slots = [corner, render.VertexSlot { stride: 48, per_instance: true, attrs: [(5, 0, .F32x4), (6, 16, .F32x4), (7, 32, .F32x4)] }].to_vec()
     let thing = THING_WGSL.replace("@vertex fn vs(", "@vertex fn stiff(").replace("@fragment fn fs(", "@fragment fn solid(")
-    let view = "$CROWD_WGSL$CROWD_VIEW_WGSL"
+    let crowd = if p.carries { CROWD_WGSL.replace("const ON_DECK = false;", "const ON_DECK = true;") } else { CROWD_WGSL.clone() }
+    let view = "$crowd$CROWD_VIEW_WGSL"
     p.shader(WALK_SHADERS, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$thing$view$CROWD_LIGHT_WGSL")
     for pass in [0u32, 4] {
         let depth = pass == 0
@@ -57,7 +58,7 @@ fn walk_pipelines(mut p: Painter) {
     p.pipeline(WALK_PASSES + 1, render.Pipeline { shader: WALK_SHADERS + 1, layouts: [CROWD_LAYOUT], slots: slots.clone(), targets: p.form_targets(), depth: .Some(.Greater), cull: 0 })
     for pass in [2u32, 3] {
         let shadow = if pass == 2 { sun.CAST_WGSL } else { LAMP_CAST_WGSL }
-        p.shader(WALK_SHADERS + pass, "$shadow$CROWD_WGSL$CROWD_SHADE_WGSL")
+        p.shader(WALK_SHADERS + pass, "$shadow$crowd$CROWD_SHADE_WGSL")
         p.pipeline(WALK_PASSES + pass, render.Pipeline { shader: WALK_SHADERS + pass, layouts: [CROWD_LAYOUT, if pass == 2 { p.light.cast_layout() } else { FRAME_LAYOUT }], slots: slots.clone(), depth: .Some(.Less), depth_bias: 2, cull: 0 })
     }
 }
@@ -154,7 +155,13 @@ priv fn heights(a: kit.Person, eye: kit.Camera, high: f32) -> f32 {
     high * front.max(delta.length() * 0.35) / a.tall
 }
 
-fn Cast.march(mut c: Cast, mut q: kit.Picture, mut p: Painter) {
+// Choose rings in the same space as the people, before the group turns.
+priv fn crowd_eye(group: kit.Crowd, eye: kit.Camera) -> kit.Camera {
+    let .Some(deck) = group.riding else { return eye }
+    kit.Camera { at: deck.unpoint(eye.at), ahead: deck.turn.back().apply(eye.ahead), up: deck.turn.back().apply(eye.up), ..eye }
+}
+
+fn Cast.march<G: kit.Game>(mut c: Cast, mut q: kit.Picture, mut p: Painter) {
     for k in 0..c.marches.len() {
         c.marches[k].walkers = 0
         c.marches[k].middle = 0
@@ -175,9 +182,10 @@ fn Cast.march(mut c: Cast, mut q: kit.Picture, mut p: Painter) {
         used[group.kind] = true
         total += group.people.len()
         if total > CROWD_LIMIT { p.says("Give p.crowd at most $CROWD_LIMIT people across all groups.") ; return }
+        let eye = if G.carries() { crowd_eye(group, q.camera) } else { q.camera }
         for a in group.people {
             if !(a.at.length() <= 1.0e12 && a.phase.abs() <= 1.0e12 && a.yaw.abs() <= 1.0e12 && a.tall > 0.0 && a.tall <= 1000.0) { p.says("Give everyone in p.crowd a finite place, yaw and phase within a trillion, and a height above zero up to 1000 metres.") ; return }
-            let h = heights(a, q.camera, high)
+            let h = heights(a, eye, high)
             if h < 32.0 { bins[(h * 4.0).to_u64()] += 1 }
         }
     }
@@ -190,14 +198,27 @@ fn Cast.march(mut c: Cast, mut q: kit.Picture, mut p: Painter) {
         let mid = std.bytes.Bytes.new()
         let far = std.bytes.Bytes.with_capacity(group.people.len() * 48)
         let long = c.roles[r].guest[0].body.length(c.marches[k].clip).to_f32()
+        let eye = if G.carries() { crowd_eye(group, q.camera) } else { q.camera }
+        // All members of one group share the turn. The w's repeat the atlas
+        // sizes at every corner; only the first pair is needed for the sizes.
+        if G.carries() && group.riding is .Some(deck) {
+            let t = deck.turn
+            let b = std.bytes.Bytes.new()
+            for x in [t.x, t.y, t.z, t.w] { b.push_u32_le(x.to_bits()) }
+            for j in 0..4u32 {
+                let first = j.to_u64() * 4
+                p.out.write_buffer(c.marches[k].base, 44 + j * 16, b.view_of()[first..first + 4])
+            }
+        }
         for index in 0..group.people.len() {
             let a = group.people[index]
-            let h = heights(a, q.camera, high)
+            let h = heights(a, eye, high)
             let phase = a.phase - a.phase.floor()
             // Subtracting -1 from a very small negative f32 can round up to exactly one.
             if phase >= 1.0 { phase = 0.0 }
             if h < close {
                 let actor = kit.actor(c.roles[r].file, a.tall, a.at)
+                if G.carries() { actor.riding = group.riding }
                 actor.color = a.color
                 actor.lights = false
                 actor.stay(c.marches[k].clip, phase * long)
@@ -206,6 +227,7 @@ fn Cast.march(mut c: Cast, mut q: kit.Picture, mut p: Painter) {
                 continue
             }
             let at = a.at.plus(kit.UP.times(a.tall * 0.5))
+            if G.carries() && group.riding is .Some(deck) { at = deck.point(at) }
             let rel = at.minus(q.camera.at)
             // A card has no shadow of its own. Leave it out only if neither the eye nor a mirror can see it.
             if h >= edge && q.wet.is_none() {
@@ -220,6 +242,7 @@ fn Cast.march(mut c: Cast, mut q: kit.Picture, mut p: Painter) {
             let tint = a.color.light().times(1.0 + lift * 0.18)
             let fade = if edge > 0.0 { ((h / edge - 0.8) * 5.0).clamp(0.0, 1.0) } else { 1.0f32 }
             let (x, z) = (-a.yaw.sin(), -a.yaw.cos())
+            if G.carries() && group.riding.is_some() { x += 4.0 }
             if fade < 1.0 {
                 c.standing.push((at, a.tall * c.marches[k].extent))
                 let _ = put(mut mid, [rel.x, rel.y, rel.z, a.tall, x, z, phase * 16.0, fade, tint.x, tint.y, tint.z, 1.0 + lift * 0.15])

@@ -18,7 +18,7 @@ struct Point {
   let c = vec4f(corner, 1.0);
   let still = vec3f(dot(x, c), dot(y, c), dot(z, c));
   let foot = vec3f(x.w, y.w, z.w);
-  let wind = swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), sway_of(surface.w));
+  let wind = swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), surface);
   let place = still + wind.xyz;
   let a = vec3f(x.x, y.x, z.x);
   let b = vec3f(x.y, y.y, z.y);

@@ -37,7 +37,7 @@ fn Painter.mark_pipelines(mut p: Painter, code: str, layout: u32, slots: [render
 fn Painter.prepare_marks(mut p: Painter) {
     if p.marked_things { return }
     p.marked_things = true
-    p.mark_pipelines("$FRAME_WGSL$WIND_WGSL$XRAY_WGSL$XRAY_THING_WGSL", FRAME_LAYOUT, [corner_slot(), thing_slot(), mark_slot()], false)
+    p.mark_pipelines("$FRAME_WGSL${p.wind_code}$XRAY_WGSL$XRAY_THING_WGSL", FRAME_LAYOUT, [corner_slot(), thing_slot(), mark_slot()], false)
 }
 
 priv fn Painter.fit_marks(mut p: Painter) {

@@ -53,6 +53,10 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     painter.stored.larger = G.wears() && G.wears_sharp() && level == 0
     // shaders take seconds on a first visit: only those of the light that the game opens with
     painter.own_light.first = run.preview(1.0).painted_light
+    if G.carries() {
+        painter.carries = true
+        painter.wind_code = WIND_WGSL.replace("const CARRIED_WIND = false;", "const CARRIED_WIND = true;")
+    }
     if G.cones() { painter.has_cones() }
     if G.lit_smoke() { painter.has_lit_smoke() }
     if G.rooms() { painter.room_text = ROOM_WGSL.clone() }

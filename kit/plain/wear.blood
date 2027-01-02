@@ -454,10 +454,10 @@ fn Painter.resized(mut p: Painter, texture: u32, layer: u32, out_of: u32, mip: u
 }
 /// What lights old things. By itself, so that it can be run again for painted light (own_light.blood).
 fn Painter.worn_pipelines(mut p: Painter) {
-    p.shader(WEAR_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$WEAR_EDGE_WGSL${if p.level == 2 { WEAR_WGSL.clone() } else { WEAR_WGSL.replace("const FINE = true;", "const FINE = false;") }}${worn_shader()}")
-    if p.stores() { p.shader(READ_SHADER, "$FRAME_WGSL$WIND_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$WEAR_EDGE_WGSL$WEAR_READ_WGSL${worn_shader().replace("else if (!painted_on && frame.right.w > 0.0 && !matt)", "else if (is_kept) { n = normalize(n - kept_lean); } else if (!painted_on && frame.right.w > 0.0 && !matt)")}") }
+    p.shader(WEAR_SHADER, "$FRAME_WGSL${p.wind_code}${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$WEAR_EDGE_WGSL${if p.level == 2 { WEAR_WGSL.clone() } else { WEAR_WGSL.replace("const FINE = true;", "const FINE = false;") }}${worn_shader()}")
+    if p.stores() { p.shader(READ_SHADER, "$FRAME_WGSL${p.wind_code}${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$WEAR_EDGE_WGSL$WEAR_READ_WGSL${worn_shader().replace("else if (!painted_on && frame.right.w > 0.0 && !matt)", "else if (is_kept) { n = normalize(n - kept_lean); } else if (!painted_on && frame.right.w > 0.0 && !matt)")}") }
     // on every level what is solid stands in the depth before the light, and the light asks for the same depth there
-    p.shader(WEAR_FORM, "$FRAME_WGSL$WIND_WGSL${lens.NORMAL_WGSL}$WEAR_EDGE_WGSL$BROKEN_OFF${worn_form()}")
+    p.shader(WEAR_FORM, "$FRAME_WGSL${p.wind_code}${lens.NORMAL_WGSL}$WEAR_EDGE_WGSL$BROKEN_OFF${worn_form()}")
     let spec = render.Pipeline { shader: WEAR_FORM, layouts: [WEAR_LAYOUT], slots: [corner_slot(), thing_slot()], targets: p.form_targets(), depth: .Some(.Greater) }
     p.pipeline(WORN + worn_pass(FORM), spec)
     spec.cull = 0

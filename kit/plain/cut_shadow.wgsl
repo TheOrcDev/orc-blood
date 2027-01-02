@@ -12,7 +12,7 @@ struct CutPoint {
   let c = vec4f(corner, 1.0);
   let still = vec3f(dot(x, c), dot(y, c), dot(z, c));
   let foot = vec3f(x.w, y.w, z.w);
-  return CutPoint(shadow_place(still + swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), sway_of(surface.w)).xyz), vec4f(uv, cut));
+  return CutPoint(shadow_place(still + swayed(corner, foot, still.y - foot.y, mark_of(uv.y, shine.x), surface).xyz), vec4f(uv, cut));
 }
 
 @fragment fn fs(p: CutPoint) {

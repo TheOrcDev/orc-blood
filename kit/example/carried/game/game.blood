@@ -1,0 +1,65 @@
+/// A travelling garden. The mooring posts stand in the world. The gardener
+/// works in deck metres, even when the ferry turns, rolls and heaves.
+namespace game
+
+pub struct Play { seed: u64 }
+
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("The travelling garden") }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> {
+        let (grass, r) = (kit.Mesh.new(), kit.dice(7, "grass"))
+        kit.tuft(mut grass, mut r, kit.Vec3 {}, 0.48, 24, kit.rgb(0x77AA44), kit.rgb(0xECCA66))
+        [grass]
+    }
+    fn carries() -> bool { true }
+    fn decals() -> bool { true }
+    fn pools() -> bool { true }
+    fn start(seed: u64, _level: u32) -> Self { Play { seed } }
+    fn step(mut _g: Self, _i: kit.Input, mut _s: kit.Sound) {}
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(_g: Self, mut _n: kit.Numbers) {}
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+    fn draw(g: Self, mut p: kit.Picture) {
+        let t = p.time
+        let wave = if p.calm { 0.0f32 } else { (t * 1.3).sin() }
+        let at = kit.vec3(0.0, 0.65 + 0.13 * wave, -3.0 * t)
+        let turn = kit.turn_about(kit.AHEAD, 0.09 * wave).then(kit.turn_about(kit.UP, 0.24 * (t * 0.52).sin()))
+        p.camera = kit.camera(at.plus(kit.vec3(2.6, 2.7, 5.4)), at.plus(kit.UP.times(0.45)), 44.0)
+        p.sea = .Some(kit.Sea { waves: 0.25 })
+        p.sun = kit.vec3(-0.7, 0.24, -0.3)
+        p.sun_color = kit.rgb(0xFFCE98)
+        p.sky = kit.rgb(0x24345A)
+        p.horizon = kit.rgb(0xDB9481)
+        p.haze = 45.0
+        p.wind = kit.Wind { way: kit.RIGHT, strong: 0.7 }
+        for i in 0..13u32 {
+            let z = ((at.z / 6.0).floor() + 1.0 - i.to_f32()) * 6.0
+            p.cylinder(kit.vec3(-3.6, 0.2, z), 0.18, 2.6, kit.rgb(0x65432B))
+            p.of(.Wood)
+        }
+        p.carried(kit.pose(at, turn)) { q => g.garden(mut q) }
+    }
+}
+
+priv fn Play.garden(g: Play, mut p: kit.Picture) {
+    let wood = kit.rgb(0x9C5C32)
+    p.box(kit.vec3(0.0, -0.5, 0.0), kit.vec3(4.0, 1.0, 4.5), wood)
+    p.of(.Wood)
+    p.box(kit.vec3(0.0, 0.14, -1.1), kit.vec3(3.4, 0.28, 1.3), kit.rgb(0x55341D))
+    p.of(.Earth)
+    for i in 0..10u32 {
+        for j in 0..3u32 {
+            let root = kit.vec3(i.to_f32() * 0.32 - 1.44, 0.28, -1.5 + j.to_f32() * 0.4)
+            p.add(kit.Thing { shape: .Own(0), at: root, sway: 0.12 })
+        }
+    }
+    p.pool(kit.Liquid { at: kit.vec3(1.0, 0.02, 0.8), round: true, size: kit.vec3(1.2, 0.0, 0.8) })
+    let fire = kit.vec3(-0.8, 0.21, 0.6)
+    let gold = kit.rgb(0xFFA042)
+    p.decal(kit.Decal { at: fire.minus(kit.UP.times(0.21)), kind: .Scorch, size: kit.vec3(1.2, 0.2, 1.2) })
+    p.cylinder(fire, 0.29, 0.4, kit.rgb(0x463640))
+    p.lamp(fire.plus(kit.UP.times(0.35)), gold, 3.0, 1.7)
+    p.stream(g.seed, "smoke", fire.plus(kit.UP.times(0.21)), kit.Burst { look: .Smoke, falls: -0.3, speed: 0.4, spread: 0.3, life: 2.0, size: 0.35, bright: 0.8 })
+    for x in [-1.8f32, 1.8] { p.cylinder(kit.vec3(x, 0.5, -1.9), 0.07, 1.0, wood) }
+    p.tether(kit.End { at: kit.vec3(-1.8, 1.0, -1.9) }, kit.End { at: kit.vec3(1.8, 1.0, -1.9) }, 0.025, gold, 1.2)
+}
