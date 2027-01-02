@@ -101,6 +101,13 @@ try {
     fs.rmSync(path.join(q.dir, '.git/guard-clean'), { force: true });
     for (const run of ['first', 'second']) want(`${word}: 1e999 on ${yes ? 'main' : 'a branch'} and null on the other, ${run} run`, q.run('--need-words'), 1, says);
   }
+  // And a text that is written like such a number isn't taken for one: where a picture comes from has to be a text.
+  for (const text of ['nInfinity', 'number Infinity', 'Infinity', 'null']) for (const yes of [true, false]) {
+    const line = (from) => JSON.stringify({ 'a.png': { from: 'HERE', licence: 'MIT' } }).replace('"HERE"', from), said = JSON.stringify(text);
+    const q = repo({ 'a.png': Buffer.from([0, 1]), 'THIRD-PARTY-NOTICES.md': 'a.png', 'tools/files.json': line(yes ? said : '1e999') }); q.git('switch', '-qc', 'b'); fs.writeFileSync(path.join(q.dir, 'tools/files.json'), line(yes ? '1e999' : said)); q.git('commit', '-qam', 'b'); if (yes) q.git('switch', '-q', 'main');
+    fs.rmSync(path.join(q.dir, '.git/guard-clean'), { force: true });
+    for (const run of ['first', 'second']) want(`from: "${text}" on ${yes ? 'main' : 'a branch'} and 1e999 on the other, ${run} run`, q.run('--need-words'), 1, 'not a kind of text file we know');
+  }
   // Many branches with the same files take little longer than one.
   { const q = repo(Object.fromEntries([1, 2, 3].map((n) => [`${n}.md`, 'a few fine words, and more of them\n'.repeat(25000 + n)]))), clean = () => fs.rmSync(path.join(q.dir, '.git/guard-clean'), { force: true });
     clean(); const t0 = Date.now(); want('one branch with long texts', q.run('--need-words'), 0); const one = Date.now() - t0;

@@ -861,7 +861,9 @@ if (has('--message')) {
     for (const l of git('ls-tree', '-r', '-z', '--full-tree', c).toString().split('\0').filter(Boolean)) { const [, mode, blob, name] = /^(\d+) \w+ (\w+)\t([\s\S]*)$/.exec(l); seen.set(`${mode} ${blob} ${name} ${c}`, [c, name, blob, mode]); }
   }
   // What was clean before stays clean, as long as the guard, the words, the list and the notices say the same.
-  const memory = path.join(git('rev-parse', '--path-format=absolute', '--git-common-dir').toString().trim(), 'guard-clean'), sum = (...x) => crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
+  const memory = path.join(git('rev-parse', '--path-format=absolute', '--git-common-dir').toString().trim(), 'guard-clean');
+  // JSON writes a number that is too large, such as 1e999, as null. In the list that is a yes, and null is a no. With a letter before each text, none looks like such a number.
+  const sum = (...x) => crypto.createHash('sha256').update(JSON.stringify(x, (_, v) => (typeof v === 'string' ? `s${v}` : typeof v === 'number' && !Number.isFinite(v) ? `n${v}` : v))).digest('hex');
   const owner = maybe('rev-parse', '-q', '--verify', `${OWNER_WROTE}^{commit}`)?.toString().trim() === OWNER_WROTE ? git('show', '-s', '--format=%ae', OWNER_WROTE).toString().trim() : '';
   const rules = sum(fs.readFileSync(import.meta.filename, 'utf8'), list, ownLines(), owner), before = new Set((fs.existsSync(memory) ? fs.readFileSync(memory, 'utf8') : '').split('\n')), clean = new Set();
   /** Has GitHub's key signed this commit? Only as GitHub does it: one packet, RSA with SHA-256, and nothing in it that isn't signed, too. */
@@ -907,9 +909,7 @@ if (has('--message')) {
   });
   const at = [...new Set([...seen.values()].map(([c]) => c))], lists = batch(at.flatMap((c) => [`${c}:${LIST}`, `${c}:${NOTICES}`]));
   const trees = new Map(at.map((c) => [c, treeOf(c, lists.get(`${c}:${LIST}`), lists.get(`${c}:${NOTICES}`))]));
-  // JSON writes a number that is too large, such as 1e999, as null. That is a yes in the list, and null is a no.
-  const exactly = (v) => JSON.stringify(v, (_, x) => (typeof x === 'number' && !Number.isFinite(x) ? `number ${x}` : x));
-  const keyOf = ([c, name, blob, mode]) => sum(rules, mode, blob, name, exactly(trees.get(c).known[name] ?? null), noticed(trees.get(c), name));
+  const keyOf = ([c, name, blob, mode]) => sum(rules, mode, blob, name, trees.get(c).known[name] ?? null, noticed(trees.get(c), name));
   const blobs = batch([...new Set([...seen.values()].filter((f) => f[3] !== '160000' && !before.has(keyOf(f))).map((f) => f[2]))]);
   for (const f of seen.values()) { const [c, name, blob, mode] = f; todo(keyOf(f), () => file(name, mode === '160000' ? Buffer.alloc(0) : blobs.get(blob), mode, trees.get(c), `${c.slice(0, 8)} ${name}`)); }
   if (words.length) { fs.writeFileSync(`${memory}.${process.pid}`, [...clean].join('\n')); fs.renameSync(`${memory}.${process.pid}`, memory); }
