@@ -132,27 +132,32 @@ export const textsFor = (name, { lock }, entry) => ({
 /** Git on Windows changes the ends of lines, and then no file of the engine has its sum any more. */
 const LINE_ENDS = '# Every file stays as it is, also with Git on Windows: orc check compares engine/ to the byte.\n* text=auto eol=lf\n/engine/** -text\n';
 
-/** Puts a game together in `stage`: what lies in `from`, the engine's packages it needs, and what an agent reads. */
-export function assemble(from, stage, name) {
-  const engine = engineFor(from), { names } = engine, web = path.join(from, 'game/web.blood'), entry = engine.files.get(ENTRY);
-  // A starter may have one of its own; then it is the game's and not orc's.
-  const texts = textsFor(name, engine, entry && fs.existsSync(web) && entry.equals(fs.readFileSync(web)) && entry), about = record(engine.files, texts);
-  const write = (file, bytes) => { fs.mkdirSync(path.dirname(path.join(stage, file)), { recursive: true }); fs.writeFileSync(path.join(stage, file), bytes); };
-  for (const f of filesIn(from)) if (!f.startsWith('engine/') && f !== 'workspace.blood') write(f, fs.readFileSync(path.join(from, f)));
-  for (const [f, bytes] of engine.files) write(`engine/${f}`, bytes);
-  write('engine/sums.json', about);
-  write('workspace.blood', `Workspace {\n    toolchain: "${BLOOD}"\n    members: [${['game', ...names.map((p) => `engine/${p}`)].map((m) => `"${m}"`).join(', ')}]\n}\n`);
-  for (const [f, text] of Object.entries(texts)) write(f, text);
-  // The game is somebody's own from now on, and orc doesn't guess whose. What the starter brings stays named.
-  const credits = path.join(from, 'CREDITS.md'), began = fs.existsSync(credits) ? fs.readFileSync(credits, 'utf8').replace(/^#.*\n+/, '').trim() : 'A starter of the ORC BLOOD engine.';
-  write('CREDITS.md', `# Credits of ${name}\n\n## Who made this game\n${NOBODY}\n\n## What is by others\nNothing yet. For each file in \`assets/\` that somebody else made: the file, who made it, where it is from, and its licence. Each sound, model, picture and font needs its line in just this form, also one you made yourself: \`- assets/NAME.glb: WHO MADE IT, LICENCE\`.\n\n## What it began from\nThe starter \`${path.basename(from)}\` of the ORC BLOOD engine. ${began}\n`);
-  write('.gitignore', '/.orc/\n/publish/\n/publish.html\n.blood/\n');
-  write('.gitattributes', LINE_ENDS);
+const put = (stage, file, bytes) => { fs.mkdirSync(path.dirname(path.join(stage, file)), { recursive: true }); fs.writeFileSync(path.join(stage, file), bytes); };
+
+/** Writes the engine copy, sums, workspace, agent files, CREDITS.md, and Git rules into `stage`. */
+function finish(stage, name, engine, entry, began) {
+  const { names } = engine, texts = textsFor(name, engine, entry), about = record(engine.files, texts);
+  for (const [f, bytes] of engine.files) put(stage, `engine/${f}`, bytes);
+  put(stage, 'engine/sums.json', about);
+  put(stage, 'workspace.blood', `Workspace {\n    toolchain: "${BLOOD}"\n    members: [${['game', ...names.map((p) => `engine/${p}`)].map((m) => `"${m}"`).join(', ')}]\n}\n`);
+  for (const [f, text] of Object.entries(texts)) put(stage, f, text);
+  // The game is somebody's own from now on, and orc doesn't guess whose. What it began from stays named.
+  put(stage, 'CREDITS.md', `# Credits of ${name}\n\n## Who made this game\n${NOBODY}\n\n## What is by others\nNothing yet. For each file in \`assets/\` that somebody else made: the file, who made it, where it is from, and its licence. Each sound, model, picture and font needs its line in just this form, also one you made yourself: \`- assets/NAME.glb: WHO MADE IT, LICENCE\`.\n\n## What it began from\n${began}\n`);
+  put(stage, '.gitignore', '/.orc/\n/publish/\n/publish.html\n.blood/\n');
+  put(stage, '.gitattributes', LINE_ENDS);
   const { version, commit } = JSON.parse(about);
   return { names, version, commit };
 }
 
-const bloodStr = (s) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\$/g, '\\$')}"`;
+/** Puts a game together in `stage`: what lies in `from`, the engine's packages it needs, and what an agent reads. */
+export function assemble(from, stage, name) {
+  const engine = engineFor(from), web = path.join(from, 'game/web.blood'), entry = engine.files.get(ENTRY);
+  for (const f of filesIn(from)) if (!f.startsWith('engine/') && f !== 'workspace.blood') put(stage, f, fs.readFileSync(path.join(from, f)));
+  const credits = path.join(from, 'CREDITS.md'), began = fs.existsSync(credits) ? fs.readFileSync(credits, 'utf8').replace(/^#.*\n+/, '').trim() : 'A starter of the ORC BLOOD engine.';
+  // A starter may have one of its own; then it is the game's and not orc's.
+  return finish(stage, name, engine, entry && fs.existsSync(web) && entry.equals(fs.readFileSync(web)) && entry, `The starter \`${path.basename(from)}\` of the ORC BLOOD engine. ${began}`);
+}
+
 const EMPTY_PACKAGE = 'Package {\n    name: "game"\n    caps: []\n    deps: [Dep { name: "kit" }, Dep { name: "plain" }]\n    ffi: Ffi { symbols: ["orc_*"] }\n}\n';
 const emptyGame = (name) => `namespace game
 
@@ -161,7 +166,7 @@ const AHEAD: u32 = 0
 pub struct Play { z: f32 }
 
 impl kit.Game for Play {
-    fn about() -> kit.About { kit.about(${bloodStr(name)}).action("ahead", ["KeyW", "ArrowUp"]) }
+    fn about() -> kit.About { kit.about("${name}").action("ahead", ["KeyW", "ArrowUp"]) }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
     fn start(_seed: u64, _level: u32) -> Self { Play { z: 6.0 } }
     fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
@@ -181,22 +186,12 @@ const EMPTY_PLAY = 'expect state = playing\nexpect z = 6\nhold ahead 1s\nexpect 
 
 /** Puts an empty game together in `stage`: one minimal game file, one passing play, the engine's packages and what an agent reads. */
 export function assembleEmpty(stage, name) {
-  const write = (file, bytes) => { fs.mkdirSync(path.dirname(path.join(stage, file)), { recursive: true }); fs.writeFileSync(path.join(stage, file), bytes); };
-  write('game/package.blood', EMPTY_PACKAGE);
-  const engine = engineFor(stage), { names } = engine, entry = engine.files.get(ENTRY);
-  const texts = textsFor(name, engine, entry), about = record(engine.files, texts);
-  write('game/game.blood', emptyGame(name));
-  write('plays/start.play', EMPTY_PLAY);
-  write('plays/kept.json', `${JSON.stringify({ 'plays/start.play': sum(EMPTY_PLAY) }, null, 2)}\n`);
-  for (const [f, bytes] of engine.files) write(`engine/${f}`, bytes);
-  write('engine/sums.json', about);
-  write('workspace.blood', `Workspace {\n    toolchain: "${BLOOD}"\n    members: [${['game', ...names.map((p) => `engine/${p}`)].map((m) => `"${m}"`).join(', ')}]\n}\n`);
-  for (const [f, text] of Object.entries(texts)) write(f, text);
-  write('CREDITS.md', `# Credits of ${name}\n\n## Who made this game\n${NOBODY}\n\n## What is by others\nNothing yet. For each file in \`assets/\` that somebody else made: the file, who made it, where it is from, and its licence. Each sound, model, picture and font needs its line in just this form, also one you made yourself: \`- assets/NAME.glb: WHO MADE IT, LICENCE\`.\n\n## What it began from\nAn empty game of the ORC BLOOD engine (\`orc new --empty\`), under the MIT License or the Apache License 2.0, as you like.\n`);
-  write('.gitignore', '/.orc/\n/publish/\n/publish.html\n.blood/\n');
-  write('.gitattributes', LINE_ENDS);
-  const { version, commit } = JSON.parse(about);
-  return { names, version, commit };
+  put(stage, 'game/package.blood', EMPTY_PACKAGE);
+  const engine = engineFor(stage);
+  put(stage, 'game/game.blood', emptyGame(name));
+  put(stage, 'plays/start.play', EMPTY_PLAY);
+  put(stage, 'plays/kept.json', `${JSON.stringify({ 'plays/start.play': sum(EMPTY_PLAY) }, null, 2)}\n`);
+  return finish(stage, name, engine, engine.files.get(ENTRY), 'An empty game of the ORC BLOOD engine (`orc new --empty`), under the MIT License or the Apache License 2.0, as you like.');
 }
 
 export async function create(argv) {
