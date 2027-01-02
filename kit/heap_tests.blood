@@ -489,3 +489,21 @@ test "what slept on something that goes while a save is loaded wakes and falls, 
     for _ in 0..300u32 { h.step() }
     assert h.parts[high].mid.y < 0.3 && h.awake() == 0
 }
+test "a loose board falls past those beside it while it is between them, stands on what is under it, and leans on the leaf once it is out" {
+    let h = heap(20)
+    h.lay_floor(.Some(0.0))
+    // two boards that stand, and one between them that is a little too wide for the gap, askew
+    let left = h.add(vec3(-0.15, 1.0, 0.0), Turn {}, vec3(0.2, 2.0, 0.044), 600.0)
+    let right = h.add(vec3(0.15, 1.0, 0.0), Turn {}, vec3(0.2, 2.0, 0.044), 600.0)
+    let tight = h.add(vec3(0.0, 1.3, 0.0), turn_about(vec3(0.0, 0.0, 1.0), 0.06), vec3(0.1, 0.6, 0.044), 600.0)
+    // one that leans on the face of the left one, and one that stands on a stub
+    let leans = h.add(vec3(-0.15, 0.5, -0.30), turn_about(RIGHT, 0.45), vec3(0.1, 1.0, 0.044), 600.0)
+    let stub = h.add(vec3(0.5, 0.4, 0.0), Turn {}, vec3(0.1, 0.8, 0.044), 600.0)
+    let upper = h.add(vec3(0.5, 1.0, 0.0), Turn {}, vec3(0.1, 0.4, 0.044), 600.0)
+    for p in [left, right, tight, leans, stub, upper] { h.in_leaf(p, 1, vec3(0.0, 0.0, 1.0), UP) }
+    for p in [tight, leans, upper] { let _ = h.free([p]) }
+    // it falls as freely as anything: 1 m takes half a second
+    for _ in 0..33u32 { h.step() }
+    assert h.lowest(tight) < 0.1
+    for _ in 0..270u32 { h.step() ; assert h.parts[leans].mid.z < -0.05 ; assert h.lowest(upper) > 0.78 }
+}
