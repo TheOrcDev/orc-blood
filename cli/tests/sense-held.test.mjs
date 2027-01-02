@@ -72,7 +72,7 @@ impl kit.Game for Play {
         p.camera = kit.camera(kit.vec3(0.0, 2.2, 6.5), kit.vec3(0.0, 0.9, 0.0), 50.0)
         p.sun = kit.vec3(0.4, 0.8, 0.6)
         // in 4 and 5 the light goes out, in 6 and 7 it stays; in 5 and 7 the sword on the table is taken away then
-        if (g.seed == 4 || g.seed == 5) && t > 100 { p.sun_color = kit.rgb(0) ; p.sky = kit.rgb(0) ; p.horizon = kit.rgb(0) }
+        if (g.seed == 4 || g.seed == 5) && t > 100 { p.sun_color = kit.rgb(0) ; p.sky = kit.rgb(0) ; p.horizon = kit.rgb(0) ; p.clouds = 0.0 }
         p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.5, 0.0), size: kit.vec3(14.0, 1.0, 10.0), color: kit.rgb(0x9AA58C) })
         let sword = kit.Thing { shape: .Model(SWORD), at: kit.Vec3 {}, size: kit.vec3(0.7, 2.5, 0.7), turn: kit.turn_about(kit.vec3(1.0, 0.0, 0.0), kit.degrees(90.0)) }
         let lying = kit.Thing { turn: kit.turn_about(kit.vec3(0.0, 0.0, 1.0), kit.degrees(90.0)), ..sword }
