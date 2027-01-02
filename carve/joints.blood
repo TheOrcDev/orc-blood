@@ -242,6 +242,11 @@ priv fn stood_ahead(places: [V3], h: Hollow, lo: V3, hi: V3) -> Stood {
     let hocks: f32 = 0.0
     for l in [left[0].clone(), right[0].clone()] { hocks += 0.5 * (if hock_of(l, floor, size) is .Some(h) { h.y - floor } else { 0.48 * size }) }
 
+    // where the front legs go into the body: a hoofed one that stands a step ahead leans, and would take its shoulder along; so halfway between both. And it grows into the breast
+    // sooner, so that the higher one of them says how high the elbows are
+    let (one, other) = (left[1][left[1].len() - 2].clone(), right[1][right[1].len() - 2].clone())
+    let breast = at3(0.0, high(one.y, other.y), halfway(one.z, other.z))
+
     let (legs, seen): (Vec<Line>, Vec<(str, u64)>) = ([], [])
     for k in 0..2u64 {
         for (side, l) in [("L", left[k].clone()), ("R", right[k].clone())] {
@@ -263,7 +268,11 @@ priv fn stood_ahead(places: [V3], h: Hollow, lo: V3, hi: V3) -> Stood {
             }
             if k == 0 && hoofed { if hock_of(l, floor, size) is .Some(h) { heel = h ; shown = true } }
             let ball = at3(sole.x, floor + 0.05 * size, sole.z)
-            let (root, knee) = if k == 1 {
+            let (root, knee) = if k == 1 && hoofed {
+                // the upper arm of a long-legged hoofed animal is nearly as long as its forearm (0.88 to 0.98 of it in deer, moose, okapi and antelopes: Doube and others 2018) and lies aslant
+                // in the breast. Set too steep and short, the leg is as good as straight at rest, can't reach out, and the animal trips along in steps that are too short
+                (at3(top.x, floor + 0.85 * size, breast.z + 0.105 * size), at3(top.x, floor + held(breast.y - floor + 0.05 * size, 0.56 * size, 0.68 * size), breast.z - 0.06 * size + 0.2 * (top.z - breast.z)))
+            } else if k == 1 {
                 (at3(top.x, floor + 0.85 * size, top.z + 0.06 * size), at3(top.x, floor + held(top.y - floor + 0.05 * size, 0.56 * size, 0.68 * size), top.z - 0.04 * size))
             } else if hoofed {
                 // measured on horse, deer, stag, donkey, alpaca, cow and bull: the knee is high up in the flank and ahead of the hip, and the shin is longer than the thigh. Under a deep body on

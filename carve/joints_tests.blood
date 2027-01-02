@@ -19,7 +19,7 @@ priv fn closed(mut corners: Vec<u32>, first: u64, rings: u64) {
     for k in 1..11u64 { for c in [first, first + k, first + k + 1, first + (rings - 1) * 12, first + (rings - 1) * 12 + k + 1, first + (rings - 1) * 12 + k] { corners.push(c.to_u32()) } }
 }
 /// An animal of round pieces whose joints are known: its hips stand 1 m high. `apart`: how far its legs stand beside the middle. `stride`: how far the left hind foot and the right front
-/// foot stand ahead, and the others behind. Its hoofed hind legs are those of a measured deer.
+/// foot stand ahead, and the others behind. Its hoofed legs are those of a measured deer.
 priv fn standing_beast(hoofed: bool, apart: f32, stride: f32) -> (Vec<V3>, Vec<u32>, Vec<Line>) {
     let (places, corners): (Vec<V3>, Vec<u32>) = ([], [])
     // the trunk, deeper than wide and round at both ends
@@ -39,7 +39,8 @@ priv fn standing_beast(hoofed: bool, apart: f32, stride: f32) -> (Vec<V3>, Vec<u
     for (name, z, front) in [("hind", -0.55f32, false), ("front", 0.55f32, true)] {
         for (side, x, ahead) in [("L", apart, stride), ("R", -apart, -stride)] {
             let step = if front { -ahead } else { ahead }
-            let line = if front { [at3(x, 0.85, z + 0.09), at3(x, 0.62, z - 0.01), at3(x, if hoofed { 0.36 } else { 0.18 }, z + 0.04 + 0.7 * step), at3(x, 0.05, z + 0.11 + step)] } else if hoofed {
+            let line = if front && hoofed { [at3(x, 0.85, z + 0.13), at3(x, 0.62, z - 0.03), at3(x, 0.36, z + 0.04 + 0.7 * step), at3(x, 0.05, z + 0.11 + step)] } else if front {
+                [at3(x, 0.85, z + 0.09), at3(x, 0.62, z - 0.01), at3(x, 0.18, z + 0.04 + 0.7 * step), at3(x, 0.05, z + 0.11 + step)] } else if hoofed {
                 [at3(x, 0.98, z), at3(x, 0.72, z + 0.085 + 0.2 * step), at3(x, 0.47, z - 0.25 + 0.5 * step), at3(x, 0.05, z - 0.18 + step)] } else {
                 [at3(x, 0.95, z), at3(x, 0.63, z + 0.09 + 0.5 * step), at3(x, 0.28, z - 0.17 + step), at3(x, 0.05, z - 0.05 + step)] }
             let (thin, toe) = if hoofed { (0.035f32, 0.05f32) } else { (0.055f32, 0.08f32) }
@@ -92,6 +93,23 @@ test "a hoofed hind leg keeps its length, also where one foot stands far behind 
     // a knee too low over a heel too high made a shin half as long as the thigh, and in the walk the whole leg folded up under the rump
     for (thigh, shin) in long { if !(shin > 1.1 * thigh && shin < 1.8 * thigh) { fail beyond("thigh $thigh, shin $shin") } }
     assert (long[0].0 - long[1].0).abs() < 0.03 && (long[0].1 - long[1].1).abs() < 0.09
+}
+
+test "the upper arm of a hoofed front leg is long and lies aslant" {
+    for stride in [0.05f32, 0.12] {
+        let (places, corners, _) = standing_beast(true, 0.16, stride)
+        let shoulders: Vec<f32> = []
+        for l in stood(places.view_of(), corners.view_of())?.lines {
+            if !l.name.starts_with("front") { continue }
+            let (arm, fore) = (v(l.points[0]).distance(v(l.points[1])), v(l.points[1]).distance(v(l.points[2])))
+            // at two thirds and less the leg stood nearly straight, and the animal tripped along in steps a quarter too short
+            if !(arm > 0.72 * fore && arm < 1.3 * fore) { fail beyond("${l.name}: upper arm $arm, forearm $fore") }
+            assert l.points[0].2 > l.points[1].2
+            shoulders.push(l.points[0].2)
+        }
+        // also where one foot stands far ahead, both shoulders stay in the breast side by side
+        assert shoulders.len() == 2 && (shoulders[0] - shoulders[1]).abs() < 0.03
+    }
 }
 
 test "under a deep body on short hoofed legs hip and knee lie lower" {
