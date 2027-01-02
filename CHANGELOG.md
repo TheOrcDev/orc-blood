@@ -12,6 +12,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 - `kit.Companion` walks somebody along with the hero: beside them, out of the player's view, and round corners by the hero's own way, without a map. `kit.companion()`, then `g.friend.step(g.dog.at, g.hero.at, g.eye.seen(1.0), g.level)` gives the way for its walker, and `g.friend.lost()` says when it can't come after.
 
+### Mended
+
+- `kit.Surround`: far-off foes and those unable to go for a second no longer hold inner rings against nearer active ones, and huge `away` or `room` values stay finite.
+
 ## 0.14.0 (2027-01-02)
 
 ### Breaks
