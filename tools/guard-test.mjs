@@ -94,6 +94,13 @@ try {
       side(q, first, ...args); want(`an allowed address, and the same ${what} on a branch ${first}`, q.run('--need-words'), 1, says); want(`and once more, with its memory: ${what}, ${first}`, q.run('--need-words'), 1, says);
       side(q, `${first}2`, 'z.md', 'fine'); want(`and with one branch more: ${what}, ${first}`, q.run('--need-words'), 1, says); }
   }
+  // A number too large for JavaScript is a yes in the list, null is a no: one doesn't make the other clean, in the first run or in the second.
+  for (const [word, text, says] of [['large', 'x'.repeat(1100000), 'over 1 MB'], ['mentions', 'No G' + 'PL-3.0 here.', 'a licence we can\'t take']]) for (const yes of [true, false]) {
+    const line = (v) => JSON.stringify({ 'a.md': { from: 'made here', licence: 'MIT OR Apache-2.0', [word]: 'HERE' } }).replace('"HERE"', v), list = (v) => ({ 'tools/files.json': line(v) });
+    const q = repo({ 'a.md': text, ...list(yes ? '1e999' : 'null') }); q.git('switch', '-qc', 'b'); fs.writeFileSync(path.join(q.dir, 'tools/files.json'), line(yes ? 'null' : '1e999')); q.git('commit', '-qam', 'b'); if (yes) q.git('switch', '-q', 'main');
+    fs.rmSync(path.join(q.dir, '.git/guard-clean'), { force: true });
+    for (const run of ['first', 'second']) want(`${word}: 1e999 on ${yes ? 'main' : 'a branch'} and null on the other, ${run} run`, q.run('--need-words'), 1, says);
+  }
   // Many branches with the same files take little longer than one.
   { const q = repo(Object.fromEntries([1, 2, 3].map((n) => [`${n}.md`, 'a few fine words, and more of them\n'.repeat(25000 + n)]))), clean = () => fs.rmSync(path.join(q.dir, '.git/guard-clean'), { force: true });
     clean(); const t0 = Date.now(); want('one branch with long texts', q.run('--need-words'), 0); const one = Date.now() - t0;
