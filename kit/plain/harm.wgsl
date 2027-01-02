@@ -339,7 +339,8 @@ fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: 
   let wide = misty(long_noise * 10.0 + 3.0);
   let mid = misty(long_noise * 31.0 + 13.0);
   var small = 0.5;
-  if (many && near > 0.0) { small = mix(0.5, misty(askew(at) * 118.0), near); }
+  // on low only for frost on metal, whose clumps it makes
+  if ((many || (is_metal && much.w > 0.0)) && near > 0.0) { small = mix(0.5, misty(askew(at) * 118.0), near); }
   let ragged = wide * 0.55 + mid * 0.30 + small * 0.15 - 0.5;
 
   // for the frost, and before the fire: behind it, all that this needs would have to be kept so long
@@ -361,13 +362,6 @@ fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: 
     let sharp = 1.0 - smoothstep(0.00045, 0.0011, dot_);
     var dust = 0.5;
     if (sharp > 0.0) { dust = mix(0.5, misty(at * 460.0) * 0.6 + misty(at.zxy * 1100.0) * 0.4, sharp); }
-    var stars = 0.0;
-    if (sharp > 0.0) {
-      let a_ = abs(side);
-      let lies = select(select(here.xy, here.zy, a_.x > a_.z), here.xz, a_.y > max(a_.x, a_.z)) + number * 0.37 + vec2f(mid, small) * 0.003;
-      stars = feathers(lies * 85.0, 3.0).x * sharp;
-      if (many) { stars = max(stars, feathers(lies * 210.0 + 7.0, 5.0).x * sharp * 0.8); }
-    }
     var ridges = 0.0;
     if (is_wood) { ridges = misty_flat(vec2f(uv.x * 230.0, uv.y * 8.0), 99.0) - 0.5; }
     let glint = step(0.945, luck(floor(at * 900.0)));
@@ -380,25 +374,43 @@ fn harmed_by(row: u32, given: u32, here: vec3f, side: vec3f, up: vec3f, facing: 
     let grows = c + (1.0 - cold) * 1.3 * (dust - 0.5);
     let begun = smoothstep(-0.25, 0.12 + 0.23 * cold, grows) * smoothstep(0.0, 0.06, cold);
     let rime = smoothstep(0.06, 0.62 + 0.22 * cold, grows);
+    // the dearest of it all, so only where there is rime for them to stand on
+    var stars = 0.0;
+    if (sharp > 0.0 && rime > 0.05) {
+      let a_ = abs(side);
+      let lies = select(select(here.xy, here.zy, a_.x > a_.z), here.xz, a_.y > max(a_.x, a_.z)) + number * 0.37 + vec2f(mid, small) * 0.003;
+      stars = feathers(lies * 85.0, 3.0).x * sharp;
+      if (many) { stars = max(stars, feathers(lies * 210.0 + 7.0, 5.0).x * sharp * 0.8); }
+    }
     let crystals = saturate(stars) * smoothstep(0.05, 0.55, rime);
     // seen along the surface one looks through many of them, and they close to a white rim
     let hem = pow(1.0 - saturate(facing), 3.0) * smoothstep(0.02, 0.45, rime);
     // black iron stays black between patches that are white: a thin even film on it would look like zinc, so there it is all or nothing
     let gathers = wide * 0.35 + mid * 0.40 + 0.45 * min(rime, 0.36);
-    var patch_ = smoothstep(0.42, 0.60, gathers + dust * 0.25 - select(0.05, 0.155, is_metal) + 0.25 * edge);
+    var high = gathers + dust * 0.25 - select(0.05, 0.155 - 0.16 * (small - 0.5), is_metal) + 0.25 * edge;
+    var soft = 0.09;
     var white_ = 0.22 + 0.70 * dust;
-    // And it is grain wherever one stands. Where the fine one gets smaller than a pixel another takes over whose cells stay a good two pixels wide, or
-    // it would be a soft white that looks like something mirrored in the metal. By a pixel's shorter side: what is near but at a slant keeps the fine one
-    let afar = select(0.0, smoothstep(3.0e-7, 5.2e-7, min(dot(across, across), dot(down, down))), is_metal);
+    // And it is grain wherever one stands. Where the fine one gets smaller than a pixel another takes over whose cells stay two pixels wide, or
+    // it would be a soft white that looks like something mirrored in the metal. It only frays clumps that stay where they are: a grain that alone made
+    // the white would be another one with every step towards it. The one comes as the other goes, in one sum, so that there is as much white at every
+    // step between. By a pixel's shorter side: what is near but at a slant keeps the fine one
+    let afar = select(0.0, smoothstep(1.76e-7, 3.84e-7, min(dot(across, across), dot(down, down))), is_metal);
     if (afar > 0.0) {
       let level = -log2(max(dot_, 0.0003) * 1.50);
       let t = fract(level);
       let turned = askew(at) * exp2(floor(level));
       // two sizes, one twice the other, and what the mixing takes from the strength is given back
       let grain = (mix(misty(turned), misty(turned * 2.0), t) - 0.5) * inverseSqrt(t * t + (1.0 - t) * (1.0 - t)) * (1.0 - smoothstep(0.004, 0.010, dot_));
-      patch_ = mix(patch_, smoothstep(0.39, 0.73, gathers + 0.50 * grain + 0.38 * edge), afar);
+      // from across a room the clumps themselves are dabs, so there finer spots break them up, fixed on the metal too. They are 4 mm, so they go
+      // when a pixel gets larger than half of that, or they would flicker with every step, and the clumps have their weight back
+      let breaks = smoothstep(0.0019, 0.0027, dot_) * (1.0 - smoothstep(0.0031, 0.0044, dot_));
+      var finer = 0.0;
+      if (breaks > 0.0) { finer = (misty(askew(at) * 236.0 + 5.0) - 0.5) * breaks; }
+      high += afar * ((0.19 - 0.12 * breaks) * (small - 0.5) + 0.26 * finer + 0.32 * grain + 0.13 * edge - 0.02);
+      soft += afar * 0.06;
       white_ = mix(white_, 0.82 + 0.75 * grain, afar);
     }
+    let patch_ = smoothstep(0.51 - soft, 0.51 + soft, high);
     let covers = saturate(patch_ * begun * (0.02 + 0.13 * dust + select(0.0, 0.30, is_metal)) + patch_ * rime * white_ + crystals * 0.45 + hem * select(0.5, 0.25, is_metal));
     let spark = glint * smoothstep(0.10, 0.45, rime) * sharp;
     // thirteen numbers are kept as three, or the rain and the fire would have to hold them all
