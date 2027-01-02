@@ -793,16 +793,23 @@ test('14b. A great sheet of a pane has cracks across it that open only where it 
   }
 });
 
-test('14c. A stone with an old crack in it splits along that crack, and one without is cut as before', () => {
-  // a block with a groove across its top, a third deep: two walls that face each other 2 cm apart, askew to its sides
-  const [w, h, d, deep, half] = [0.4, 0.4, 0.3, 0.14, 0.01], at = [], idx = [], out = [[-w, 0], [-half, 0], [half, 0], [w, 0], [w, h - deep], [w, h], [half, h], [half, h - deep], [-half, h - deep], [-half, h], [-w, h], [-w, h - deep]], steps = 12;
-  const lean = (x, z) => x + 0.15 * z;
-  const quad = (p) => { const n = at.length / 3; for (const [x, y, z] of p) at.push(lean(x, z), y, z); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); };
+/** A block of stone with a groove across its top, a third deep: two walls that face each other. `way` says how far to the side everything lies at a place along the groove. */
+function grooved({ half, way, steps, levels }) {
+  const [w, h, d, deep] = [0.4, 0.4, 0.3, 0.14], at = [], idx = [], ys = Array.from({ length: levels + 1 }, (_, k) => h - deep + deep * k / levels), down = [...ys].reverse();
+  const out = [[-w, 0], [-half, 0], [half, 0], [w, 0], ...ys.map((y) => [w, y]), ...down.map((y) => [half, y]), ...ys.map((y) => [-half, y]), ...down.map((y) => [-w, y])];
+  const quad = (p) => { const n = at.length / 3; for (const [x, y, z] of p) at.push(x + way(z), y, z); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); };
   for (let i = 0; i < out.length; i++) { const [a, b] = [out[i], out[(i + 1) % out.length]]; for (let k = 0; k < steps; k++) { const [z, y] = [-d + 2 * d * k / steps, -d + 2 * d * (k + 1) / steps]; quad([[a[0], a[1], z], [a[0], a[1], y], [b[0], b[1], y], [b[0], b[1], z]].reverse()); } }
-  const ends = [[[-w, 0], [-half, 0], [-half, h - deep], [-w, h - deep]], [[-w, h - deep], [-half, h - deep], [-half, h], [-w, h]], [[-half, 0], [half, 0], [half, h - deep], [-half, h - deep]], [[half, 0], [w, 0], [w, h - deep], [half, h - deep]], [[half, h - deep], [w, h - deep], [w, h], [half, h]]];
+  const ends = [[-w, -half], [-half, half], [half, w]].map(([a, b]) => [[a, 0], [b, 0], [b, h - deep], [a, h - deep]]);
+  for (let k = 0; k < levels; k++) for (const [a, b] of [[-w, -half], [half, w]]) ends.push([[a, ys[k]], [b, ys[k]], [b, ys[k + 1]], [a, ys[k + 1]]]);
   for (const q of ends) { quad(q.map(([x, y]) => [x, y, d])); quad(q.map(([x, y]) => [x, y, -d]).reverse()); }
   const normals = new Float32Array(at.length); for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
-  const glb = (places) => buildGlb({ meshes: [{ name: 'rock', positions: new Float32Array(places), normals, uvs: new Float32Array(at.length / 3 * 2), indices: new Uint32Array(idx) }], nodes: [{ name: 'rock', mesh: 0 }] });
+  const glb = (places = at) => buildGlb({ meshes: [{ name: 'rock', positions: new Float32Array(places), normals, uvs: new Float32Array(at.length / 3 * 2), indices: new Uint32Array(idx) }], nodes: [{ name: 'rock', mesh: 0 }] });
+  return { at, h, deep, glb };
+}
+
+test('14c. A stone with an old crack in it splits along that crack, and one without is cut as before', () => {
+  // its walls lie 2 cm apart, askew to the sides of the block
+  const { at, h, deep, glb } = grooved({ half: 0.01, way: (z) => 0.15 * z, steps: 12, levels: 1 });
   const torn = (bits) => { let across = 0; for (const p of bits.pieces) { const sides = p.corners.map((c) => c[0] - 0.15 * c[2]); if (Math.min(...sides) < -0.05 && Math.max(...sides) > 0.05) across++; } return across; };
   for (const seed of [1, 2, 3]) {
     const { bits } = cracked(glb(at), { as: 'stone', pieces: 16, seed });
@@ -812,6 +819,24 @@ test('14c. A stone with an old crack in it splits along that crack, and one with
   // the same block with its groove filled nearly to the top: a notch is no crack
   const filled = at.map((y, i) => (i % 3 === 1 && Math.abs(y - (h - deep)) < 1e-9 ? h - 0.01 : y));
   assert.ok(torn(cracked(glb(filled), { as: 'stone', pieces: 16, seed: 1 }).bits) > 0);
+});
+
+test('14d. Where an old crack is narrow and winds, the cut stays in it: each time it came out it would leave a tooth on the rim', () => {
+  const half = 0.005, way = (z) => 0.15 * z + 0.02 * Math.sin(14 * z), { h, deep, glb } = grooved({ half, way, steps: 60, levels: 14 });
+  for (const seed of [1, 2, 3]) {
+    const { json, bin } = parseGlb(cracked(glb(), { as: 'stone', pieces: 12, seed }).glb); let out = 0;
+    for (const node of json.nodes) if (/^bit\./.test(node.name)) for (const part of json.meshes[node.mesh].primitives) {
+      if (json.materials[part.material].name !== 'broken stone') continue;
+      const at = readAccessor(json, bin, part.attributes.POSITION), order = readAccessor(json, bin, part.indices), off = node.translation ?? [0, 0, 0], corner = (i) => [0, 1, 2].map((k) => at[3 * i + k] + off[k]);
+      let side = 0; for (let i = 0; i < at.length / 3; i++) { const [x, , z] = corner(i); side += x - way(z); }
+      for (let i = 0; i < order.length; i += 3) {
+        const [a, b, c] = [corner(order[i]), corner(order[i + 1]), corner(order[i + 2])], u = b.map((x, k) => x - a[k]), v = c.map((x, k) => x - a[k]), twice = Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]), mid = a.map((x, k) => (x + b[k] + c[k]) / 3);
+        // stone from beyond the crack, higher than its bottom
+        if (mid[1] > h - deep + 0.01 && (mid[0] - way(mid[2])) * Math.sign(side) < -half) out += twice / 2;
+      }
+    }
+    assert.ok(out < 0.02 * 0.6 * deep, `seed ${seed}: ${(out * 1e4).toFixed(1)} cm2 of broken face beyond the crack`);
+  }
 });
 
 test('15. Pieces that still sit together leave no pinhole: their outside is closed to the last digit, and so is every broken face', () => {
@@ -865,7 +890,7 @@ test('17. No thin triangle stands across a broken face, or single pixels along e
     for (const node of json.nodes) if (/^bit\./.test(node.name)) for (const part of json.meshes[node.mesh].primitives) {
       const at = readAccessor(json, bin, part.attributes.POSITION), ways = readAccessor(json, bin, part.attributes.NORMAL), order = readAccessor(json, bin, part.indices), three = (l, i) => [l[3 * i], l[3 * i + 1], l[3 * i + 2]];
       for (let i = 0; i < at.length; i++) outside = Math.max(outside, Math.abs(at[i]) - size[i % 3] / 2);
-      if (part.material < json.materials.length - 3) continue;
+      if (json.materials[part.material].name !== 'broken stone') continue;
       for (let i = 0; i < order.length; i += 3) {
         const [a, b, c] = [0, 1, 2].map((k) => three(at, order[i + k])), way = [0, 1, 2].map((k) => three(ways, order[i])[k] + three(ways, order[i + 1])[k] + three(ways, order[i + 2])[k]), [u, v] = [b.map((x, k) => x - a[k]), c.map((x, k) => x - a[k])];
         const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], long = Math.max(Math.hypot(...u), Math.hypot(...v), Math.hypot(...c.map((x, k) => x - b[k])));

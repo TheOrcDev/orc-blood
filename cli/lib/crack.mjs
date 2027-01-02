@@ -456,8 +456,11 @@ function fissureOf(net, place) {
   for (const way of [u, v, u, v]) { let best = n, least = spreadBy(n); for (let i = -40; i <= 40; i++) { const m = unit(n.map((x, k) => x + way[k] * i * 0.01)), h = spreadBy(m); if (h < least) { least = h; best = m; } } n = best; }
   const a = unit(cross(n, u)), e = cross(a, n), long = Math.max(...[a, e].map((way) => { const l = gaps.map((g) => dot(g.at, way)); return highest(l) - lowest(l); }));
   if (long < net.size * 0.35 || Math.sqrt(spreadBy(n)) > net.size * 0.05) return null;
-  const marks = gaps.map((g) => ({ x: dot(g.at, a), y: dot(g.at, e), off: dot(sub(g.at, mid), n), area: g.area / sum })), round = 2 * (net.size * 0.03) ** 2;
-  const off = (o) => { const x = dot(o, a), y = dot(o, e); let all = 0.0005, s = 0; for (const m of marks) { const w = m.area * Math.exp(-((x - m.x) ** 2 + (y - m.y) ** 2) / round); all += w; s += w * m.off; } return s / all; };
+  const marks = gaps.map((g) => ({ x: dot(g.at, a), y: dot(g.at, e), off: dot(sub(g.at, mid), n), area: g.area / sum })), round = 2 * (net.size * 0.03) ** 2, near = 2 * (net.size * 0.007) ** 2;
+  const broad = (x, y) => { let all = 0.0005, s = 0; for (const m of marks) { const w = m.area * Math.exp(-((x - m.x) ** 2 + (y - m.y) ** 2) / round); all += w; s += w * m.off; } return s / all; };
+  // Broadly it goes on into the stone. Where the crack itself is, closely: it is narrow, and a cut that left it and came back would leave a tooth each time
+  for (const m of marks) m.more = m.off - broad(m.x, m.y);
+  const off = (o) => { const x = dot(o, a), y = dot(o, e); let all = 0, s = 0, most = 0; for (const m of marks) { const h = ((x - m.x) ** 2 + (y - m.y) ** 2) / near; if (h > 12) continue; const w = Math.exp(-h); most = Math.max(most, w); all += w * m.area; s += w * m.area * m.more; } return broad(x, y) + (all > 0 ? s / all * most : 0); };
   return { n, d: dot(mid, n), off };
 }
 /** All pieces of a solid: [{ at, tris }], each closed, `cut` of a triangle saying through which other piece's side it was made. */
@@ -677,9 +680,9 @@ function rough(c, as, size, wide) {
       if (far < least) return;
       const v = tris[inside], [x, y, z] = v.map(flat), whole = side2(x, y, z), share = [side2(y, z, p) / whole, side2(z, x, p) / whole, side2(x, y, p) / whole], sum3 = (f) => [0, 1, 2].map((k) => share.reduce((s, e, n) => s + e * f(v[n])[k], 0));
       const q = sum3(qAt), real = c.back(q), off = sum3((n) => offOf(n)), place = real.map((e, k) => e + off[k]), deep = Math.min(1, far / wide / 1.6);
-      // stone: broad ledges that are calm in themselves, and only here and there a patch of small ones; split wood: fibres that stand up; torn wood: single ones that reach out
+      // stone: a wide bulge, broad ledges that are calm in themselves, and only here and there a patch of small ones; split wood: fibres that stand up; torn wood: single ones that reach out
       const a = place.map((e, k) => (k === c.axis ? e / 10 : e));
-      const high = wood ? (split ? 0.0030 * wavy(a.map((e) => e / 0.011), 5) : 0.35 * 0.03 * Math.max(0, wavy(a.map((e) => e / 0.012), 6))) : size * (0.034 * ledges(place.map((e) => e / size / 0.27), 1) + (0.002 + 0.014 * Math.min(1, Math.max(0, wavy(place.map((e) => e / size / 0.3), 3) * 2.2 - 0.5))) * ledges(place.map((e) => e / size / 0.06), 2));
+      const high = wood ? (split ? 0.0030 * wavy(a.map((e) => e / 0.011), 5) : 0.35 * 0.03 * Math.max(0, wavy(a.map((e) => e / 0.012), 6))) : size * (0.030 * wavy(place.map((e) => e / size / 0.42), 4) + 0.052 * ledges(place.map((e) => e / size / 0.19), 1) + (0.004 + 0.014 * Math.min(1, Math.max(0, wavy(place.map((e) => e / size / 0.3), 3) * 2.2 - 0.5))) * ledges(place.map((e) => e / size / 0.06), 2));
       const n = at.length, m = wood ? sum3(here) : metres(q);
       // never further from the flat face than a part of what it is from the rim: so it stays within the thing, whose skin begins there
       // Torn wood goes on behind its rim as it was torn there, or there would be a step at each tooth
