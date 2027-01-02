@@ -48,7 +48,7 @@ pub fn Unseen.hides(v: Unseen, at: Vec3, solids: [Solid]) -> bool { v.hides_on(a
 pub fn Unseen.hides_on<G: Ground>(v: Unseen, at: Vec3, solids: [Solid], land: G) -> bool { v.is_sound(at) && (!v.in_picture(at) || v.covered(at, solids, land)) }
 
 /// The nearest place out of sight, standing on a solid and clear of all of them. It looks along `yaw` from `from`, then ever further round to both
-/// sides, and along each way from `near` to `most` metres. `wants` has the last word: whether one can walk from there, or whether the place is free.
+/// sides, and along each way from `near` to `most` metres. `wants` says whether a place will do: whether one can walk from there, or whether it is free.
 /// None: everything in reach can be seen, or is no place to stand. Ask again in a later step.
 pub fn Unseen.place(v: Unseen, from: Vec3, yaw: f32, near: f32, most: f32, solids: [Solid], wants: (Vec3) -> bool) -> Option<Vec3> {
     v.place_on(from, yaw, near, most, solids, EmptyGround {}, wants)
@@ -64,19 +64,24 @@ pub fn Unseen.place_on<G: Ground>(v: Unseen, from: Vec3, yaw: f32, near: f32, mo
         // straight, one to the left, one to the right, two to the left ..
         let side: f32 = if k % 2 == 1 { 1.0 } else { -1.0 }
         let way = way_of(yaw + side * ((k + 1) / 2).to_f32() * std.f32.TAU / ALL_ROUND.to_f32(), 0.0)
+        // what can lie under or round a body on this way, and what can stand before one: a few of all the solids
+        let (end, wide) = (from.plus(way.times(most)), v.half + v.high + 1.0)
+        let close = solids_by(from, end, v.half + 0.1, solids)
+        let before = solids_over(v.eye.at, from, end, wide, solids)
         // The ground is followed from place to place, so that a hill or a flight of steps leads on and a roof doesn't.
         let floor = start
         let far = gap
         while far <= most {
             let over = vec3(from.x + way.x * far, floor + RISES, from.z + way.z * far)
             far += gap
-            let .Some(h) = meet_land(land, over, 0.0, DOWN, RISES + SINKS, solids, .None) else { continue }
+            let .Some(h) = meet_land(land, over, 0.0, DOWN, RISES + SINKS, close, .None) else { continue }
             // inside a wall or a house: on behind it, at the same height
             if h.far <= 0.0 { continue }
             floor = over.y - h.far
             if far - gap < near || h.normal.y < GROUND_NORMAL { continue }
             let at = vec3(over.x, floor, over.z)
-            if v.hides_on(at, solids, land) && v.fits(at, solids, land) && wants(at) { return .Some(at) }
+            // whether it is hidden takes longest, so that comes last
+            if v.fits(at, close, land) && wants(at) && v.hides_on(at, before, land) { return .Some(at) }
         }
     }
     .None
@@ -117,10 +122,47 @@ priv fn Unseen.covered<G: Ground>(v: Unseen, at: Vec3, solids: [Solid], land: G)
     let (wide, deep, tall) = (UP.cross(front).times(half * 2.0), front.times(half * -2.0), UP.times(high - LOWEST))
     let low = at.minus(wide.times(0.5)).minus(deep.times(0.5)).plus(UP.times(LOWEST))
     let top = low.plus(tall)
+    let all = solids_between(eye, at.plus(UP.times(high * 0.5)), (high * high * 0.25 + half * half * 2.0).sqrt(), solids)
     // the top first: the head is the last to go behind a wall or a hill
-    if eye.y > top.y && !pane_covered(eye, top, wide, deep, solids, land) { return false }
-    if eye.y < low.y && !pane_covered(eye, low, wide, deep, solids, land) { return false }
-    pane_covered(eye, low, wide, tall, solids, land)
+    if eye.y > top.y && !pane_covered(eye, top, wide, deep, all, land) { return false }
+    if eye.y < low.y && !pane_covered(eye, low, wide, deep, all, land) { return false }
+    pane_covered(eye, low, wide, tall, all, land)
+}
+/// The solids that can stand between the eye and a ball round the body. In a wood that is a handful, and only those are looked at closely.
+priv fn solids_between(eye: Vec3, middle: Vec3, radius: f32, solids: [Solid]) -> Vec<Solid> {
+    let all: Vec<Solid> = []
+    for s in solids {
+        let (low, high) = s.bounds()
+        if off_way(low.mix(high, 0.5), eye, middle) > low.far_from(high) * 0.5 + radius + ON_IT { continue }
+        all.push(s)
+    }
+    all
+}
+/// The solids no further than `radius` from a way, seen from above.
+priv fn solids_by(from: Vec3, to: Vec3, radius: f32, solids: [Solid]) -> Vec<Solid> {
+    let all: Vec<Solid> = []
+    for s in solids {
+        let (low, high) = s.bounds()
+        if off_way(low.mix(high, 0.5).level(), from.level(), to.level()) > low.level().far_from(high.level()) * 0.5 + radius + ON_IT { continue }
+        all.push(s)
+    }
+    all
+}
+/// The solids over the box round these three, seen from above, and `wide` metres round it.
+priv fn solids_over(a: Vec3, b: Vec3, c: Vec3, wide: f32, solids: [Solid]) -> Vec<Solid> {
+    let (x0, x1) = (a.x.min(b.x).min(c.x) - wide, a.x.max(b.x).max(c.x) + wide)
+    let (z0, z1) = (a.z.min(b.z).min(c.z) - wide, a.z.max(b.z).max(c.z) + wide)
+    let all: Vec<Solid> = []
+    for s in solids {
+        let (low, high) = s.bounds()
+        if high.x < x0 || low.x > x1 || high.z < z0 || low.z > z1 { continue }
+        all.push(s)
+    }
+    all
+}
+priv fn off_way(p: Vec3, a: Vec3, b: Vec3) -> f32 {
+    let way = b.minus(a)
+    p.far_from(a.plus(way.times((p.minus(a).dot(way) / way.dot(way).max(0.0001)).clamp(0.0, 1.0))))
 }
 /// The lowest point of a body that counts: a hair over the ground that it stands on.
 priv const LOWEST: f32 = 0.02
