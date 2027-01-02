@@ -39,6 +39,8 @@ export async function visit(folder, keys = [], later = [], alone = null) {
     page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) wrong('the page', m.text().split('\n')[0], 'Look at it with: orc see'); });
     page.on('pageerror', (e) => wrong('the page', e.message, 'Look at it with: orc see'));
     // A page that misses a part of itself loads once more by itself, and only then says so (web/begin.js).
+    let loads = 0;
+    page.on('request', (r) => { if (r.isNavigationRequest()) loads += 1; });
     const lost = lostBy(page), goes = (e) => { if (/Execution context was destroyed|navigat/i.test(e.message)) return 'goes'; throw e; };
     const began = performance.now(), play = async () => {
       const at = alone ? home : home + PLACE;
@@ -49,7 +51,7 @@ export async function visit(folder, keys = [], later = [], alone = null) {
       for (;;) {
         const why = await stopped().catch(goes);
         if (why === 'goes') { await wait(200); continue; }
-        if (why && lost.size && /didn’t load completely/.test(why)) { wrong('the page', `it didn't come whole, twice: ${didntCome(lost)}`, COME_AGAIN); return null; }
+        if (why && lost.size && /didn’t load completely/.test(why)) { wrong('the page', `it didn't come whole${loads > 1 ? ', twice' : ''}: ${didntCome(lost)}`, COME_AGAIN); return null; }
         if (why) { wrong('the page', `the game stops at once: ${why.replaceAll('\n', ' ')}`, 'Look at it with: orc see'); return null; }
         if (problems.length) { await wait(500); return null; }      // what is wrong seldom comes alone
         const drawn = await page.evaluate(() => { const c = document.querySelector('canvas'); return !!c && !document.querySelector('#loading') && (c.width > 300 || c.height > 150); }).catch(goes);
