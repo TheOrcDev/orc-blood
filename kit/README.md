@@ -16,7 +16,6 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `turn_to_eye.blood` | The turn that shows a thing's front to the camera | `kit.turn_to_eye(at, p.camera)` for a tree, `kit.turn_to_eye(at, p.camera, false)` for a name plate seen from above. Only for drawing. For a flat thing, `casts: false`. |
 | `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.first_where(level, 50.0, { (k, s) => s.surface.tag != 2 })`, `ray.all(level, 80.0)`, `ray.all_spans(level, 80.0)`, `ray.at_height(0.0)`, `ray.at_plane(point, normal)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)`, `ray.all_balls(0.1, level, 0.5)` |
 | `pose.blood` | Place and turn of a group, with no size | `kit.pose(at, turn)`, `here.point(local)`, `here.unpoint(world)`, `here.child(part)`, `a.mix(b, k)`. Write the parts once around their own middle and put the group wherever you want. |
-| `solid.blood`, `apart.blood` | Ball, block, cylinder and capsule, turned any way, and ramps; touching, distance, rays, and balls that fly | `coin.touches(hero.body())`, `kit.ray(eye, way).first(level, 50.0)`, `ray.all(level, 80.0)`, `ray.all_spans(level, 80.0)`, `ray.at_height(0.0)`, `ray.at_plane(point, normal)`, `kit.ray(shot, way).first_ball(0.1, level, 0.5)`, `ray.all_balls(0.1, level, 0.5)` |
 | `overlaps.blood` | All solids that a ball touches, and how far | `for o in kit.overlaps(bomb.at, 5.0, g.crates) { let much = 1.0 - (o.far / 5.0).clamp(0.0, 1.0) ; g.hurt(o.which, much * 80.0) }`. One pass through the list, for a bang or a few magnets. Walls don't shield: cast a `kit.ray` to `o.at`. |
 | `dungeon.blood` | Connected rooms, doors, corridors and spawn points from a seed | `let d = kit.dungeon(seed, kit.Plan {})`, `d.solids()`, `d.rooms[d.start].middle` |
 | `tile_fit.blood` | Which piece of a path fits its neighbours | `kit.tile_fit(ahead, right, back, left)`, `kit.TileForm`, `kit.TileFit`. Six models, one line. |
@@ -92,7 +91,6 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `mix_scene.blood` | Fade the four mix channels together | `kit.mix_fade(CALM)`, `g.mix.go(FIGHT, 45)`, `g.mix.step(mut s)` |
 | `heard.blood` | Sound through a wall or a partly open door | `kit.heard(ear, at, walls, open).from(kit.How { loud: 0.6 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.hsv(0.0, 1.0, 1.0)`, `c.hsv()`, `c.shifted(0.5)`. A coat: `let coat = kit.rgb(0xC03028)`, `coat.shifted(0.5)` another team, `coat.shifted(0.0, 0.6)` tired. `kit.dice(seed, "stones")`, `kit.pick(mut g.loot, [70, 28, 2])`, `kit.pick(mut g.words, [1, 1, 1, 1, 1, 1], g.said)`. Each use wants a `dice` with a name of its own. |
-| `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")`, `kit.pick(mut g.loot, [70, 28, 2])`, `kit.pick(mut g.words, [1, 1, 1, 1, 1, 1], g.said)`. Each use wants a `dice` with a name of its own. |
 | `gradient.blood` | A colour that changes in several stages | `kit.gradient([kit.ColorStop { at: 0.0, color: kit.rgb(0xFFF6D0) }, kit.ColorStop { at: 1.0, color: kit.rgb(0x401008).faded(0.0) }])`, `g.fire.at(age)` |
 | `breath.blood` | Sprint until out of breath, then recover | `kit.breath(10.0)`, `breath.step(wants_to_run)`, `breath.share()` |
 | `rail.blood` | Ladders, ropes and wires | `kit.Rail`, `kit.RailKind`, `kit.RailRider`, `kit.ladder`, `kit.rope`, `kit.rappel`, `kit.traverse_rail`, `kit.zipline`, `kit.rail_rider()`, `rider.grab_nearest`, `rider.active()`, `rider.rail_index()`, `rider.step`, `rider.release()` |
@@ -1671,10 +1669,25 @@ p.wreck(g.w)
 - **Saves:** `g.w.save(mut s, "wreck")` in `save`, `g.w.load(s, "wreck")` in `load`, after `start` has put the things up. What lay lies there again, what flew flies on. A thing is known again by its cut and its place, so new things and another order do no harm; one that was moved stands whole, and `w.missing` counts it. One that was cut anew with `orc crack` since is open where it was open, and what had fallen lies about where it lay, in the new pieces: its rules file keeps the earlier cuts for that, so leave it there when you cut anew. `load` is false only when the save itself is damaged. Whole things cost nothing, a broken one some 2 KB of the 200 that a save may have.
 - **Only what is closed can break.** `--close` shuts flat holes, such as an open bottom; `--thick 0.005` gives a sheet a back. A file of many solids is cut one by one, and those that touch hold together there.
 - At most 60 pieces a thing, and none ever gets smaller than it was prepared. Crumbs and dust are yours, from `news`. A thing is of one stuff: a door with iron bands is a door and bands.
-- The pieces know nothing of `kit.Solid` and the walker: he walks through what lies there. Put a solid where a whole thing stands, and take it away when it broke, `!w.whole(thing)`. A crack alone breaks nothing.
 - `w.piece(thing, piece, p.between)` says where the thing's own space went with one piece, for something that sticks to it.
 - **Shapes that the game makes itself** in place of a file: `w.kind(bits, .Own(5))`, and in `meshes` from number 5 on the whole thing, then its pieces in their order, all in the thing's own space. Fill `kit.Bits` in code for that, with `corners`, 32 of the real corners of each piece, or none and its boxes do.
 - For a new room begin a new `kit.wreck`: broken things keep their numbers for ever, and each piece in sight is drawn by itself. Some twenty broken things in one place are fine, two hundred aren't.
+
+### Through a broken wall
+
+Keep the number that `stand` gave the wall in `g.wall`. Leave the wall out of `g.level`, or its old box will still block the hole. Build the walker's list after `g.w.step()`.
+
+```blood
+let level = g.level.clone()
+for box in g.w.solids(g.wall) { level.push(box) }   // once for each thing in the way
+for box in g.w.lying() { level.push(box) }          // once for the whole wreck
+g.hero.step(want, jump, held, level)
+```
+
+- `solids` gives one box until the first crack, then one per piece still in place, in piece order. An unknown number gives none.
+- `lying` gives what came to rest, even a thing that fell whole, in order of things and pieces. Ask after each `w.step()` while things can move. A piece that wakes leaves the list, and whoever stood on it falls.
+- Neither gives what flies, what went to dust or a `w.block`. The heap's boxes turn with the pieces and can reach past the edge of a shard.
+- If the box under the walker goes away or changes number, set `g.hero.stands_on = .None` before the walker steps. Otherwise the box that took its number carries the walker along.
 
 ## Looking around during a shot
 
@@ -2066,7 +2079,7 @@ For a broad lamp say `fn soft_shadows() -> bool { true }` in `impl kit.Game` and
 
 **Sparks, smoke, dust, trails:** `p.burst`, `p.stream`, `p.trail`, `p.ring`, `p.motes`, and `p.debris` for thousands of tumbling pieces of one shape, all in `effects.blood`. They are worked out from an age or from `p.time` and a named seed, so there is nothing to keep, and the rules can't depend on them.
 
-**Smoke that takes light.** Say `fn lit_smoke() -> bool { true }` in `impl kit.Game`, and every `.Smoke` takes the colour of the lamps near it, most on the side towards them, and glows where it is thin before the sun or the moon. Give a fire its `p.lamp`; without one there is nothing to take. Walls don't keep a lamp's light from smoke.
+**Smoke that takes light.** Say `fn lit_smoke() -> bool { true }` in `impl kit.Game`, and every `.Smoke` takes the colour of the lamps near it, most on the side towards them, and glows where it is thin before the sun or the moon. Give a fire its `p.lamp`; without one there is nothing to take. Walls don't stop any of it: smoke behind one still takes a lamp's light, and its thin edges glow before a sun or a moon that the wall hides.
 
 **Wall mirrors.** With `fn wall_mirrors() -> bool { true }` in `impl kit.Game`, `p.mirror(kit.WallMirror { at: kit.vec3(0.0, 1.4, -3.95), crack: 0.7, crack_at: (0.3, 0.6) })` faces +z like a sign. Set `turn`, `wide` and `high` to fit the wall. `crack_at` runs from (0, 0) at the top left to (1, 1) at the bottom right. Set `tint`, `bright` and `rough` for dusty glass. Up to two visible mirrors within `reach` (18 m) reflect opaque things, figures and sky at half size, nearest first. Low detail shows the surroundings from the sky map. Mirrors leave out other mirrors, monitors, glass, water, pools, beams of light, signs, sparks and marks from `p.decal`. Only the members of a crowd nearest the player appear. Wet floors look dry. Edges can look stepped at half size. In first person the player needs a body in the picture to have a reflection. A part hidden with `hide_camera` is missing in the mirror, too. Surfaces look smoother in it. To prepare the shader before play, put a mirror in the first picture, even out of view.
 

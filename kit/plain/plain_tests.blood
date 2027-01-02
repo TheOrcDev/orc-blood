@@ -1509,6 +1509,14 @@ test "stars fade smoothly over 0..0.25 in sky and mirror shaders while keeping e
     }
     assert p.wrong.is_empty()
 }
+/// Each early end stands at the edge below which the sums after it are zero. Who moves an edge moves its early end as well.
+test "a nebula is left out only where it would add nothing" {
+    assert HEAVENS_WGSL.contains("let where_ = smoothstep(0.40, 0.68, ") && HEAVENS_WGSL.contains("if (where_ <= 0.0) { return sky * 0.6; }")
+    assert HEAVENS_WGSL.contains("if (gas <= 0.40) { return sky * 0.6; }")
+    assert HEAVENS_WGSL.contains("smoothstep(0.44, 0.84, gas)") && HEAVENS_WGSL.contains("* smoothstep(0.40, 0.66, gas)")
+    // what is left without it is what the whole sum has there
+    assert HEAVENS_WGSL.contains("return sky * 0.6 + (tint * cloud * 0.75 + hot * thread * thread * 2.2 + hot * pow(cloud, 4.0) * 1.2) * dust * where_ * much;")
+}
 
 priv fn last_number(t: kit.Thing) -> f32 { let b = std.bytes.Bytes.new() ; assert thing_bytes(mut b, t, kit.Vec3 {}) ; float(b.view_of(), 19) }
 test "sway goes above the look, and a thing without it is what it was" {
