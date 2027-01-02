@@ -96,6 +96,44 @@ for (const level of ['low', 'medium']) test(`on ${level} the card takes the shad
   assert.ok(joint > Math.min(...beside) * 0.9 && joint < Math.max(...beside) * 1.1, 'the joint of the wall shows');
 });
 
+// Boards that touch. Between them is a fine dark gap, because their edges are broken. If the light that reads the store takes those edges for whole, the
+// gap is filled: so low and medium are held against high, which works everything out in the picture itself.
+const BOARDS = GAME.replace(/ {8}p\.camera = [\s\S]*?\n {4}\}\n {4}fn numbers/, () => `        p.camera = kit.camera(kit.vec3(-0.18, 1.1, 0.8), kit.vec3(0.07, 1.05, 0.0), 40.0)
+        p.sun = kit.vec3(0.3, 0.6, 0.8)
+        p.clouds = 0.0
+        p.wear = .Some(kit.Wear { age: 0.9, rain: 0.8, touch: 0.5, damp: 0.8, knocks: 1.0 })
+        for i in 0..9u32 { p.add(kit.Thing { shape: .Box, at: kit.vec3(i.to_f32() * 0.14 - 0.56, 1.0, 0.0), size: kit.vec3(0.14, 1.0, 0.1), color: kit.rgb(0xB0A090), stuff: .Wood }) }
+    }
+    fn numbers`);
+test('on low and medium old boards that touch have the same dark gaps between them as on high', async (t) => {
+  assert.match(BOARDS, /0\.14 - 0\.56/);
+  const from = path.join(at, 'boards-from'), game = path.join(at, 'boards');
+  fs.mkdirSync(path.join(from, 'game'), { recursive: true });
+  for (const f of ['package.blood', 'web.blood']) fs.copyFileSync(path.join(REPO, 'kit/example/game', f), path.join(from, 'game', f));
+  fs.writeFileSync(path.join(from, 'game/game.blood'), BOARDS);
+  assemble(from, game, 'old-boards');
+  const pictures = {};
+  for (const level of ['high', 'medium', 'low']) {
+    const out = path.join(at, `boards-${level}.png`);
+    const { code, said } = await new Promise((done) => {
+      const c = spawn(process.execPath, [path.join(REPO, 'cli/orc.mjs'), 'see', '--at', '1', '--size', '960x540', '--level', level, '--no-words', '--out', out], { cwd: game }), said = [];
+      for (const s of [c.stdout, c.stderr]) s.on('data', (d) => said.push(d));
+      c.on('close', (code) => done({ code, said: Buffer.concat(said).toString() }));
+    });
+    assert.equal(code, 0, said);
+    pictures[level] = bright(out);
+  }
+  const { high } = pictures, filled = {};
+  for (const level of ['medium', 'low']) {
+    const p = pictures[level];
+    filled[level] = 0;
+    for (let y = 0; y < p.high; y++) for (let x = 0; x < p.wide; x++) if (p.at(x, y) - high.at(x, y) > 120) filled[level]++;
+  }
+  t.diagnostic(`points much lighter than on high, of ${high.wide * high.high}: medium ${filled.medium}, low ${filled.low}`);
+  // with whole edges in the light it was 2,100 to 4,000
+  for (const level of ['medium', 'low']) assert.ok(filled[level] < 1500, `${level}: ${filled[level]} points are much lighter than on high: gaps between boards are filled`);
+});
+
 test('on high, where the finest looks are, the card takes the shader too', async () => {
   const game = path.join(at, 'game');
   const { code, said } = await new Promise((done) => {
