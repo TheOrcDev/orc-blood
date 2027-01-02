@@ -281,7 +281,21 @@ test('after a lost card a save that crashes the game is still found out', async 
   } finally { await v.close(); }
 });
 
-test('no second card for the lower quality, and one that is lost while the game begins again: it never stays at the loading page', async () => {
+test('every phone makes only a few pipelines at once before the first picture, whichever WebGPU it has, and a computer as many as it likes', async () => {
+  const iPhone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1', mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15';
+  const android = 'Mozilla/5.0 (Linux; Android 16; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Mobile Safari/537.36', linux = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36';
+  for (const [ua, fingers, few] of [[iPhone, 5, true], [android, 5, true], [mac, 5, true], [mac, 0, false], [linux, 10, false]]) {
+    const v = await visit({ on: { newContext: (o) => browser.newContext({ ...o, userAgent: ua }) }, before: async (page) => {
+      await page.addInitScript((n) => { Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => n }); }, fingers);
+      await page.route('**/host.js', async (r) => { const a = await r.fetch(), text = await a.text(), at = 'async pipelineSoon(o) {'; assert.equal(text.split(at).length, 2); await r.fulfill({ response: a, body: text.replace(at, `${at} globalThis.places ??= this.places;`) }); });
+    } });
+    try {
+      await v.begun();
+      assert.equal(await v.page.evaluate(() => (window.places === Infinity ? 'all' : window.places)), few ? 4 : 'all', `${ua.slice(13, 40)}, ${fingers}`);
+    } finally { await v.close(); }
+  }
+});
+test('no second card for the lower quality, and one that is lost while the game begins or begins again: it never stays at the loading page', async () => {
   const short = await visit({ before: async (page) => { await cardsOf(page, [2, 3, 4, 5, 6]); await page.addInitScript(() => { const pop = GPUDevice.prototype.popErrorScope; GPUDevice.prototype.popErrorScope = async function own() { await pop.call(this); return new GPUOutOfMemoryError('out of space'); }; }); } });
   try {
     assert.ok(await until(short.stopped), 'it says so');
@@ -298,6 +312,51 @@ test('no second card for the lower quality, and one that is lost while the game 
     await v.begun();
     assert.equal(await v.stopped(), false);
   } finally { await v.close(); }
+  // Too little room while pipelines are made side by side, whether the card goes or says so itself: with the next one they are made one after the other.
+  for (const goes of [true, false]) {
+    const full = await visit({ before: async (page) => { await cardsOf(page); await page.addInitScript((goes) => {
+      const D = GPUDevice.prototype, pop = D.popErrorScope;
+      window.made = [];
+      for (const name of ['createRenderPipeline', 'createRenderPipelineAsync']) { const own = D[name]; D[name] = function made(d) { window.made.push(`${name} ${window.cards}`); if (goes && window.cards === 1) window.lose(); return own.call(this, d); }; }
+      if (!goes) D.popErrorScope = async function own() { const first = window.cards === 1, said = await pop.call(this); return first ? new GPUOutOfMemoryError('out of space') : said; };
+    }, goes); } });
+    try {
+      await full.begun();
+      assert.deepEqual([...new Set(await full.page.evaluate(() => window.made))], ['createRenderPipelineAsync 1', 'createRenderPipeline 2'], goes ? 'it goes' : 'it says so');
+    } finally { await full.close(); }
+  }
+});
+
+test('with less room for old surfaces the game begins once and never again, however often the card refuses, also after a lost card', async () => {
+  // `first`: how many beginnings have no room. From `window.full` on no other one has any, either.
+  const poor = (first, told) => async (page) => {
+    page.on('console', (m) => { const k = /Trying once (.*)\.$/.exec(m.text()); if (k) told.push(k[1]); });
+    await cardsOf(page);
+    await page.addInitScript((first) => {
+      const pop = GPUDevice.prototype.popErrorScope;
+      let begins = 0;
+      GPUDevice.prototype.popErrorScope = async function own() { const e = await pop.call(this); begins += 1; return window.full || begins <= first ? new GPUOutOfMemoryError('out of space') : e; };
+    }, first);
+  }, both = ['at low quality', 'with less room for old surfaces'], rest = () => new Promise((r) => { setTimeout(r, 2000); });
+  const never = [], v = await visit({ about: { store: true }, before: poor(99, never) });
+  try {
+    assert.ok(await until(v.stopped), 'it says so');
+    await rest();
+    assert.match(await v.page.locator('#stop').innerText(), /memory/i);
+    assert.equal(await v.page.evaluate(() => window.cards), 4, 'medium, medium with one pipeline after the other, low, low with less room, and then no more');
+    assert.deepEqual(never, both);
+  } finally { await v.close(); }
+  const once = [], w = await visit({ about: { store: true }, before: poor(3, once) });
+  try {
+    await w.begun();
+    assert.equal(await w.page.evaluate(() => window.cards), 4);
+    // It remembers that there is little room: on a new card it doesn't try the usual size first, and not the smaller one a second time.
+    await w.page.evaluate(() => { window.full = true; window.lose(); });
+    assert.ok(await until(w.stopped), 'it says so');
+    await rest();
+    assert.equal(await w.page.evaluate(() => window.cards), 5);
+    assert.deepEqual(once, both);
+  } finally { await w.close(); }
 });
 
 test('whoever makes the game reads at once why it crashed, and what fails before the first step isn\'t tried again', async () => {
@@ -375,4 +434,31 @@ test('a file that is gone after a new upload: the page loads itself anew once, a
     await two.begun();
     assert.deepEqual([n, said], [3, []]);
   } finally { await two.close(); }
+});
+
+test('a part of the page that doesn\'t come and a new upload together: the page loads itself anew twice at most, and then it stays', async () => {
+  const renamed = (t) => t.replace(/("game\.wasm":)(\d+)/, (_, a, n) => `${a}${+n + 1}`), NEVER = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+  // `parts`: the pages, counted from 1, that miss link.js. `old`: whoever loads the page gets the old one for ever, and only the look for a new upload sees that one.
+  for (const [what, parts, old, pages, says] of [
+    ['a part, then the upload', [1], false, 3, false],
+    ['a part, then the upload, then a part again', [1, 3], false, 3, true],
+    ['the upload, then a part', [2], false, 2, true],
+    ['a part, then the old page for ever', [1], true, 3, false],
+    ['a part that never comes', NEVER, false, 2, true],
+  ]) {
+    let here = 0;
+    const v = await visit({ files: (t) => t, before: async (page) => {
+      page.on('request', (r) => { if (r.isNavigationRequest()) here += 1; });
+      await page.route('**/link.js', (r) => (parts.includes(here) ? r.abort('connectionreset') : r.continue()));
+      await page.route('**/colours.txt', (r) => r.fulfill({ status: 404, body: '' }));
+      // The newest route counts, so this one stands in front of visit's own. The look for a new upload is no navigation.
+      await page.route('**/', async (r) => { const a = await r.fetch(), t = (await a.text()).replace('<meta name="orc-dev" content="1">', ''), first = here === 1 || (here === 2 && parts.includes(1)); await r.fulfill({ response: a, body: r.request().isNavigationRequest() && (old || first) ? t : renamed(t) }); });
+    } });
+    try {
+      if (says) assert.ok(await until(async () => await v.stopped().catch(() => false) && here === pages), `${what}: ${here} pages`); else assert.ok(await until(async () => here === pages && (await v.told())?.steps > 0), `${what}: ${here} pages`);
+      await new Promise((r) => { setTimeout(r, 1200); });
+      assert.equal(here, pages, what);
+      if (says) assert.match(await v.page.locator('#stop').innerText(), /didn’t load completely/, what); else assert.equal(await v.stopped(), false, what);
+    } finally { await v.close(); }
+  }
 });
