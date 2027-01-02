@@ -49,15 +49,16 @@ export function held(reader, things, kept) {
       for (let j = 0; j < many.get(f.skin); j++) {
         const joint = rows.subarray((f.first + j) * 12, (f.first + j + 1) * 12), up = sky(joint), was = by[j] ??= [];
         let known = false, sure = false;
-        for (const [place, before] of was) {
-          const here = times(joint, place);
+        for (const one of was) {
+          const here = times(joint, one.place);
           if (!here.every((x, i) => Math.abs(x - r[i]) < (i % 4 === 3 ? SAME : TURNED * Math.max(0.1, Math.hypot(r[i % 4], r[4 + i % 4], r[8 + i % 4]))))) continue;
           known = true;
-          if (tilted(before, up)) { sure = true; break; }
+          // proved once, it holds as long as it keeps that place
+          if (one.proved ||= tilted(one.up, up)) { sure = true; break; }
         }
         if (sure) { out.set(t.k, f.k); break; }
         const back = known ? null : undone(joint);
-        if (back) { was.push([times(back, r), up]); if (was.length > KEPT) was.shift(); }
+        if (back) { was.push({ place: times(back, r), up, proved: false }); if (was.length > KEPT) was.splice(Math.max(0, was.findIndex((x) => !x.proved)), 1); }
       }
     }
   }
