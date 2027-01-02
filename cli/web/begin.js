@@ -8,7 +8,7 @@ addEventListener('error', ({ target }) => {
   // A page that was loaded anew knows that itself, so nothing has to be written down. Where a browser doesn't tell, it isn't loaded again, or it could go round for ever.
   const how = performance.getEntriesByType('navigation')[0]?.type;
   if (!how || how === 'reload') { say(); return; }
-  setTimeout(() => fetch(location.href, { cache: 'no-store', signal: AbortSignal.timeout(9000) }).then((r) => (r.ok ? location.reload() : say()), say), 500);
+  setTimeout(() => fetch(location.href, { cache: 'no-store', signal: AbortSignal.timeout?.(9000) }).then((r) => (r.ok ? location.reload() : say()), say), 500);
 }, true);
 function say() {
   const stop = document.querySelector('#stop'), again = document.createElement('button');

@@ -103,6 +103,8 @@ test('a part of the page itself that doesn\'t come: the page is loaded once more
     }),
     // on a train: no network, and the game at 127.0.0.1 comes all the same
     one(['link.js'], 1, async (page, pages) => { assert.ok(await runs(page), 'no network is needed for this computer itself'); assert.equal(pages(), 2); }, (page) => page.addInitScript(() => Object.defineProperty(navigator, 'onLine', { value: false }))),
+    // an older browser that can't give a request an end by itself
+    one(['link.js'], 1, async (page, pages) => { assert.ok(await runs(page), 'it comes without that'); assert.equal(pages(), 2); }, (page) => page.addInitScript(() => { delete AbortSignal.timeout; })),
     // The line is gone, and the browser still says there is one: a page that is loaded anew would be gone altogether.
     one(['link.js'], 1, async (page, pages) => {
       assert.ok(await stops(page), 'it says so');
