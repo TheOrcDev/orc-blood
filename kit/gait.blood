@@ -1,0 +1,276 @@
+/// A walk for two legs. The path belongs to the game: give the next point,
+/// not a new body position. Once a step begins, even a stop lets it land.
+///
+///     let .Some(w) = kit.gait(at, yaw, 120.0, hills) else { ... }
+///     w.step(gate, 1.0, false, hills, [village])
+namespace kit
+
+/// A circle in x and z. The whole sole must miss it, not just the ankle.
+pub struct NoStep { pub name: str, pub at: Vec3, pub radius: f32 }
+
+@derive(Copy, Eq, Show)
+pub struct GaitLeg {
+    /// Middle of the underside. Local -z is the toe, +y the sole normal.
+    pub foot: Pose
+    pub down: bool = true
+    pub landed: bool = false
+    pub hip: Vec3 = Vec3 {}
+    pub knee: Vec3 = Vec3 {}
+    pub ankle: Vec3 = Vec3 {}
+}
+
+@derive(Copy, Eq, Show)
+priv struct GaitFollow {
+    x: Damp = damp(0.0), y: Damp = damp(0.0), z: Damp = damp(0.0)
+    yaw: Damp = damp(0.0), roll: Damp = damp(0.0)
+}
+
+@derive(Copy, Eq, Show)
+pub struct Gait {
+    pub left: GaitLeg
+    pub right: GaitLeg
+    pub hips: Pose = Pose {}
+    pub chest: Pose = Pose {}
+    /// No safe step, or a bad request. Try a different point or ground.
+    pub blocked: bool = false
+    priv leg: f32
+    priv period: f32
+    priv guide: Vec3
+    priv yaw: f32
+    priv next_left: bool = true
+    priv trailing: bool = false
+    priv from: Pose = Pose {}
+    priv to: Pose = Pose {}
+    priv goal: Vec3 = Vec3 {}
+    priv facing: f32 = 0.0
+    priv tick: u32 = 0
+    priv ticks: u32 = 0
+    priv bend: Damp = damp(0.0)
+    priv waist: GaitFollow = GaitFollow {}
+    priv shoulders: GaitFollow = GaitFollow {}
+}
+
+/// Hip to ankle, measured along both bones.
+pub fn Gait.leg_length(g: Gait) -> f32 { g.leg }
+/// Point on the path last reached, at the height of the last landing.
+pub fn Gait.at(g: Gait) -> Vec3 { g.guide }
+/// Steps of 1/60 second left, zero on contact. None without a plan.
+pub fn Gait.next_contact(g: Gait) -> Option<u32> {
+    if g.ticks == 0 { .None } else { .Some(g.ticks - g.tick) }
+}
+
+priv fn gait_hit<G: Ground>(at: Vec3, leg: f32, land: G) -> Option<Hit> {
+    on_ground_ray(land, ray(at.plus(UP.times(leg)), DOWN), 0.0, 2.0 * leg)
+}
+
+// A ridge between the probes counts too. With 0.015 leg spacing the furthest
+// point is 0.011 legs from a probe. Even at opposed 20 degree grades, that
+// misses less than 1% of the leg. In the air, gaps under the sole are fine.
+priv fn sole_lift<G: Ground>(sole: Pose, leg: f32, land: G, planting: bool) -> Option<f32> {
+    let lift = 0.0f32
+    let spacing = 0.015 * leg
+    for x in 0..9u32 {
+        for z in 0..17u32 {
+            let p = sole.point(vec3((x.to_f32() - 4.0) * spacing, 0.0, (z.to_f32() - 8.0) * spacing))
+            let .Some(h) = gait_hit(p, leg, land) else {
+                if planting { return .None }
+                continue
+            }
+            let dy = h.at.y - p.y
+            // A little room round cos(20 degrees) for rounded triangle normals.
+            if planting && (h.normal.y < 0.93968 || dy.abs() > 0.04 * leg) { return .None }
+            lift = lift.max(dy)
+        }
+    }
+    .Some(lift)
+}
+
+priv fn gait_clear(at: Vec3, leg: f32, avoid: [NoStep]) -> bool {
+    for place in avoid {
+        if !place.at.is_finite() || !place.radius.is_finite() || place.radius < 0.0 { return false }
+        if at.minus(place.at).level().length() <= place.radius + 0.135 * leg { return false }
+    }
+    true
+}
+
+// Search in a fixed order. A flatter sole can beat a nearer one. The guide
+// stays on the path so stepping round something doesn't steer the next step.
+priv fn foothold<G: Ground>(guide: Vec3, yaw: f32, sign: f32, leg: f32, support: Option<Vec3>, land: G, avoid: [NoStep]) -> Option<Pose> {
+    let side = RIGHT.turned(yaw).times(sign)
+    let ahead = AHEAD.turned(yaw)
+    let best: Option<Pose> = .None
+    let score = std.f32.INFINITY
+    for along in [0.0f32, -0.1, 0.1, -0.2, 0.2] {
+        for across in [0.0f32, 0.1, -0.1] {
+            let cost = along * along + across * across
+            if cost >= score { continue }
+            let at = guide.plus(side.times((0.17 + across) * leg)).plus(ahead.times(along * leg))
+            if !gait_clear(at, leg, avoid) { continue }
+            let .Some(h) = gait_hit(at, leg, land) else { continue }
+            let slope = (1.0 - h.normal.y).max(0.0)
+            if cost + slope >= score { continue }
+            let turn = turn_about(UP, yaw).then(turn_from_to(UP, h.normal))
+            let sole = pose(h.at, turn)
+            let .Some(lift) = sole_lift(sole, leg, land, true) else { continue }
+            sole.at.y += lift
+            if support is .Some(other) {
+                let d = sole.at.minus(other)
+                if d.dot(side) < 0.18 * leg || d.length() > 0.91 * leg || d.y.abs() > 0.34 * leg { continue }
+            }
+            let rank = cost + slope + 2.0 * lift / leg
+            if rank < score {
+                score = rank
+                best = .Some(sole)
+            }
+        }
+    }
+    best
+}
+
+/// Start within one leg of the surface. None if both soles cannot stand.
+pub fn gait<G: Ground>(at: Vec3, yaw: f32, height: f32, land: G, avoid: [NoStep] = []) -> Option<Gait> {
+    if !at.is_finite() || !yaw.is_finite() || !(height >= 0.1 && height <= 10000.0) { return .None }
+    let yaw = turn_between(0.0, yaw)
+    let leg = 0.56 * height
+    let .Some(left) = foothold(at, yaw, -1.0, leg, .None, land, avoid) else { return .None }
+    let .Some(right) = foothold(at, yaw, 1.0, leg, .Some(left.at), land, avoid) else { return .None }
+    let guide = vec3(at.x, (left.at.y + right.at.y) * 0.5, at.z)
+    // A pendulum's period, plus time to carry the load. Half a second at
+    // two metres and eight at 120, without a separate walk for giants.
+    let half = height * 0.5
+    let g = Gait {
+        leg, guide, yaw, period: 0.4 * half.sqrt() + 0.0817 * half
+        left: GaitLeg { foot: left }, right: GaitLeg { foot: right }
+    }
+    g.balance(0.0, land)
+    .Some(g)
+}
+
+priv fn Gait.plan<G: Ground>(mut g: Gait, point: Vec3, pace: f32, stop: bool, land: G, avoid: [NoStep]) {
+    let path = point.minus(g.guide).level()
+    let close = stop || path.length() < 0.001 * g.leg
+    if close && !g.trailing { return }
+    let facing = if close { g.yaw } else { turn_towards(g.yaw, yaw_of(path), degrees(30.0)) }
+    // On a sharp corner, turn on the spot first. Don't cross the legs.
+    let pivot = !close && turn_between(facing, yaw_of(path)).abs() > 0.001
+    let goal = if close || pivot { g.guide } else { g.guide.plus(path.at_most(g.leg / (0.56 * 3.0))) }
+    let sign = if g.next_left { -1.0f32 } else { 1.0 }
+    let stand = if g.next_left { g.right.foot } else { g.left.foot }
+    let .Some(to) = foothold(goal, facing, sign, g.leg, .Some(stand.at), land, avoid) else {
+        g.blocked = true
+        return
+    }
+    g.from = if g.next_left { g.left.foot } else { g.right.foot }
+    g.to = to
+    g.goal = vec3(goal.x, to.at.y, goal.z)
+    g.facing = facing
+    g.trailing = !close
+    let rate = if close { 1.0f32 } else { pace.clamp(0.1, 2.0) }
+    g.ticks = std.num.max(16u32, steps_of(g.period / rate))
+}
+
+// Leave both poses untouched while the weight crosses. Only write the
+// swinging foot, and copy its promised landing exactly on the final tick.
+priv fn Gait.swing<G: Ground>(mut g: Gait, land: G) {
+    let shift = g.ticks / 3
+    if g.tick <= shift { return }
+    let t = (g.tick - shift).to_f32() / (g.ticks - shift).to_f32()
+    let landed = g.tick == g.ticks
+    let foot = g.to
+    if !landed {
+        foot = g.from.mix(g.to, soft(0.0, 1.0, t))
+        foot.at.y += 0.16 * g.leg * (std.f32.PI * t).sin()
+        if sole_lift(foot, g.leg, land, false) is .Some(lift) { foot.at.y += lift }
+    }
+    let moved = GaitLeg { foot, down: landed, landed }
+    if g.next_left { g.left = moved } else { g.right = moved }
+}
+
+priv fn GaitFollow.follow(mut f: GaitFollow, target: Vec3, yaw: f32, roll: f32, pitch: f32, time: f32) -> Pose {
+    let at = vec3(f.x.step(target.x, time), f.y.step(target.y, time), f.z.step(target.z, time))
+    let facing = f.yaw.step(f.yaw.value + turn_between(f.yaw.value, yaw), time)
+    let lean = turn_about(AHEAD, f.roll.step(roll, time))
+    pose(at, turn_about(RIGHT, pitch).then(lean).then(turn_about(UP, facing)))
+}
+
+// Reserve a little bend even at full stretch. Lower the pelvis instead
+// of pulling either ankle out of its socket uphill.
+priv fn GaitLeg.ceiling(mut b: GaitLeg, hip: Vec3, leg: f32) -> f32 {
+    b.ankle = b.foot.point(UP.times(0.075 * leg))
+    let d = hip.minus(b.ankle).level()
+    b.ankle.y + (0.995 * leg * leg - d.dot(d)).max(0.0).sqrt()
+}
+
+priv fn GaitLeg.solve(mut b: GaitLeg, hip: Vec3, ahead: Vec3, leg: f32) {
+    b.hip = hip
+    let line = b.ankle.minus(hip)
+    let out = 0.5 * (leg * leg - line.dot(line)).max(0.0).sqrt()
+    // The forward half of the circle of possible knees, also through a turn.
+    b.knee = hip.mix(b.ankle, 0.5).plus(ahead.on_plane(line).unit_or(ahead).times(out))
+}
+
+priv fn Gait.balance<G: Ground>(mut g: Gait, time: f32, land: G) {
+    let (leg, bend) = (g.leg, g.bend.value)
+    let at = g.left.foot.at.mix(g.right.foot.at, 0.5)
+    let yaw = g.yaw
+    let roll = 0.0f32
+    if g.ticks > 0 {
+        let t = g.tick.to_f32() / g.ticks.to_f32()
+        let stand = if g.next_left { g.right.foot.at } else { g.left.foot.at }
+        // Follow the two footholds, never the foot in the air: its climb
+        // would lift the whole body and its backward reach would pull us back.
+        let across = soft(0.0, 0.23, t)
+        let onward = soft(0.33, 1.0, t)
+        let start = g.from.at.mix(stand, 0.5)
+        at = start.mix(stand, 0.84 * across).mix(stand.mix(g.to.at, 0.5), onward)
+        // The knee gives at impact. The chest follows the dip even after contact.
+        at.y -= leg * 0.026 * soft(0.78, 1.0, t)
+        yaw += (g.facing - g.yaw) * soft(0.0, 1.0, t)
+        roll = (if g.next_left { 0.055f32 } else { -0.055 }) * across * (1.0 - onward)
+    }
+    let ahead = AHEAD.turned(yaw)
+    if bend > 0.0 {
+        // Bring the hips over the bent knees, not straight down in a squat.
+        let knees = at.plus(ahead.times(0.47 * leg))
+        if gait_hit(knees, leg, land) is .Some(h) { knees.y = h.at.y }
+        at = at.mix(knees, bend)
+    }
+    at.y += (0.875 - 0.30 * bend) * leg
+    g.hips = g.waist.follow(at, yaw, roll, 0.0, time * 0.12)
+    let width = g.hips.turn.apply(RIGHT).times(0.14 * leg)
+    let left = g.left.ceiling(g.hips.at.minus(width), leg) + width.y
+    let right = g.right.ceiling(g.hips.at.plus(width), leg) - width.y
+    g.hips.at.y = g.hips.at.y.min(left).min(right)
+    let front = g.hips.turn.apply(AHEAD)
+    g.left.solve(g.hips.at.minus(width), front, leg)
+    g.right.solve(g.hips.at.plus(width), front, leg)
+    let high = g.hips.at.plus(UP.times(0.49 * leg))
+    g.chest = g.shoulders.follow(high, g.waist.yaw.value, g.waist.roll.value, -0.24 * bend, time * 0.18)
+}
+
+/// One 1/60 s step. Aim at a waypoint in world x,z. Pace is a multiple
+/// of the natural cadence (0 stops). Kneel after bringing both feet together.
+pub fn Gait.step<G: Ground>(mut g: Gait, point: Vec3, pace: f32, kneel: bool, land: G, avoid: [NoStep] = []) {
+    g.left.landed = false
+    g.right.landed = false
+    g.blocked = !point.is_finite() || !pace.is_finite() || pace < 0.0
+    if g.tick == g.ticks {
+        g.tick = 0
+        g.ticks = 0
+        if !g.blocked && g.bend.value < 0.001 { g.plan(point, pace, kneel || pace == 0.0, land, avoid) }
+    }
+    let time = g.period
+    if g.ticks > 0 {
+        time = g.ticks.to_f32() * STEP
+        g.tick += 1
+        g.swing(land)
+    }
+    let lower = kneel && !g.trailing && g.ticks == 0
+    let _ = g.bend.step(if lower { 1.0 } else { 0.0 }, g.period * 0.6)
+    g.balance(time, land)
+    if g.ticks > 0 && g.tick == g.ticks {
+        g.guide = g.goal
+        g.yaw = turn_between(0.0, g.facing)
+        g.next_left = !g.next_left
+    }
+}

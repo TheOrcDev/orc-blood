@@ -1,0 +1,14 @@
+# The same hills and pace, but different steps.
+wait 29
+expect walkers = 2
+expect small = 1
+expect large = 0
+wait 451
+expect large = 1
+expect small = 16
+expect blocked = false
+wait 8s
+expect large = 2
+expect small = 33
+expect hips.z < -40
+expect blocked = false
