@@ -112,7 +112,7 @@ export function commit(root, found, number) {
   } catch (e) {
     git('reset', '-q', was); fs.writeFileSync(file, before);
     // What a hook left behind beside the list isn't ours: say so, and leave it.
-    if (git('status', '--porcelain') !== left) throw new Stop(`${e.message} Something else lies in this folder now that wasn't there before, perhaps from a hook: look at \`git status\``);
+    if (git('status', '--porcelain') !== left) throw new Stop(`${e.message}. Something else lies in this folder now that wasn't there before, perhaps from a hook: look at \`git status\``);
     throw e;
   }
   return git('rev-parse', 'HEAD');
