@@ -43,6 +43,15 @@ test "unseen: a wall hides somebody, a low one or a narrow one doesn't, and neit
     assert view.hides(at, [plain_floor(), left, right]) && !view.hides(at, [plain_floor(), left]) && !view.hides(at, [plain_floor(), right])
 }
 
+test "unseen: a wall of many small blocks hides as one does, and one block out of it doesn't" {
+    let (view, wall) = (unseen(watching()), [plain_floor()].to_vec())
+    for i in 0..24u32 { for j in 0..16u32 { wall.push(block(vec3(i.to_f32() * 0.25 - 2.875, j.to_f32() * 0.25 + 0.125, -4.0), vec3(0.25, 0.25, 0.25))) } }
+    for k in 0..7u32 { assert view.hides(vec3(k.to_f32() * 0.3 - 0.9, 0.0, -6.0), wall) }
+    // a hole at the height of the chest: seen through it is the one behind it, and not the one beside it
+    for k in 0..wall.len() { if wall[k].middle.far_from(vec3(0.125, 1.375, -4.0)) < 0.01 { wall[k].middle.y = 40.0 } }
+    assert !view.hides(vec3(0.1, 0.0, -6.0), wall) && view.hides(vec3(-1.6, 0.0, -6.0), wall)
+}
+
 test "unseen: a taller one shows over the same wall" {
     let wall = [plain_floor(), block(vec3(0.0, 1.5, -4.0), vec3(12.0, 3.0, 0.2))]
     let at = vec3(0.0, 0.0, -6.0)
@@ -124,6 +133,58 @@ test "unseen: it begins at the ground under a jump, follows a hill, and stays of
     assert round.is_none()
     let wall = [ramp(vec3(0.0, 0.0, 9.0), vec3(0.0, 60.0, 39.0), 90.0, 1.0)]
     assert view.place(vec3(0.0, 0.0, 9.0), std.f32.PI, 2.0, 20.0, wall, { (at: Vec3) -> bool => at.z > 9.5 }).is_none()
+}
+
+/// A box of triangles that face outward.
+fn hollow_box(low: Vec3, high: Vec3) -> Option<MeshCollider> {
+    let m = Mesh.new()
+    m.join(0, 0, 0)
+    let size = high.minus(low)
+    let (x, y, z) = (vec3(size.x, 0.0, 0.0), vec3(0.0, size.y, 0.0), vec3(0.0, 0.0, size.z))
+    for (o, a, b) in [(low, x, z), (low.plus(y), z, x), (low, y, x), (low.plus(z), x, y), (low, z, y), (low.plus(x), y, z)] {
+        m.triangle(o, o.plus(a), o.plus(a).plus(b))
+        m.triangle(o, o.plus(a).plus(b), o.plus(b))
+    }
+    mesh_collider(m, Surface {})
+}
+
+test "unseen: nobody stands in a wall of the land, at the foot of a cliff, or inside a mesh" {
+    let view = unseen(watching())
+    // every ten centimetres, so that some place would be as near to the wall as can be
+    let heights: Vec<f32> = []
+    for r in 0..61u32 { for _ in 0..61u32 { heights.push(if r >= 50 { 3.0 } else { 0.0 }) } }
+    let .Some(cliff) = heightfield(vec3(-30.0, 0.0, -30.0), 1.0, 61, 61, heights, Surface {}) else { assert false ; return }
+    let .Some(thin) = hollow_box(vec3(-30.0, -1.0, 20.0), vec3(30.0, 5.0, 20.1)) else { assert false ; return }
+    let .Some(thick) = hollow_box(vec3(-30.0, -1.0, 20.0), vec3(30.0, 5.0, 24.0)) else { assert false ; return }
+    // one that begins over the knees
+    let .Some(shelf) = hollow_box(vec3(-30.0, 1.2, 20.0), vec3(30.0, 5.0, 24.0)) else { assert false ; return }
+    let near_ones = 0u32
+    for k in 0..8u32 {
+        let from = vec3(0.0, 0.0, k.to_f32() * 0.1)
+        assert view.place_on(from, std.f32.PI, 12.0, 28.0, [], cliff, { (at: Vec3) -> bool => at.x.abs() < 5.0 && at.z > 18.78 && at.z < 19.0 }).is_none()
+        for wall in [thin.clone(), thick.clone(), shelf.clone()] {
+            assert view.place_on(from, std.f32.PI, 12.0, 28.0, [plain_floor()], wall, { (at: Vec3) -> bool => at.x.abs() < 5.0 && at.z > 19.65 && at.z < 20.05 }).is_none()
+            if view.place_on(from, std.f32.PI, 12.0, 28.0, [plain_floor()], wall, { (at: Vec3) -> bool => at.x.abs() < 5.0 && at.z > 19.0 && at.z < 19.55 }).is_some() { near_ones += 1 }
+        }
+        for wall in [thick.clone(), shelf.clone()] { assert view.place_on(from, std.f32.PI, 12.0, 28.0, [plain_floor()], wall, { (at: Vec3) -> bool => at.x.abs() < 5.0 && at.z > 19.65 && at.z < 24.3 }).is_none() }
+    }
+    // and a little further off there is room
+    assert near_ones >= 9
+}
+
+test "unseen: the top of a crate or a table is no ground, a slope of any width is, and behind a crate it goes on" {
+    let view = unseen(watching())
+    for high in [0.25f32, 0.5, 0.95] {
+        let level = [plain_floor(), block(vec3(0.0, high * 0.5, 20.0), vec3(60.0, high, 6.0)), block(vec3(0.0, high, 21.0), vec3(60.0, high * 2.0, 2.0))]
+        assert view.place(Vec3 {}, std.f32.PI, 12.0, 28.0, level, { (at: Vec3) -> bool => at.y > 0.01 }).is_none()
+        assert match view.place(Vec3 {}, std.f32.PI, 24.0, 28.0, level, anywhere) { .Some(at) => at.y.abs() < 0.001 && at.z > 23.4, .None => false }
+    }
+    // 40 degrees, for a man, a bear and a giant
+    let hill = [plain_floor(), ramp(vec3(0.0, 0.0, 12.0), vec3(0.0, 33.56, 52.0), 60.0, 1.0)]
+    for (high, half) in [(1.8f32, 0.4f32), (2.4, 0.9), (6.0, 2.0)] {
+        let up = unseen(watching(), high, half).place(Vec3 {}, std.f32.PI, 34.0, 40.0, hill, { (at: Vec3) -> bool => at.x.abs() < 2.0 })
+        assert match up { .Some(at) => (at.y - (at.z - 12.0) * 0.839).abs() < 0.01, .None => false }
+    }
 }
 
 test "unseen: hills hide and carry, as blocks do" {

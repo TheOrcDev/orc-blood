@@ -526,14 +526,14 @@ if g.round.goal() is .Some(goal) {
 **Somebody comes or goes, and nobody sees it:** who appears in the open looks like a mistake. In the game's `step`, after the camera's own, `kit.Unseen` says whether a place shows, and finds one that doesn't:
 
 ```blood
-let view = kit.unseen(g.eye.seen(1.0))                     // for somebody 1.8 m high. A bear: kit.unseen(g.eye.seen(1.0), 2.4, 0.9)
-if view.hides(g.deer.at, g.level) { g.deer_here = false }
+let (was, view) = (kit.unseen(g.eye.seen(0.0)), kit.unseen(g.eye.seen(1.0)))    // for somebody 1.8 m high. A bear: kit.unseen(g.eye.seen(1.0), 2.4, 0.9)
+if was.hides(g.deer.at, g.level) && view.hides(g.deer.at, g.level) { g.deer_here = false }
 let ways = g.ways                                          // after lead_to(g.hero.at)
 let come = view.place(g.hero.at, g.eye.yaw + std.f32.PI, 12.0, 40.0, g.level, { (at: kit.Vec3) -> bool => ways.far(at).is_some() })
-if come is .Some(at) { g.pack.push(kit.walker(at)) }
+if come is .Some(at) { if was.hides(at, g.level) { g.pack.push(kit.walker(at)) } }
 ```
 
-It counts every shape of screen at once, for the rules never learn which one the player has. Solids hide somebody too, but only if nothing of them shows: leave windows and fences out of the list. Where two solids hide somebody together, a gap of up to 4 cm between them may go unnoticed. `place` looks along the yaw first and then further round to both sides, from 12 to 40 metres away here. It gives a place on the ground with room to stand. The last part is the game's own word: here, whether one can walk from there. In the open with a camera high above there may be none, so ask again some steps later and not in every step. With hills use `hides_on` and `place_on`. Leave somebody time to walk in: who comes from just beside the picture is there at once. To find nothing takes longest, with 300 solids in reach up to a few milliseconds: then ask again half a second later, not in every step.
+It asks for the camera before this step and the one after it, for the pictures between two steps are drawn from between them: with one alone somebody can pop up while the player turns fast. It counts every shape of screen at once, for the rules never learn which one the player has. Solids hide somebody too, but only if nothing of them shows: leave windows and fences out of the list. Where two solids hide somebody together, a gap of up to 4 cm between them may go unnoticed, for somebody over 2.5 m high up to a sixty-fourth of that. Hills and meshes of triangles are looked at every 20 cm, so a slit in a mesh can go unnoticed up to there. `place` looks along the yaw first and then further round to both sides, from 12 to 40 metres away here. It gives a place on the ground with room to stand. What a walker of that size can't walk up is no ground: no crate, no table, no roof, and no platform that only a jump leads to. The last part is the game's own word: here, whether one can walk from there. In the open with a camera high above there may be none, so ask again some steps later and not in every step. With hills use `hides_on` and `place_on`. Leave somebody time to walk in: who comes from just beside the picture is there at once. To find nothing takes long, with 300 solids in reach up to a few milliseconds: then ask again half a second later, not in every step. So does somebody behind a wall of many small blocks, 0.3 milliseconds for blocks of a metre and 5 for blocks of 25 cm. Give it one large solid for the whole wall.
 
 ## Changing posture
 
