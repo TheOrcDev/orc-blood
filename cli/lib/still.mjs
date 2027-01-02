@@ -195,10 +195,10 @@ export function misplaced({ joints, outside, loose, hole = 0, askew = 0 }, pictu
   // a line that lies outside with all its joints is a wrong sign or a mistyped number: then the line has the name to look for. Hips, chest and head belong to back and neck under other names
   const lineOf = (name) => name.replace(/\.(?:blade|upper|lower|heel|foot|hand|\d+)$/, ''), whole = new Set(joints.map((j) => lineOf(j.name)).filter((l, i, all) => all.indexOf(l) !== i && l !== 'back' && l !== 'neck' && joints.every((j) => lineOf(j.name) !== l || outside.includes(j.name))));
   const names = [...new Set(outside.map((name) => (whole.has(lineOf(name)) ? `all of ${lineOf(name)}` : name)))];
-  if (askew === 1) return { problem: { what: 'its lines lie across the body: the body is longer from side to side than from front to back, its head rises at one side, and the four feet stand wider apart than one behind the other', fix: `Look at ${picture}. Say in fn still where its front looks in the file, take all points out, and orc looks for them again.` }, hints: [] };
   const hints = [], n = outside.length, few = names.slice(0, 6).join(', ') + (names.length > 6 ? ` and ${names.length - 6} more` : '');
   if (n * 2 > joints.length) return { problem: { what: `${n} of its ${joints.length} joints lie outside the body: ${few}`, fix: `Look at ${picture}. If they all lie to one side or too near together, faces or tall in still is wrong, or has changed since: the points are metres after both.` }, hints };
   if (n) hints.push({ what: `outside the body ${n === 1 ? 'lies' : 'lie'} ${few}`, fix: `Move ${n === 1 ? 'that point' : 'those points'} into its middle, see ${picture}: a joint outside bends the skin from afar.` });
+  if (askew === 1) hints.push({ what: 'its lines lie across the body: the body is longer from side to side than from front to back, its head rises at one side, and the four feet stand wider apart than one behind the other', fix: `Look at ${picture}. If its front looks to the side there, say in fn still where it looks in the file, take all points out, and orc looks for them again. If it is built that wide, all is well.` });
   if (askew === 2) hints.push({ what: 'its head seems to be where the lines have the tail', fix: `Look at ${picture}. If it goes backwards, turn faces in fn still round, take all points out, and orc looks for them again.` });
   if (hole > 0) hints.push({ what: `its skin has a hole, and only cells ${+(hole * 100).toPrecision(2)} cm wide close it`, fix: 'Parts that lie nearer together than that may take skin from each other: look at the sheet. If they do, close the hole in the program that made the model, or give the lines there their thick.' });
   if (hole < 0) hints.push({ what: 'its skin stands wide open, so orc can\'t tell its inside from its outside', fix: 'Each place goes with the joint nearest to it, also across a gap between two limbs: look at the sheet. A closed skin does better.' });
@@ -220,8 +220,8 @@ export function putUp({ quarter, size, lift, joints }, { lo, hi }) {
 export const GATE = '// Not looked at yet: orc found these points by itself. Take this line out when the picture shows each of them where the animal bends.';
 /** The line for a front that the shape doesn't show. */
 export const UNSURE = '// orc can\'t tell where its front is, so faces is a guess: nothing rises above the back at one end only, or it is as wide as it is long. If the picture shows it otherwise, write faces yourself, take all points out and run orc move again.';
-/** Whether that line still stands at the top. */
-export const unseen = (text) => text.trimStart().startsWith('// Not looked at yet');
+/** Whether that line still stands anywhere in the file: a licence or a note above it opens nothing. */
+export const unseen = (text) => /^\s*\/\/ Not looked at yet/m.test(text);
 
 /** Where the front of a file looks that needs so many quarter turns. */
 export const facesOf = (quarter) => ['+z', '-x', '-z', '+x'][quarter % 4];

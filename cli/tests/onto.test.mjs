@@ -348,6 +348,35 @@ function beastGlb() {
   for (const list of [places, normals]) for (let i = 0; i < list.length; i += 3) [list[i], list[i + 2]] = [list[i + 2], -list[i]];
   return stillGlb(places, normals, corners);
 }
+/** A low machine on four legs that looks to +z: 1.8 m wide, 0.7 m long, with a mast at its left. All of boxes. */
+function machineGlb() {
+  const places = [], normals = [], corners = [];
+  const box = (middle, half) => {
+    for (const [a, b, c] of [[0, 1, 2], [1, 2, 0], [2, 0, 1]]) for (const side of [1, -1]) {
+      const first = places.length / 3;
+      for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const p = [...middle], n = [0, 0, 0]; p[a] += side * half[a]; p[b] += u * half[b]; p[c] += v * half[c]; n[a] = side; places.push(...p); normals.push(...n); }
+      corners.push(...[0, 1, 2, 0, 2, 3].map((_, i, all) => first + (side > 0 ? all[i] : all[i - i % 3 + 2 - i % 3])));
+    }
+  };
+  box([0, 0.75, 0], [0.9, 0.12, 0.35]); box([0.7, 1.15, 0], [0.1, 0.35, 0.1]);
+  for (const x of [0.75, -0.75]) for (const z of [0.25, -0.25]) box([x, 0.35, z], [0.06, 0.35, 0.06]);
+  return stillGlb(places, normals, corners);
+}
+const MACHINE = `namespace models
+@derive(Copy)
+pub struct Machine {}
+impl carve.Moves for Machine {
+    fn still(f: Self) -> carve.Still { carve.Still { tall: 1.5 } }
+    fn figure(f: Self) -> Option<carve.Figure> { .Some(carve.Figure {
+        lines: [
+            carve.Line { name: "back", does: .Back, points: [(0.0, 0.75, -0.25), (0.0, 0.75, 0.0), (0.0, 0.75, 0.25)] },
+            carve.Line { name: "hind", does: .Leg, both: true, points: [(0.75, 0.70, -0.25), (0.75, 0.38, -0.22), (0.75, 0.04, -0.25)] },
+            carve.Line { name: "front", does: .Leg, both: true, points: [(0.75, 0.70, 0.25), (0.75, 0.38, 0.28), (0.75, 0.04, 0.25)] },
+        ],
+        moves: [.Go("Walk", .Walk, 0.6)],
+    }) }
+}
+`;
 const WORM = (name, faces) => `namespace models
 @derive(Copy)
 pub struct ${name[0].toUpperCase()}${name.slice(1)} {}
@@ -373,6 +402,8 @@ const g = game(({ write }) => {
   write('raw/broken.glb', Buffer.from('not a glb at all'));
   write('raw/worm.glb', wormGlb());
   write('raw/beast.glb', beastGlb());
+  write('raw/machine.glb', machineGlb());
+  write('models/machine.blood', MACHINE);
   for (const [name, faces] of [['worm', '+x'], ['lostworm', '+z']]) write(`models/${name}.blood`, WORM(name, faces));
   write('models/bareworm.blood', 'namespace models\n@derive(Copy)\npub struct Bareworm {}\nimpl carve.Moves for Bareworm {\n    fn still(f: Self) -> carve.Still { carve.Still { tall: 0.1, faces: "+x" } }\n}\n');
 });
@@ -443,11 +474,13 @@ test('a still animal on four legs: orc finds its joints, writes them down once, 
   assert.doesNotMatch(written, /is a guess/);
   assert.deepEqual([...written.matchAll(/name: "([^"]+)", does: \.(\w+)/g)].map((m) => `${m[1]} ${m[2]}`), ['back Back', 'neck Neck', 'hind.L Leg', 'hind.R Leg', 'front.L Leg', 'front.R Leg', 'tail Follow']);
 
-  // as orc wrote it the figure is refused, and the file stays as it is
+  // as orc wrote it the figure is refused, and the file stays as it is; a line of one's own above orc's opens nothing
+  const noted = `// made for our farm\n${written}`;
+  fs.writeFileSync(g.file('models/beast.blood'), noted);
   ({ code, json } = await run());
   assert.equal(code, 1, JSON.stringify(json));
   assert.ok(says(json, /models\/beast\.blood/, /nobody has looked at its points yet/), JSON.stringify(json));
-  assert.equal(lines(), written);
+  assert.equal(lines(), noted);
   assert.ok(!fs.existsSync(g.file('assets/beast.glb')));
 
   fs.writeFileSync(g.file('models/beast.blood'), written.slice(written.indexOf('\n') + 1));
@@ -455,6 +488,14 @@ test('a still animal on four legs: orc finds its joints, writes them down once, 
   assert.equal(code, 0, JSON.stringify(json));
   assert.deepEqual(Object.keys(json.moves), ['Walk']);
   assert.ok(!(json.hints ?? []).some((h) => /outside the body/.test(h.what)), JSON.stringify(json.hints));
+});
+
+test('a machine that is wider than long walks, and orc only names that its lines seem to lie across it', { skip }, async () => {
+  const { code, json } = await g.orc('move', 'machine', '--onto', 'raw/machine.glb', '--json');
+  assert.equal(code, 0, JSON.stringify(json));
+  assert.deepEqual(Object.keys(json.moves), ['Walk']);
+  assert.ok(json.hints.some((h) => /lie across the body/.test(h.what)), JSON.stringify(json.hints));
+  assert.ok(fs.existsSync(g.file('assets/machine.glb')));
 });
 
 test('never overwrites the source file, non-ours targets, or follows symlinks out of the game folder', async () => {

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { numbers, readGlb } from '../lib/glb.mjs';
 import { applyMoves, readSkeleton } from '../lib/skeleton.mjs';
 import { gridStep, pointsList, pointsPicture } from '../lib/points.mjs';
-import { UNSURE, asJoints, decodeStill, dressed, encodeSkin, figureText, inOrder, misplaced, putUp, standing } from '../lib/still.mjs';
+import { GATE, UNSURE, asJoints, decodeStill, dressed, encodeSkin, figureText, inOrder, misplaced, putUp, standing, unseen } from '../lib/still.mjs';
 import { makeGlb } from './skeleton.test.mjs';
 
 const POST = [0, 0, 0, 1, 0, 0, 0, 2, 0, 1, 2, 0], TRIANGLES = [0, 1, 2, 2, 1, 3];
@@ -227,14 +227,21 @@ test('a figure without lines yet comes back with how it was put up, and with the
   assert.match(putUp(it, { lo: [0, 0, 0], hi: [2, 1, 1] }), /from \+x to \+z, made 0\.5 times as large.*now 0\.5 m wide, 0\.5 m high, 1 m long$/);
 });
 
-test('lines across the body are refused, lines the wrong way round are named, and a guessed front is called a guess', () => {
+test('lines across the body are named and refuse nothing, lines the wrong way round are named, and a guessed front is called a guess', () => {
   const said = (askew) => misplaced(decodeStill(answer({ corners: 4, askew }), 4), 'points.png');
   assert.equal(said(0).problem, undefined);
-  assert.match(said(1).problem.what, /lie across the body/);
+  assert.equal(said(1).problem, undefined);
+  assert.ok(said(1).hints.some((h) => /lie across the body/.test(h.what)));
   assert.equal(said(2).problem, undefined);
   assert.ok(said(2).hints.some((h) => /head seems to be where the lines have the tail/.test(h.what)));
   assert.ok(figureText('Cow', 1.4, [], '+z', false).includes(UNSURE));
   assert.ok(!figureText('Cow', 1.4, []).includes(UNSURE));
+});
+
+test('a figure that nobody has looked at stays locked, whatever stands above that line', () => {
+  const written = figureText('Cow', 1.4, [{ name: 'back', does: 'Back', points: [[0, 1, -0.4], [0, 1, 0.4]].map((at) => ({ at })) }]), open = written.replace(`${GATE}\n`, '');
+  assert.ok(unseen(written) && unseen(`// made for our farm, MIT\n\n${written}`) && unseen(`\r\n  ${written}`) && unseen(written.replaceAll('\n', '\r\n')));
+  assert.ok(!unseen(open) && !unseen(`${open}// the first line said "// Not looked at yet"\n`));
 });
 
 test('the file of an animal on hooves says so, and no other one does', () => {

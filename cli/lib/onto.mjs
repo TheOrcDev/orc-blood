@@ -250,7 +250,7 @@ export async function moveOnto(argv) {
             const found = figureText(structOf(name), tall * it.size, it.lines, faces, true, it.hoofed).split('\n').filter((l) => l.includes('carve.Line {') || l.includes(HOOFED)).map((l) => l.trim());
             if (!grid) return { problems: [{ where: `models/${name}.blood`, what: 'its figure has no lines yet, so nothing has moved. orc has found these by itself', fix: `${look} ${it.turn ? `Its front seems to look to ${faces} in the file, and the points are only right with faces: "${faces}" in fn still. ` : ''}Then write them into fn figure. engine/docs/models.md shows how.` }], points: seen.file, guessed, found, lines: [...lines, ...found] };
             writeFigure(game, name, figureText(structOf(name), tall, it.lines, faces, it.sure, it.hoofed));
-            return { problems: [{ where: `models/${name}.blood`, what: 'there was no such file: orc has written it, with the joints that it found. Nothing has moved yet', fix: `${look} Mend them in the file, take its first line out and run this again.` }], points: seen.file, guessed, lines };
+            return { problems: [{ where: `models/${name}.blood`, what: 'there was no such file: orc has written it, with the joints that it found. Nothing has moved yet', fix: `${look} Mend them in the file, take the line "// Not looked at yet" out and run this again.` }], points: seen.file, guessed, lines };
           }
           if (grid) return { ...grid, lines: [...grid.lines, it.legs ? `orc looked for the joints itself and gave up: it counts ${it.legs} ${it.legs === 1 ? 'piece that stands' : 'pieces that stand'} on the floor, and it knows only bodies on four legs, two on each side` : 'orc looked for the joints itself and found nothing that stands on legs'] };
           if (!it.joints.length) {
@@ -264,7 +264,7 @@ export async function moveOnto(argv) {
           put = [putUp(it, skin.box), ...whole.told, `its joints over a grid with a line every ${seen.step} m: ${seen.file}`, ...pointsList(it.joints)];
           const amiss = misplaced(it, seen.file), here = (x) => ({ where: `models/${name}.blood`, ...x });
           if (amiss.problem) return { problems: [here(amiss.problem)], points: seen.file, lines: put };
-          if (unseen(sources.find(([where]) => where === `models/${name}.blood`)[1])) return { problems: [here({ what: 'its first line says that nobody has looked at its points yet, so nothing has moved', fix: `Look at ${seen.file}. If each point sits where the animal bends, take that line out and run this again.` })], points: seen.file, lines: put };
+          if (unseen(sources.find(([where]) => where === `models/${name}.blood`)[1])) return { problems: [here({ what: 'the line "// Not looked at yet" stands in it: nobody has looked at its points yet, so nothing has moved', fix: `Look at ${seen.file}. If each point sits where the animal bends, take that line out and run this again.` })], points: seen.file, lines: put };
           worn = amiss.hints.map(here);
         }
         glb = applyMoves(skeleton, told);
