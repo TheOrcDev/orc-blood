@@ -1,0 +1,195 @@
+/// Places that the picture doesn't show, for whoever comes, goes or is put elsewhere: nobody pops up before the player's eyes.
+///
+///     let view = kit.unseen(g.eye.seen(1.0))                  // in `step`, after the camera's own: for somebody 1.8 m high
+///     if view.hides(g.deer.at, g.level) { .. }                // nobody sees it go
+///     // behind the hero first, then ever further round to both sides, 12 to 40 m away, where the crowd knows a way from
+///     let come = view.place(g.hero.at, g.eye.yaw + 3.14, 12.0, 40.0, g.level, { (at: kit.Vec3) -> bool => g.ways.far(at).is_some() })
+///     if come is .Some(at) { g.wolves.push(kit.walker(at)) }
+///
+/// The rules never learn how wide the screen is, or a kept play would go another way on another one. So every shape counts at once, from an
+/// upright phone to a screen 3.6 times as wide as high.
+namespace kit
+
+/// The widest picture it counts with: width / height.
+priv const WIDEST: f32 = 3.6
+/// Where several solids hide somebody together, a gap between them may be this wide and go unnoticed, metres. Hills have no such gaps: there it is
+/// how finely they are looked at.
+priv const PEEP: f32 = 0.04
+priv const HILLS: f32 = 0.2
+/// How far the ground may rise or fall from one place it tries to the next, metres.
+priv const RISES: f32 = 1.0
+priv const SINKS: f32 = 2.0
+/// So much over the ground a body begins when it is asked whether it has room: steps and slopes lie lower.
+priv const OVER_GROUND: f32 = 0.3
+/// So deep under `from` the ground is looked for, metres.
+priv const DROP: f32 = 30.0
+/// So many ways round `from` are tried, and at most so many places along each.
+priv const ALL_ROUND: u32 = 16
+priv const PLACES: u32 = 128
+
+@derive(Copy, Eq, Show)
+pub struct Unseen {
+    /// Who is to be hidden: how high, and half as wide as what, metres.
+    pub high: f32 = 1.8
+    pub half: f32 = 0.4
+    /// So near the edge of the picture still counts as in it, metres: for a long shadow, a spear, and the way the camera goes until the next step.
+    pub room: f32 = 1.0
+    priv eye: Camera
+}
+
+/// What this camera can show. For somebody of another size: `kit.unseen(camera, 3.4, 1.2)`. A second camera in the same picture needs one of its own.
+pub fn unseen(camera: Camera, high: f32 = 1.8, half: f32 = 0.4) -> Unseen { Unseen { high, half, eye: camera } }
+
+/// Whether nothing of somebody whose feet are at `at` shows, on any screen: outside the picture, or behind solids. Leave out of the list what one
+/// looks through: glass, a fence, a house that opens for the camera. A solid that the camera is inside of hides nothing.
+pub fn Unseen.hides(v: Unseen, at: Vec3, solids: [Solid]) -> bool { v.hides_on(at, solids, EmptyGround {}) }
+
+/// As hides, and hills or a mesh of triangles hide as well.
+pub fn Unseen.hides_on<G: Ground>(v: Unseen, at: Vec3, solids: [Solid], land: G) -> bool { v.is_sound(at) && (!v.in_picture(at) || v.covered(at, solids, land)) }
+
+/// The nearest place out of sight, standing on a solid and clear of all of them. It looks along `yaw` from `from`, then ever further round to both
+/// sides, and along each way from `near` to `most` metres. `wants` has the last word: whether one can walk from there, or whether the place is free.
+/// None: everything in reach can be seen, or is no place to stand. Ask again in a later step.
+pub fn Unseen.place(v: Unseen, from: Vec3, yaw: f32, near: f32, most: f32, solids: [Solid], wants: (Vec3) -> bool) -> Option<Vec3> {
+    v.place_on(from, yaw, near, most, solids, EmptyGround {}, wants)
+}
+
+/// As place, with hills or a mesh of triangles to stand on and to hide behind.
+pub fn Unseen.place_on<G: Ground>(v: Unseen, from: Vec3, yaw: f32, near: f32, most: f32, solids: [Solid], land: G, wants: (Vec3) -> bool) -> Option<Vec3> {
+    if !v.is_sound(from) || !yaw.is_finite() || !near.is_finite() || !most.is_finite() { return .None }
+    let gap = (v.half * 2.0).clamp(0.5, 2.0).max(most / PLACES.to_f32())
+    // somebody in the middle of a jump begins at the ground under them
+    let start = if meet_land(land, from.plus(UP.times(OVER_GROUND)), 0.0, DOWN, DROP, solids, .None) is .Some(h) { from.y + OVER_GROUND - h.far } else { from.y }
+    for k in 0..ALL_ROUND {
+        // straight, one to the left, one to the right, two to the left ..
+        let side: f32 = if k % 2 == 1 { 1.0 } else { -1.0 }
+        let way = way_of(yaw + side * ((k + 1) / 2).to_f32() * std.f32.TAU / ALL_ROUND.to_f32(), 0.0)
+        // The ground is followed from place to place, so that a hill or a flight of steps leads on and a roof doesn't.
+        let floor = start
+        let far = gap
+        while far <= most {
+            let over = vec3(from.x + way.x * far, floor + RISES, from.z + way.z * far)
+            far += gap
+            let .Some(h) = meet_land(land, over, 0.0, DOWN, RISES + SINKS, solids, .None) else { continue }
+            // inside a wall or a house: on behind it, at the same height
+            if h.far <= 0.0 { continue }
+            floor = over.y - h.far
+            if far - gap < near || h.normal.y < GROUND_NORMAL { continue }
+            let at = vec3(over.x, floor, over.z)
+            if v.hides_on(at, solids, land) && v.fits(at, solids, land) && wants(at) { return .Some(at) }
+        }
+    }
+    .None
+}
+
+priv fn Unseen.is_sound(v: Unseen, at: Vec3) -> bool {
+    let c = v.eye
+    at.is_finite() && v.high.is_finite() && v.high >= 0.0 && v.half.is_finite() && v.half >= 0.0 && v.room.is_finite()
+        && c.at.is_finite() && c.ahead.is_finite() && c.up.is_finite() && c.lens.is_finite() && c.ahead != (Vec3 {})
+}
+
+/// Whether the ball round the body and its room reaches into a picture of any shape.
+priv fn Unseen.in_picture(v: Unseen, at: Vec3) -> bool {
+    let middle = at.plus(UP.times(v.high * 0.5))
+    let radius = (v.high * v.high * 0.25 + v.half * v.half).sqrt() + v.room.max(0.0)
+    // The widest picture holds all the others. Only with something beside the middle the camera turns with the shape of the picture.
+    if v.eye.aside == 0.0 || !v.eye.aside.is_finite() { return framed(v.eye, WIDEST, middle, radius) }
+    for shape in [0.45f32, 0.7, 1.0, 1.4, 1.8, 2.4, 3.0, WIDEST] { if framed(v.eye.placed(shape), shape, middle, radius) { return true } }
+    false
+}
+
+priv fn framed(c: Camera, aspect: f32, middle: Vec3, radius: f32) -> bool {
+    let to = middle.minus(c.at)
+    let deep = to.dot(c.ahead)
+    if deep < -radius { return false }
+    let high = (c.lens * 0.5).tan()
+    let wide = high * aspect
+    // the edges of the picture are planes through the eye
+    to.dot(c.right()).abs() - deep * wide <= radius * (1.0 + wide * wide).sqrt() && to.dot(c.up).abs() - deep * high <= radius * (1.0 + high * high).sqrt()
+}
+
+/// Whether solids or the land stand before every part of the body, as the camera sees it.
+priv fn Unseen.covered<G: Ground>(v: Unseen, at: Vec3, solids: [Solid], land: G) -> bool {
+    let eye = v.eye.at
+    let front = eye.minus(at).level().unit_or(v.eye.ahead.level().times(-1.0).unit_or(AHEAD))
+    // A box round the body that faces the eye: whoever sees the body looks through its front, its top or its bottom.
+    let (high, half) = (v.high + 0.05, v.half + 0.02)
+    let (wide, deep, tall) = (UP.cross(front).times(half * 2.0), front.times(half * -2.0), UP.times(high - LOWEST))
+    let low = at.minus(wide.times(0.5)).minus(deep.times(0.5)).plus(UP.times(LOWEST))
+    let top = low.plus(tall)
+    // the top first: the head is the last to go behind a wall or a hill
+    if eye.y > top.y && !pane_covered(eye, top, wide, deep, solids, land) { return false }
+    if eye.y < low.y && !pane_covered(eye, low, wide, deep, solids, land) { return false }
+    pane_covered(eye, low, wide, tall, solids, land)
+}
+/// The lowest point of a body that counts: a hair over the ground that it stands on.
+priv const LOWEST: f32 = 0.02
+
+/// Whether nothing of a flat pane shows: one corner, and the two sides that begin there. All solids are convex, and so is the shadow of each: one that
+/// hides the four corners hides everything between them. Else the pane is cut in two, so that the work goes where two shadows meet.
+priv fn pane_covered<G: Ground>(eye: Vec3, corner: Vec3, along: Vec3, up: Vec3, solids: [Solid], land: G) -> bool {
+    // for a giant no finer than it takes, or it would be thousands of panes
+    let size = along.length().max(up.length())
+    let (peep, hill) = (PEEP.max(size / 64.0), HILLS.max(size / 16.0))
+    let open: Vec<(Vec3, Vec3, Vec3)> = [(corner, along, up)]
+    while !open.is_empty() {
+        let (o, u, w) = open.pop() catch { NotFound => break }
+        let corners = [o.plus(w), o.plus(u).plus(w), o, o.plus(u)]
+        if one_hides(eye, corners, solids) { continue }
+        let hills = true
+        for p in corners {
+            if land_hides(eye, p, land) { continue }
+            hills = false
+            if !any_hides(eye, p, solids) { return false }
+        }
+        let (long, high) = (u.length(), w.length())
+        if long.max(high) <= (if hills { hill } else { peep }) { continue }
+        if long > high {
+            let part = u.times(0.5)
+            open.push((o, part, w))
+            open.push((o.plus(part), part, w))
+        } else {
+            let part = w.times(0.5)
+            open.push((o, u, part))
+            open.push((o.plus(part), u, part))
+        }
+    }
+    true
+}
+priv fn one_hides(eye: Vec3, corners: [Vec3], solids: [Solid]) -> bool {
+    for s in solids {
+        let all = true
+        for p in corners { if !is_before(s, eye, p) { all = false ; break } }
+        if all { return true }
+    }
+    false
+}
+priv fn any_hides(eye: Vec3, point: Vec3, solids: [Solid]) -> bool {
+    for s in solids { if is_before(s, eye, point) { return true } }
+    false
+}
+priv fn land_hides<G: Ground>(eye: Vec3, point: Vec3, land: G) -> bool {
+    let most = eye.far_from(point) - 0.01
+    if !(most > 0.0) { return false }
+    if on_ground_ray(land, ray_to(eye, point), 0.0, most) is .Some(h) { h.far > 0.0 } else { false }
+}
+
+/// Whether this solid stands between the eye and the point. One that the eye is inside of doesn't.
+priv fn is_before(s: Solid, eye: Vec3, point: Vec3) -> bool {
+    let most = eye.far_from(point) - 0.01
+    if !(most > 0.0) { return false }
+    let r = ray_to(eye, point)
+    if outside(s, eye, reach_of(eye, r.way, most, 0.0)) { return false }
+    match r.hits(s) { .Some(h) => h.far > 0.0 && h.far < most, .None => false }
+}
+
+/// Whether a body stands clear of everything at this place.
+priv fn Unseen.fits<G: Ground>(v: Unseen, at: Vec3, solids: [Solid], land: G) -> bool {
+    let tall = (v.high - OVER_GROUND).max(0.05)
+    let body = cylinder(at.plus(UP.times(OVER_GROUND + tall * 0.5)), v.half, tall)
+    let reach = vec3(v.half + ON_IT, tall * 0.5 + ON_IT, v.half + ON_IT)
+    for s in solids { if !outside(s, body.middle, reach) && body.touches(s) { return false } }
+    // up through the body: what hangs over the ground or stands beside it
+    let radius = v.half.min(v.high * 0.5)
+    on_ground_ray(land, ray(at.plus(UP.times(radius + OVER_GROUND)), UP), radius, (v.high - radius * 2.0 - OVER_GROUND).max(0.0)).is_none()
+}

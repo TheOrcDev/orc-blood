@@ -39,6 +39,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart_all(radius, places)` |
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `patrol.blood` | A guard that walks a list of stops and waits at each | `kit.patrol([gate, well], 60)`, `g.round.goal()`, `g.round.step(there)`, `g.ways.lead_to(goal)`, `g.ways.far(at).is_none()` then `g.round.skip()`, `g.round.resume(from)` |
+| `unseen.blood` | Places that no screen shows, so that nobody pops up | `let view = kit.unseen(g.eye.seen(1.0))`, `view.hides(at, level)`, `view.hides_on(at, level, hills)`, `view.place(from, yaw, 12.0, 40.0, level, wants)`, `view.place_on(from, yaw, 12.0, 40.0, level, hills, wants)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
 | `flight.blood` | Bursts in the air, a jet with fuel, a parachute, a wingsuit and a drone | `kit.BoostPack`, `kit.boost_pack(2)`, `boost.step(mut hero, i.pressed(JUMP), want)`, `boost.charges`, `kit.Jetpack`, `kit.jetpack(3.5)`, `pack.step(mut hero, i.holds(BOOST), want)`, `pack.thrusting`, `pack.fuel.share()`, `kit.Glider`, `kit.parachute()`, `kit.wingsuit()`, `wings.step(mut hero, steer, pull, wind, level)`, `wings.step_on`, `wings.seen_turn(between)`, `kit.Drone`, `kit.drone(at)`, `eye.step(right, ahead, rise, look_x, look_y, level)`, `eye.step_on`, `eye.camera(between, 60.0)`, `eye.out_of_range` |
 | `heap.blood` | Boxes that fall, tip, slide, stack and come to rest | `let h = kit.heap(300)`, `h.add(at, kit.Turn {}, size, 600.0)`, `h.free([crate])`, `h.step()`, `h.pose(crate, p.between)` |
@@ -518,6 +519,18 @@ if g.round.goal() is .Some(goal) {
 ```
 
 `wait: 60` waits one second at each stop. `back` turns around at the end instead of looping to the first, and waits once at each end. After a chase, `resume(from)` goes on with the nearest stop in a straight line.
+
+**Somebody comes or goes, and nobody sees it:** who appears in the open looks like a mistake. In the game's `step`, after the camera's own, `kit.Unseen` says whether a place shows, and finds one that doesn't:
+
+```blood
+let view = kit.unseen(g.eye.seen(1.0))                     // for somebody 1.8 m high. A bear: kit.unseen(g.eye.seen(1.0), 2.4, 0.9)
+if view.hides(g.deer.at, g.level) { g.deer_here = false }
+let ways = g.ways                                          // after lead_to(g.hero.at)
+let come = view.place(g.hero.at, g.eye.yaw + std.f32.PI, 12.0, 40.0, g.level, { (at: kit.Vec3) -> bool => ways.far(at).is_some() })
+if come is .Some(at) { g.pack.push(kit.walker(at)) }
+```
+
+It counts every shape of screen at once, for the rules never learn which one the player has. Solids hide somebody too, but only if nothing of them shows: leave windows and fences out of the list. Where two solids hide somebody together, a gap of up to 4 cm between them may go unnoticed. `place` looks along the yaw first and then further round to both sides, from 12 to 40 metres away here. It gives a place on the ground with room to stand. The last part is the game's own word: here, whether one can walk from there. In the open with a camera high above there may be none, so ask again some steps later and not in every step. With hills use `hides_on` and `place_on`. Leave somebody time to walk in: who comes from just beside the picture is there at once.
 
 ## Changing posture
 
