@@ -22,6 +22,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc crack` and saves: a thing that is cut anew keeps the numbers of its earlier cuts, and a save from then opens it where it was open; what had fallen lies about where it lay. Until now it stood whole again. Nothing to do for it: run `orc crack NAME` with the old `game/NAME_bits.blood` still there. `--forget` drops the old cuts.
 - `kit.SlideDoor` is a door whose leaves slide into the wall: `kit.slide_door(gap).shuts_after(2.0)`, then `d.let_in([hero], 2.0)` opens it for who comes near and `d.step_by([hero])` moves it. It catches nobody. By hand or with a key: `d.use_by(has_key)`.
 - `kit.Lift` is a lift with floors: `kit.lift(slab, [0.0, 4.0, 8.0]).doored(door)`, then `l.call(2)` and `l.step_by([hero])`. It stops for every call on its way, opens its door only where it stands, and waits for who stands under it.
+- `kit.WallRun` lets a walker run along a wall: `run.step(mut hero, want, level)` after the hero's step and before that of `kit.WallJump`, which jumps off it. `run.lean(camera, p.between, p.calm)` tips the picture a little.
 
 ### Mended
 
