@@ -4,7 +4,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { KINDS, cornersOf, cracked, rulesOf, strays } from '../lib/crack.mjs';
+import { KINDS, cornersOf, cracked, cutsIn, rulesOf, strays } from '../lib/crack.mjs';
 
 // ============================================================================
 // Minimal binary glTF 2.0 (.glb) builder (self-contained, zero deps)
@@ -823,4 +823,23 @@ test('19. A shard is glass all round, and so is the line along its edge: what is
   }
   // they are still there: two triangles for each side of each shard, and no shard has less than three
   assert.ok(sides >= shards.length * 3 * 4, `${sides} corners of broken sides at ${shards.length} shards`);
+});
+
+test('20. Cut anew, a thing keeps the numbers of its earlier cuts to the last digit, each once, and the same cut again adds none', () => {
+  const box = buildGlb({ meshes: [makeBox('box', 0, 0, 0, 0.4, 0.4, 0.4)], nodes: [{ name: 'box', mesh: 0 }] }), [one, two, three] = [1, 2, 3].map((seed) => cracked(box, { as: 'stone', pieces: 8, seed }));
+  const a = rulesOf('box', one.bits, one.glb), again = rulesOf('box', one.bits, one.glb, null, cutsIn(a, 'box'));
+  assert.equal(again, a);
+  assert.doesNotMatch(a, /before/);
+  const b = rulesOf('box', two.bits, two.glb, null, cutsIn(a, 'box')), c = rulesOf('box', three.bits, three.glb, null, cutsIn(b, 'box'));
+  assert.equal(cutsIn(c, 'box').length, 3);
+  assert.deepEqual(cutsIn(c, 'box').slice(0, 2), [cutsIn(a, 'box')[0], cutsIn(b, 'box')[1]]);
+  assert.match(c, /\.before\(BOX_WAS1_PIECES, BOX_WAS1_JOINTS, BOX_WAS1_SETS\)\.before\(BOX_WAS2_PIECES/);
+  // a file with the line ends of Windows has them too
+  assert.deepEqual(cutsIn(c.replaceAll('\n', '\r\n'), 'box'), cutsIn(c, 'box'));
+  // back to the first cut: that is the present one now, and the others stay
+  const d = rulesOf('box', one.bits, one.glb, null, cutsIn(c, 'box'));
+  assert.equal(cutsIn(d, 'box').length, 3);
+  assert.deepEqual(cutsIn(d, 'box').at(-1), cutsIn(a, 'box')[0]);
+  // what the kit is given has as many numbers as it says
+  for (const cut of cutsIn(c, 'box')) for (const x of cut) assert.equal(x.text.split(',').filter((e) => e.trim()).length, x.many);
 });
