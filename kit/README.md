@@ -40,6 +40,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `mount.blood` | A gun on a stand, or the upper body of a walking machine: aim within an arc, turn only so fast, kick | `kit.Mount`, `kit.mount(at, base_yaw, yaw_limit, min_tilt, max_tilt)`, `gun.step(i.now.look_x, i.now.look_y)`, `gun.aim_ray(0.9)`, `gun.kick(0.025, 0.008)`, `gun.follow_base(hips, legs_yaw)`, `gun.step_to(hero.at)`, `gun.world_yaw()`, `gun.seen_at(p.between)`, `gun.seen_turn(p.between)`, `gun.seen_camera(eye, 60.0, p.between)` |
 | `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart_all(radius, places)` |
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
+| `surround.blood` | Several round one: so many go at a time, the others wait all round with room between them | `pack: kit.surround(1)`, `g.pack.step(g.hero.at, places, able)`, `g.pack.goes(k)`, `g.pack.turn_steps(k)`, `g.pack.place(k)`, `g.pack.done(k)`, `g.pack.leave(k)` |
 | `patrol.blood` | A guard that walks a list of stops and waits at each | `kit.patrol([gate, well], 60)`, `g.round.goal()`, `g.round.step(there)`, `g.ways.lead_to(goal)`, `g.ways.far(at).is_none()` then `g.round.skip()`, `g.round.resume(from)` |
 | `unseen.blood` | Places that no screen shows, so that nobody pops up | `let view = kit.unseen(g.eye.seen(1.0))`, `view.hides(at, level)`, `view.hides_on(at, level, hills)`, `view.place(from, yaw, 12.0, 40.0, level, wants)`, `view.place_on(from, yaw, 12.0, 40.0, level, hills, wants)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
@@ -535,6 +536,20 @@ if come is .Some(at) { if was.hides(at, g.level) { g.pack.push(kit.walker(at)) }
 ```
 
 It asks for the camera before this step and the one after it, for the pictures between two steps are drawn from between them: with one alone somebody can pop up while the player turns fast. It counts every shape of screen at once, for the rules never learn which one the player has. Solids hide somebody too, but only if nothing of them shows: leave windows and fences out of the list. Where two solids hide somebody together, a gap of up to 4 cm between them may go unnoticed, for somebody over 2.5 m high up to a sixty-fourth of that. Hills and meshes of triangles are looked at every 20 cm, so a slit in a mesh can go unnoticed up to there. `place` looks along the yaw first and then further round to both sides, from 12 to 40 metres away here. It gives a place on the ground with room to stand. What a walker of that size can't walk up is no ground: no crate, no table, no roof, and no platform that only a jump leads to. The last part is the game's own word: here, whether one can walk from there. In the open with a camera high above there may be none, so ask again some steps later and not in every step. With hills use `hides_on` and `place_on`. Leave somebody time to walk in: who comes from just beside the picture is there at once. To find nothing takes long, with 300 solids in reach up to a few milliseconds: then ask again half a second later, not in every step. So does somebody behind a wall of many small blocks, 0.3 milliseconds for blocks of a metre and 5 for blocks of 25 cm. Give it one large solid for the whole wall.
+
+**One at a time, and the others wait round them:** when all of a crowd strike at once the player can't answer, and those in front hide the rest. `kit.Surround` says whose turn it is and where the others stand. It moves nobody:
+
+```blood
+// pack: kit.surround(1) in `start`, as many wolves as you like
+g.pack.step(g.hero.at, [w.at for w in g.wolves], [])       // the last list: who is able to go. [] is all of them
+for k in 0..g.wolves.len() {
+    let to = g.pack.place(k).minus(g.wolves[k].at).level()
+    g.wolves[k].step(to.times(2.0).at_most(1.0), false, false, g.level)
+    if g.pack.goes(k) && to.length() < 1.2 { g.hurt += 1 ; g.pack.done(k) }
+}
+```
+
+`place(k)` is the hero for the one whose turn it is, and a place in a ring for the others: `away` metres off, each with `room`, and further out when the ring is full. The nearest goes first, and the longer somebody waits the sooner it is their turn, so that in a large crowd nobody is left out. Only who waits further out than `reach` gets no turn: for more than about 90 raise it. After `done` comes a pause of `pause` steps. A turn that nobody ends is over after `longest` steps, so nobody blocks the others. Hurt, busy or on the run is `false` in the last list. Tell `leave(k)` as soon as number `k` falls and take it out of the list there, or a dead one keeps its place in the ring. It knows nothing of walls or floors: who stands a floor higher is `false` in the last list. Far off let them come with `kit.Ways`, and take `place` for the last metres. Show who goes, by colour, voice or a step forward, or the player can't tell.
 
 ## Changing posture
 
