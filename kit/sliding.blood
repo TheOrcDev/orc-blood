@@ -3,7 +3,7 @@
 ///     // in `start`: a doorway 1.6 m wide that shuts two seconds after the last one went
 ///     hall: kit.slide_door(kit.block(at, kit.vec3(1.6, 2.2, 0.08))).shuts_after(2.0)
 ///     // in every `step`
-///     if g.hall.let_in([g.hero], 2.0) { hiss() }                  // opens for who is that near. By hand: `g.hall.use_by(g.has_key)`
+///     if g.hall.let_in([g.hero], 4.0) { hiss() }                  // opens for who is that near. By hand: `g.hall.use_by(g.has_key)`
 ///     let _ = g.hall.step_by([g.hero])                            // it catches nobody: it opens again
 ///     for s in g.hall.solids() { g.level.push(s) }                // always as many, and in the same order
 ///     // in `draw`
