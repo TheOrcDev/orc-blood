@@ -1307,6 +1307,24 @@ test "a file's outlines of glass are read, mirrored for the other three patterns
     assert own.len() == 6 && turned.len() == 6
     for k in 0..6u64 { assert (own[k].x + turned[k].x).abs() < 0.0001 && (own[k].y + turned[k].y - 0.4).abs() < 0.0001 && own[k].z == turned[k].z }
 }
+test "a shard lies on its outermost corners, and one that bends nowhere inwards on all of them" {
+    // a straight one, with a corner in the middle of a side
+    assert lies_on([0.0, 0.0, 0.1, 0.0, 0.3, 0.0, 0.3, 0.2, 0.0, 0.2]) == [0, 1, 2, 3, 4]
+    // the lower side goes in by 2 cm and the right one out by 2 cm; what stands out by half a millimetre on the left isn't worth a corner
+    let rim: Vec<f32> = [0.0, 0.0, 0.15, 0.02, 0.3, 0.0, 0.32, 0.1, 0.3, 0.2, 0.0, 0.2, -0.0005, 0.1]
+    let on = lies_on(rim)
+    on.sort()
+    assert on == [0, 2, 3, 4, 5]
+    // however finely a side is bent, far fewer are left than the heap looks at
+    let waves: Vec<f32> = []
+    for i in 0..48u32 {
+        let turn = i.to_f32() / 48.0 * 6.283185
+        let far = 0.2 + 0.01 * (turn * 9.0).sin()
+        waves.push(far * turn.cos())
+        waves.push(far * turn.sin())
+    }
+    assert lies_on(waves).len() <= 20
+}
 test "a great sheet of glass comes down in one and breaks where it lands" {
     let w = wreck(200)
     w.heap.lay_floor(.Some(0.0))
@@ -1355,5 +1373,35 @@ test "a pot that has slept rocks when it is struck, whichever of its pieces goes
         let left = biggest(w)
         assert w.heap.bodies[left].mass > 4.0
         assert w.heap.spin(left).length() > 1.0
+    }
+}
+test "what is left of stone, wood, glass and clay goes the same way, whether it comes first in the list or last" {
+    let stuffs: Vec<(Brittle, f32)> = [(.Stone, 2600.0f32), (.Wood, 600.0f32), (.Glass, 2500.0f32), (.Clay, 400.0f32)]
+    for (stuff, dense) in stuffs {
+        let goes: Vec<f32> = []
+        // two corners across from each other, each struck from its own side: the first makes the rest come last, the second makes it come first
+        for (q, side) in [(0u32, -1.0f32), (15u32, 1.0f32)] {
+            let w = wreck(200)
+            w.heap.lay_floor(.Some(0.0))
+            let n = put(mut w, lump(stuff, (4, 4, 4), vec3(0.20, 0.20, 0.20), dense, nobody), Vec3 {}, Turn {}, .Floor)
+            w.throws = 3
+            // without one of its upper corners it is loose, and goes to sleep
+            w.opens(n, 0)
+            for j in w.things[n].joins[63].clone() { w.things[n].joints[j].open = true }
+            let _ = w.let_go(n, vec3(0.1, 0.2, 0.1), vec3(0.0, 0.0, 1.0), 0.0)
+            for _ in 0..500u32 { w.step() }
+            assert w.heap.bodies[biggest(w)].asleep
+            for j in w.things[n].joins[q].clone() { w.things[n].joints[j].open = true }
+            let _ = w.let_go(n, vec3(0.08 * side, 0.03, 0.08 * side), vec3(-0.7 * side, 0.0, -0.7 * side), 60.0)
+            let left = biggest(w)
+            goes.push(w.heap.speed_at(left, w.heap.bodies[left].at).length())
+            // and it comes to rest again, near where it stood
+            for _ in 0..300u32 { w.step() }
+            let rest = w.heap.bodies[biggest(w)]
+            assert rest.asleep
+            assert rest.at.length() < 1.0
+        }
+        // chance has its share in how fast, but neither stands there as if nothing had struck it, and neither flies off
+        for v in goes { assert v > 0.1 && v < 3.0 }
     }
 }

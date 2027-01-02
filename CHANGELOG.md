@@ -10,8 +10,8 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Breaks
 
-- `kit.wreck`: clay, glass and stone fall otherwise than in 0.14.0. What a blow leaves of a pot rocks or goes over, a great shard of glass can break once more where it lands, and a heavy piece of rock tips once and lies. Wood falls by the same rules as in 0.14.0, but what is struck after a pane has broken may fly another way. So a kept play that breaks such things may end otherwise. Nothing to change in the game itself. Where `orc check` finds such a play wrong, look at it with `orc play NAME`: if what you see is right, change what the play expects, or its steps, and keep it so.
 - **A figure only loses a part in a game that says `fn severs() -> bool { true }`.** It was: `a.sever` and `a.lose` took the part off in any game, and only `p.limb` asked for the line. It is: without it the figure is drawn whole, with what the hand holds, and `problem` names the line. In `game/`: write it in `impl kit.Game` if you call `a.sever` or `a.lose`, as the guide of 0.14.0 already said. `orc upgrade` names the place. Every other game with figures loads 1 KB less for it.
+- `kit.wreck`: what is struck falls otherwise than in 0.14.0. What a blow leaves of a pot rocks or goes over, a great shard of glass can break once more where it lands, and a heavy piece of rock tips once and lies. Of wood, and of all the others, what is left when pieces come off something that already lies loose is now struck as well: until now it could stand there as if nothing had happened. So a kept play that breaks such things may end otherwise. Nothing to change in the game itself. Where `orc check` finds such a play wrong, look at it with `orc play NAME`: if what you see is right, change what the play expects, or its steps, and keep it so.
 
 ### New
 
@@ -26,6 +26,7 @@ For those who change the engine: whoever changes something that a game notices w
 - **Smoke takes light from fires and from the moon:** say `fn lit_smoke() -> bool { true }` in `impl kit.Game`. Smoke near a lamp gets its colour, most on the side towards it, and glows where it is thin before the sun or the moon. Without the word smoke looks as before.
 - `orc sense` names what came off a figure and where it lies: `arm of barbarian`, with its place and distance like any other thing in sight, and `on the ground`. `orc see --inspect` has such parts under `limbs`.
 - `orc new NAME --empty`: begins a game from nothing instead of a starter: a floor, light, the player's view, one key in `game/game.blood`, one passing play in `plays/start.play`, and the same engine, agent files and licences as a starter.
+- `orc crack --as glass`: the cracks of a pane bend, and are broader near the blow, with the next `orc crack`. Until then a pane keeps its straight ones. And `--as stone`: a broken face has broad ledges, with small ones only here and there, and where a stone has an old crack the cut stays in it, however it winds.
 
 ### Mended
 
