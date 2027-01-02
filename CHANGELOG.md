@@ -54,6 +54,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.HingeDoor`: a save from before with a `lock_hp` below 0 loads, and the lock is 0. Before, the whole door stood as in `start`.
 - `kit.Cues`: `advance` of a loop by a huge number of steps comes to an end. When more than a million marks would come out of one call, it fires those of the first rounds, leaves out whole rounds after them, and then stands where it should. Before, a game could stand still.
 - `kit.SkillTree`: an old save is never thrown away because of an `excludes` that was added later: who has both keeps both, ranks and points. Before, `load` refused a save with two nodes that name each other, and one with a node that names itself.
+- `orc doctor` on a Mac with an Intel processor says that Blood has no build for it yet, and which computers work.
 
 ## 0.13.1 (2027-01-02)
 
