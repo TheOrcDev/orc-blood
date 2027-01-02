@@ -33,17 +33,17 @@ test "a flat picture leaves out what is no number, and tells of it" {
     p.flat.add(FlatSprite { at: vec3(1.0, 0.0, 0.0) })
     p.flat.add(FlatSprite { at: vec3(2.0, 0.0, 0.0), size: std.f32.INFINITY })
     p.flat.layers.push(FlatLayer { speed: std.f32.NAN })
-    let why = p.mend_flat()
+    let why = p.mend_flat([sheet("a.png", 8, 8, 8.0)])
     assert why.contains("flat camera stands at") && p.flat.camera.at == Vec3 {} && p.flat.camera.high == 9.0
     assert p.flat.sprites.len() == 1 && p.flat.sprites[0].at.x == 1.0 && p.flat.layers[0].speed == 1.0
     let fine = Picture.new()
     fine.flat.add(FlatSprite {})
-    assert fine.mend_flat().is_empty()
+    assert fine.mend_flat([sheet("a.png", 8, 8, 8.0)]).is_empty()
 }
 test "a flat game that draws a 3D thing hears of it" {
     let p = Picture.new()
     p.add(Thing { shape: .Box, at: Vec3 {} })
-    assert p.mend_flat().contains("paints only `p.flat`")
+    assert p.mend_flat([]).contains("paints only `p.flat`")
 }
 test "an empty flat picture counts as unused, and any part of it as used" {
     assert !Flat {}.used()

@@ -65,7 +65,7 @@ pub struct Flat {
     pub camera: FlatCamera = FlatCamera {}
     /// What is seen where nothing is.
     pub back: Color = Color {}
-    /// From back to front. A sprite in a layer that isn't in the list is in one as `FlatLayer {}`.
+    /// From back to front. A sprite in a layer that isn't in the list is in one as `FlatLayer {}`, still by its number.
     pub layers: Vec<FlatLayer> = []
     pub sprites: Vec<FlatSprite> = []
 }
@@ -96,8 +96,25 @@ fn Flat.used(f: Flat) -> bool {
     !f.sprites.is_empty() || !f.layers.is_empty() || f.camera != camera || f.back != back
 }
 priv fn odd_flat_sprite(s: FlatSprite) -> bool { !(whole3(s.at) && whole(s.turn) && whole(s.size) && whole(s.fade) && whole(s.flash)) }
+/// What is wrong with the sheet and cell a sprite asks for, as far as it can be known before the picture files came, or nothing.
+priv fn odd_sheet_cell(s: FlatSprite, sheets: [Sheet]) -> str {
+    if s.sheet.to_u64() >= sheets.len() {
+        return if sheets.is_empty() { "A flat sprite asks for sheet ${s.sheet}, and the game names none. Name its pictures in `fn sheets()` of its `impl kit.Game`." }
+        else { "A flat sprite asks for sheet ${s.sheet}, and `fn sheets()` names ${sheets.len()}. The first is 0." }
+    }
+    let sheet = sheets[s.sheet.to_u64()]
+    if s.cell == NO_CELL || s.cell == NO_WAY {
+        let clips = sheet.clips()
+        let has = ""
+        for c in clips { has = if has.is_empty() { "\"$c\"" } else { "$has, \"$c\"" } }
+        if has.is_empty() { has = "none" }
+        return if s.cell == NO_CELL { "A flat sprite asks `cell` or `cell_by_way` of the sheet assets/${sheet.file()} for a clip that it doesn't have. Its clips: $has." }
+        else { "A flat sprite asks `cell_by_way` of the sheet assets/${sheet.file()} with a way or a stride that is infinite or none at all (NaN), or a stride that isn't above 0." }
+    }
+    ""
+}
 /// Nothing in it is infinite or no number at all: what was is left out, and the first is told. Nor does a flat game paint the 3D picture.
-fn Picture.mend_flat(mut p: Picture) -> str {
+fn Picture.mend_flat(mut p: Picture, sheets: [Sheet]) -> str {
     let why = ""
     let c = p.flat.camera
     if !whole3(c.at) {
@@ -108,12 +125,16 @@ fn Picture.mend_flat(mut p: Picture) -> str {
         complain(mut why, "The flat camera's `high` is ${c.high}. It is how many metres the view shows from its lower edge to its upper one, above 0.")
         p.flat.camera.high = 9.0
     }
+    for sheet in sheets { complain(mut why, sheet.odd()) }
     for l in mut p.flat.layers {
         if !whole(l.speed) { complain(mut why, "A flat layer has the speed ${l.speed}. $WHY") ; l.speed = 1.0 }
     }
     let kept: Vec<FlatSprite> = []
     for s in p.flat.sprites {
-        if !odd_flat_sprite(s) { kept.push(s) } else { complain(mut why, "A flat sprite of sheet ${s.sheet} stands at ${say(s.at)} with turn ${s.turn}, size ${s.size}, fade ${s.fade} and flash ${s.flash}, and one of them is no number. It is left out.") }
+        let odd = odd_sheet_cell(s, sheets)
+        if odd_flat_sprite(s) { complain(mut why, "A flat sprite of sheet ${s.sheet} stands at ${say(s.at)} with turn ${s.turn}, size ${s.size}, fade ${s.fade} and flash ${s.flash}, and one of them is no number. It is left out.") }
+        else if !odd.is_empty() { complain(mut why, odd) }
+        else { kept.push(s) }
     }
     if kept.len() < p.flat.sprites.len() { p.flat.sprites = kept }
     let three_d = p.things.len() + p.actors.len() + p.crowds.len() + p.held.len() + p.lamps.len() + p.signs.len() + p.decals.len() + p.screens.len() + p.mirrors.len() + p.pools.len()

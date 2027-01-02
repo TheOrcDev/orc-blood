@@ -1,15 +1,108 @@
 /// A picture file cut into cells of one size, for a flat game: `kit.sheet("orc.png", 128, 160, 90.0)`. The game names its sheets in
 /// `fn sheets()`; a `kit.FlatSprite` takes one by its number there, and a cell of it.
+///
+///     fn orc_sheet() -> kit.Sheet {
+///         kit.sheet("orc.png", 128, 160, 90.0).clip("stand", 0, [40, 40]).clip("run", 2, [5, 5, 5, 5, 5, 5, 5, 5]).clip("jump", 10, [6, 60], false)
+///     }
+///     p.flat.add(kit.FlatSprite { sheet: ORC, cell: g.orc.cell_by_way("run", g.gone, 2.4), at })
 namespace kit
+
+/// What `Sheet.cell` gives for a clip that the sheet doesn't have. A sprite with it stops the game with a sentence that names the sheet and
+/// its clips.
+pub const NO_CELL: u32 = 4294967295
+/// What `Sheet.cell_by_way` gives for a way or a stride that is infinite or none at all, or a stride that isn't above 0. Told the same way.
+pub const NO_WAY: u32 = 4294967294
+
+priv struct SheetClip { name: str, from: u32, frames: Frames, again: bool }
 
 pub struct Sheet {
     priv file: str
     priv wide: u32
     priv high: u32
     priv per_metre: f32
+    /// Points from the cell's top left, to the right and down.
+    priv foot_x: f32
+    priv foot_y: f32
+    priv clips: Vec<SheetClip> = []
 }
 
-/// A PNG below `assets/`, with the size of one cell in points, and how many points make a metre.
-pub fn sheet(file: str, wide: u32, high: u32, per_metre: f32) -> Sheet { Sheet { file: file.clone(), wide, high, per_metre } }
+/// A PNG below `assets/`, with the size of one cell in points, and how many points make a metre. A cell stands on the middle of its lower
+/// edge, until `foot_at` says otherwise.
+pub fn sheet(file: str, wide: u32, high: u32, per_metre: f32) -> Sheet {
+    Sheet { file: file.clone(), wide, high, per_metre, foot_x: wide.to_f32() * 0.5, foot_y: high.to_f32() }
+}
 /// Its file, below `assets/`.
 pub fn Sheet.file(s: Sheet) -> str { s.file.clone() }
+/// The size of a cell, in points.
+pub fn Sheet.cell_size(s: Sheet) -> (u32, u32) { (s.wide, s.high) }
+/// How many points make a metre.
+pub fn Sheet.per_metre(s: Sheet) -> f32 { s.per_metre }
+/// The point of each cell that stands at a sprite's `at`, in points from the cell's top left, to the right and down.
+pub fn Sheet.foot(s: Sheet) -> (f32, f32) { (s.foot_x, s.foot_y) }
+/// The names of its clips, in the order they were given.
+pub fn Sheet.clips(s: Sheet) -> Vec<str> { [c.name.clone() for c in s.clips] }
+
+/// Where in each cell the feet are, in points from its top left, to the right and down: that point stands at a sprite's `at`.
+pub fn Sheet.foot_at(move s: Sheet, x: f32, y: f32) -> Sheet {
+    s.foot_x = x
+    s.foot_y = y
+    s
+}
+/// A movement: cells one after another from `from`, each for so many steps. `again`: from the beginning after the last; without it the
+/// last one stays. A name that was given before is given anew.
+pub fn Sheet.clip(move s: Sheet, name: str, from: u32, steps: [u32], again: bool = true) -> Sheet {
+    let clip = SheetClip { name: name.clone(), from, frames: frames(steps, again), again }
+    if s.find(name) is .Some(i) { s.clips[i] = clip } else { s.clips.push(clip) }
+    s
+}
+priv fn Sheet.find(s: Sheet, name: str) -> Option<u64> {
+    for i in 0..s.clips.len() { if s.clips[i].name == name { return .Some(i) } }
+    .None
+}
+/// The cell of a clip that is due so many steps after its beginning. `NO_CELL` for a name the sheet has no clip of.
+pub fn Sheet.cell(s: Sheet, name: str, step: u32) -> u32 {
+    let .Some(i) = s.find(name) else { return NO_CELL }
+    let c = s.clips[i]
+    add_steps(c.from, c.frames.at(step).to_u32())
+}
+/// The cell of a clip by the way gone, in metres, so that feet don't slide: the whole clip takes `stride` metres. Back the way, below 0,
+/// it goes backwards. A clip without `again` stays at its last cell after one stride.
+pub fn Sheet.cell_by_way(s: Sheet, name: str, gone: f32, stride: f32) -> u32 {
+    let .Some(i) = s.find(name) else { return NO_CELL }
+    if !gone.is_finite() || !stride.is_finite() || stride <= 0.0 { return NO_WAY }
+    let c = s.clips[i]
+    let long = c.frames.long()
+    if long == 0 { return c.from }
+    let turns = gone / stride
+    let part = if c.again { turns - turns.floor() } else { turns.clamp(0.0, 1.0) }
+    // part is below 1 except where the rounding of floor makes it 1
+    let step = std.num.min((part * long.to_f32()).floor().to_u64(), long.to_u64() - 1).to_u32()
+    add_steps(c.from, c.frames.at(step).to_u32())
+}
+
+/// What is wrong with the numbers it was made with, or nothing.
+pub fn Sheet.odd(s: Sheet) -> str {
+    let named = "The sheet \"${s.file}\" in `fn sheets()`"
+    if s.file.is_empty() { return "A sheet in `fn sheets()` has no file. Name a PNG below `assets/`: `kit.sheet(\"hero.png\", 32, 32, 16.0)`." }
+    if s.wide == 0 || s.high == 0 { return "$named has cells of ${s.wide} by ${s.high} points. Give the size of one cell, above 0 both." }
+    if !s.per_metre.is_finite() || s.per_metre <= 0.0 { return "$named has ${s.per_metre} points a metre. It has to be above 0: how many points of the picture make a metre in the game." }
+    if !s.foot_x.is_finite() || !s.foot_y.is_finite() { return "$named has its feet at ${s.foot_x}, ${s.foot_y}. `foot_at` takes points from a cell's top left, and none of them may be infinite or none at all (NaN)." }
+    ""
+}
+/// What is wrong with a picture of `wide` by `high` points for this sheet, or nothing.
+pub fn Sheet.fits(s: Sheet, wide: u32, high: u32) -> str {
+    let named = "The sheet assets/${s.file}"
+    if s.wide == 0 || s.high == 0 { return "" }
+    if wide % s.wide != 0 || high % s.high != 0 {
+        let (across, down) = (std.num.max(wide / s.wide, 1) * s.wide, std.num.max(high / s.high, 1) * s.high)
+        return "$named is $wide by $high points, and its cells are ${s.wide} by ${s.high}: that isn't a whole number of cells. Make the picture $across by $down, or give its cells another size in `fn sheets()`."
+    }
+    let cells = (wide / s.wide).to_u64() * (high / s.high).to_u64()
+    for c in s.clips {
+        let last = c.from.to_u64() + std.num.max(c.frames.count(), 1) - 1
+        if last >= cells { return "$named has $cells cells, from 0, and its clip \"${c.name}\" goes from cell ${c.from} to $last. Give it cells that are there, or make the picture larger." }
+    }
+    ""
+}
+/// How many pictures there are.
+priv fn Frames.count(f: Frames) -> u64 { f.ends.len() }
