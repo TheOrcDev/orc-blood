@@ -23,6 +23,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.Thing` with `refract`, `glow` and `thin: true`: a flat sheet of glass. It tints more the more it slants, and its cut edges catch the sun. The loose shards of a `kit.Wreck` with `bends_view` are such sheets. All other glass, a bubble or a bottle, stays as it is.
 - `orc crack --as clay`: the file of a pot grows by up to half with the next `orc crack`.
 - `orc crack --as glass` and `kit.wreck`: a great shard breaks once more where it lands, along cracks of its own, and no shard of a window weighs over a kilo any more. Shards lie on their real outlines: what hangs over an edge with its weight beyond it tips and falls. Run `orc crack NAME --as glass` again to get it; until then a pane breaks as before.
+- **Smoke takes light from fires and from the moon:** say `fn lit_smoke() -> bool { true }` in `impl kit.Game`. Smoke near a lamp gets its colour, most on the side towards it, and glows where it is thin before the sun or the moon. Without the word smoke looks as before.
 
 ### Mended
 
