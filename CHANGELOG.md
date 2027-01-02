@@ -8,9 +8,49 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Breaks
+
+- `kit.SkillTree`: `excludes` holds both ways. Where node 3 has `excludes: [0]` and node 0 says nothing, a player who had 3 could still take 0. Now `can_unlock(0)` and `unlock(0)` are false then, as the other way round. Nothing to change where two nodes name each other, or where the pair was meant to shut each other out. Shall a player be able to have both, take the id out of `excludes`. A save that has both already keeps them, and they can be raised as before.
+- **A camera that follows (`kit.follow`) comes closer evenly while somebody falls off an edge.** It was: it jumped closer by several metres in the step in which the edge got between them. It is: it begins up to half a second earlier and is there in time. In `game/` there is nothing to change. Only a game that reads the camera's place, such as one that shoots from it, can notice: if a play in `plays/` ends differently for it, play it again with `orc play` and write down what is true now.
+
 ### New
 
+- `orc check` says so when a kept play shows nothing of the game for two seconds or more while somebody plays, such as with a camera below the ground, and where the camera stands then. `orc see` says it of its pictures. It is a remark and never a fault: games with only words and flat shapes, menus and ends get none.
+- `orc check` has a hint when a picture shows `harm` otherwise than it will have been meant: something that a figure holds has `harm` and the game doesn't say `harms`, or more than 4,095 parts have it. Both are drawn whole, as before, and the game still passes.
+- `orc sense` no longer names what is too dark to make out, or looks just like what is behind it. It works out sun, shade, lamps and haze from the game's own drawing and then says "in sight", "not sure" or only "too dark to make out" with the place. Night vision counts as light, and with the heat view nothing is judged by light. What fire, signs and monitors light up it can't tell. `--json` has `dim` and `manySure` for it. An answer takes up to a quarter of a second longer, and a minute of play one to two seconds.
+- `orc sense` says what a figure in sight holds or wears: `axe … held or worn by barbarian`, and in `--json` as `on`. It sees it by the joint that the thing follows (`p.held`) or hangs from (`p.hangs`), so the game says nothing for it. It takes two looks with another pose between them, and in doubt it says nothing. What is held is no longer said to have nothing under it, nor to be where it lay before.
+- The guide in every new game points to free models, pictures, sounds and music that people gave for such games: `docs/resources.md`.
+- `orc crack --as wood`: wood tears as real wood does, in strips with straight sides along the grain. Each ends at another height, with small teeth and single fibres, and the cracks run along the grain. Run `orc crack NAME --as wood` again to get it.
+- `orc crack` and saves: a thing that is cut anew keeps the numbers of its earlier cuts, and a save from then opens it where it was open; what had fallen lies about where it lay. Until now it stood whole again. Nothing to do for it: run `orc crack NAME` with the old `game/NAME_bits.blood` still there. `--forget` drops the old cuts.
+- `kit.SlideDoor` is a door whose leaves slide into the wall: `kit.slide_door(gap).shuts_after(2.0)`, then `d.let_in([hero], 4.0)` opens it for who comes near and `d.step_by([hero])` moves it. It catches nobody. By hand or with a key: `d.use_by(has_key)`.
+- `kit.Lift` is a lift with floors: `kit.lift(slab, [0.0, 4.0, 8.0]).doored(door)`, then `l.call(2)` and `l.step_by([hero])`. It stops for every call on its way, opens its door only where it stands, and waits for who stands under it.
+- `kit.WallRun` lets a walker run along a wall: `run.step(mut hero, want, level)` after the hero's step and before that of `kit.WallJump`, which jumps off it. `run.lean(camera, p.between, p.calm)` tips the picture a little.
+- `Prop.float_in` lets a loose thing float, drift with a stream or sink. `let under = barrel.float_in([g.lake], 0.5)` before `barrel.step(g.level)`. 0.5 is wood that lies half under, above 1 it sinks.
 - A figure can lose a part: `g.orc.sever(mut g.h, "shoulder.R", middle, size, fly)` takes off everything on that joint and lets it fall into the heap, `p.limb(arm, g.h)` draws it there in a game that says `fn severs() -> bool { true }`, and `a.lose(joint)` only takes it away. Any file with a skeleton will do.
+
+### Mended
+
+- Painted light switched on in the middle of a game no longer makes the picture stand still while the card takes in its shaders: the page begins one of their pipelines in each picture instead of all in one. So the new light comes up to about 24 pictures later than before, and until then the old one stays. Shaders for burnt, wet and frozen things that are asked for in the middle of a game come the same way. What a game asks for with its first picture is begun behind the loading page, as before.
+- Frost on metal keeps its white while one comes close. At 0.9 to 0.6 m it faded for a moment and came back glittery. From two and a half metres its white patches are smaller. Pictures of frosted metal kept for `--compare` have to be made again.
+- `kit.Missile`: one that has hit stands still in the picture when the game goes on stepping it. Before, `seen_at` and `seen_turn` went to and fro between its last two places.
+- `kit.Shots`: `left()` holds at the largest number. Before, a shot as long as `std.u32.MAX` with another behind it stopped the game that asked.
+- `Vec3.at_most` and `towards` with a length below 0 leave nothing as nothing. Before, it became a place that is no number.
+- `kit.HingeDoor`: a door whose `lock_hp` is above 1e9 or below 0 comes back from a save, held to 0 and 1e9. Before, it was saved but not loaded, and stood as in `start`. A save from before with more than 1e9 loads too.
+- `kit.Heap`: `push` and `launch` with something that is no number do nothing. Before, that box and the ones beside it got a place that is no number.
+- `kit.turn_towards` with a `most` below 0, or one that is no number, turns nothing. Before, it stopped the game.
+- `kit.HingeDoor`: a door whose `lock_hp` is no number can be saved, and only its lock falls back to 0: as before, only a key helps. Before, the whole save was refused because of it.
+- `kit.HingeDoor`: a save from before with a `lock_hp` below 0 loads, and the lock is 0. Before, the whole door stood as in `start`.
+- `kit.Cues`: `advance` of a loop by a huge number of steps comes to an end. When more than a million marks would come out of one call, it fires those of the first rounds, leaves out whole rounds after them, and then stands where it should. Before, a game could stand still.
+- `kit.SkillTree`: an old save is never thrown away because of an `excludes` that was added later: who has both keeps both, ranks and points. Before, `load` refused a save with two nodes that name each other, and one with a node that names itself.
+
+## 0.13.1 (2027-01-02)
+
+### Mended
+
+- On the low and the medium level, an old room that came right after a picture in which nothing was old, such as a saved game loaded from a plain menu, looked new for a few pictures and then aged before the player's eyes for about half a second. Now it stands there old from its first picture, softly at first, and gets sharp within about a second. The same where a game changes from one old place to another. That one picture takes longer; while somebody plays, no picture does more than before. This holds where most things are others than in the picture before and the camera has jumped by more than a metre. Without such a jump, as behind the door of a new room or where the menu is seen from the player's place, it ages as it did. A game has to change nothing.
+- `kit.wreck`: a blow that goes through a loose strip into the board behind it is told where the hammer is. Dust and sound came from the middle of that board, up to half its length away. What breaks stays the same.
+- `kit.SkillTree`: a save in which a player has two nodes of which only one names the other in `excludes` keeps its ranks and points, also one from an older version. Before, `load` threw all of it away. Two that name each other are still refused.
+- `kit.HingeDoor`: a door whose `lock_hp` is endless (`std.f32.INFINITY`) can be saved, and is as endless afterwards. Before, the whole save was refused because of it.
 
 ## 0.13.0 (2027-01-01)
 
