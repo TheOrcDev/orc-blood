@@ -881,7 +881,8 @@ if (has('--message')) {
     last.writeUInt32BE(notes - 3, 2);
     return crypto.verify('sha256', Buffer.concat([Buffer.from(all.slice(0, sig.index) + all.slice(sig.index + sig[0].length), 'latin1'), b.subarray(3, notes), last]), crypto.createPublicKey({ key: Buffer.from(GITHUB_KEY, 'base64'), format: 'der', type: 'spki' }), Buffer.concat([Buffer.alloc(512 - number.length), number]));
   };
-  const todo = (key, look1) => { if (!before.has(key)) { const had = hits; look1(); if (hits !== had) return; } clean.add(key); };
+  // And what this run has just found clean isn't searched again for the next branch: the key holds all that a verdict depends on.
+  const todo = (key, look1) => { if (!before.has(key) && !clean.has(key)) { const had = hits; look1(); if (hits !== had) return; } clean.add(key); };
   const news = commits.filter((c) => !before.has(sum(rules, c))), raws = batch(news);
   for (const c of commits) todo(sum(rules, c), () => {
     // As Git keeps it: also a merged tag's words and the names of the authors.
