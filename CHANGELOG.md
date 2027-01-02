@@ -31,6 +31,12 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- `orc sense`: the shares of shapes without a name come in whole percents, also in `--json`. What is too dark or too small to make out counts there as what is behind it, and small things are counted without those that were seen at their place before.
+- `orc sense`: the `share` of everything is counted in whole points of the picture, and comes with four decimals at most.
+- `orc sense --find` finds a name in any spelling: with capitals, with `_` or `-`, as the name of its file, and in the plural. When nothing of that name was seen, it says what was.
+- `orc sense --find` no longer counts one that walked as several: it says at how many places such a thing was seen, and how many there were at one look at most.
+- `orc sense`: two things of one kind that are in sight together within the same metre are remembered as two. Before, the one took the place of the other, and `--find` called it last seen earlier while it stood in full view.
+- `orc sense --map` says below the map what has no sign of its own there: under another sign, or beyond its edge.
 - `orc sense --do "talk Maren"` also works in a game that doesn't look with the mouse, when the thing is in reach. Going there by name still needs such a game.
 - Painted light switched on in the middle of a game no longer makes the picture stand still while the card takes in its shaders: the page begins one of their pipelines in each picture instead of all in one. So the new light comes up to about 24 pictures later than before, and until then the old one stays. Shaders for burnt, wet and frozen things that are asked for in the middle of a game come the same way. What a game asks for with its first picture is begun behind the loading page, as before.
 - Frost on metal keeps its white while one comes close. At 0.9 to 0.6 m it faded for a moment and came back glittery. From two and a half metres its white patches are smaller. Pictures of frosted metal kept for `--compare` have to be made again.
