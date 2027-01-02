@@ -3,7 +3,7 @@
 import { Game, Instance, STEPS, makeSound, pointed, soundWhere } from './game.js';
 import { controls } from './controls.js';
 import { Thumbs } from './thumbs.js';
-import { Host, streamInfo } from './host.js';
+import { FEW, Host, streamInfo } from './host.js';
 import { formatBytesNote, memoryFix, stopScreen } from './memory.js';
 import { LEVELS, Player } from './play.js';
 import { RATE, SoundLog, Sounds, clipSoundEvents, decoded, mixOffline } from './sound.js';
@@ -14,7 +14,7 @@ import { asking } from './voice.js';
 import { Words } from './words.js';
 import { Falls, uploadedAnew } from './again.js';
 import { isLink, makeLink, readLink } from './link.js';
-import { cannotDraw, noCard } from './cannot.js';
+import { cannotDraw, handheld, noCard } from './cannot.js';
 import { LATER, PAUSES, findCard, lookedFor } from './card.js';
 
 const canvas = document.querySelector('canvas'), stopped = document.querySelector('#stop');
@@ -174,6 +174,7 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   }, older);
   if (wantPrices) host.enablePrices();
   host.beside = !tool;      // whoever plays doesn't wait for a second set of pipelines; the tools do, or a film would change from run to run
+  if (handheld({ ua, touch })) host.places = FEW;
   game.flush = (stream) => host.run(stream);
   device.lost.then(({ message, reason }) => {
     if (reason === 'destroyed' || o.over) return;
