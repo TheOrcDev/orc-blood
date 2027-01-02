@@ -379,6 +379,17 @@ priv fn Wreck.begin(mut w: Wreck, thing: u32, at: Vec3) -> Vec3 {
     }
     if many > 1 { home.plus(turn.apply(s.at)) } else { at }
 }
+/// Of something of wood that is as thin as a door: the way through it, and the way its boards run. A post or a beam is none, and its stump carries what breaks off.
+priv fn Wreck.leaf_of(w: Wreck, thing: u32) -> Option<(Vec3, Vec3)> {
+    if w.cut(thing).stuff != .Wood { return .None }
+    let (size, turn) = (w.cut(thing).hi.minus(w.cut(thing).lo), w.things[thing].turn)
+    let (thin, long) = (size.x.min(size.y).min(size.z), size.x.max(size.y).max(size.z))
+    if thin * 5.0 > size.x + size.y + size.z - thin - long { return .None }
+    let face = if size.x == thin { RIGHT } else if size.y == thin { UP } else { vec3(0.0, 0.0, 1.0) }
+    let along = w.cut(thing).grain
+    if along.length() < 0.5 || along.dot(face).abs() > 0.5 { return .None }
+    .Some((turn.apply(face), turn.apply(along)))
+}
 /// The pieces of one pattern in place of the whole thing, each where it was.
 priv fn Wreck.opens(mut w: Wreck, thing: u32, set: u32) {
     let (home, turn, s) = (w.things[thing].at, w.things[thing].turn, w.cut(thing).sets[set])
@@ -392,6 +403,7 @@ priv fn Wreck.opens(mut w: Wreck, thing: u32, set: u32) {
         let (grip, bounce) = match w.cut(thing).stuff { .Clay => (0.45f32, 0.18f32), .Stone => (0.6f32, 0.08f32), .Wood => (0.5f32, 0.15f32), .Glass => (0.35f32, 0.12f32) }
         w.heap.feels(part, grip, bounce)
         if w.cut(thing).stuff == .Glass { w.heap.in_frame(part, thing + 1) }
+        if w.leaf_of(thing) is .Some((face, along)) { w.heap.in_leaf(part, thing + 1, face, along) }
         // a shard is bent: its box is thicker than its wall, and stands where the shard itself would fall over
         let (thin, long) = (b.half.x.min(b.half.y).min(b.half.z), b.half.x.max(b.half.y).max(b.half.z))
         let wide = b.half.x + b.half.y + b.half.z - thin - long
@@ -734,6 +746,7 @@ priv fn Wreck.let_go(mut w: Wreck, thing: u32, at: Vec3, way: Vec3, joules: f32)
     let first_bit = w.cut(thing).sets[w.things[thing].set ?? 0].bits.0
     // what is new, and how heavy all of it is
     let (fresh, all): (Vec<(u32, f32, Vec3, u32)>, f32) = ([], 0.0)
+    let fell: Vec<bool> = []
     for g in groups {
         let held = false
         for s in g { if w.things[thing].holds[s + first_bit] { held = true } }
@@ -747,18 +760,19 @@ priv fn Wreck.let_go(mut w: Wreck, thing: u32, at: Vec3, way: Vec3, joules: f32)
         }
         if w.heap.room() == 0 { w.make_room() }
         // nothing new when a body still is what it was
-        if w.heap.free(list) is .Some(b) { let m = w.heap.bodies[b].mass ; all += m ; fresh.push((b, m, w.heap.bodies[b].at, list[0])) }
+        if w.heap.free(list) is .Some(b) { fell.push(body != HEAP_WORLD) ; let m = w.heap.bodies[b].mass ; all += m ; fresh.push((b, m, w.heap.bodies[b].at, list[0])) }
     }
     // a hammer of a kilo brings its push along, and hands on as much of it as pieces take: near ones the most. So a chip flies, and what is left of
     // the vase only shifts
     let push = (2.0 * joules).max(0.0).sqrt() * WRECK_HANDS_ON
     let shares: f32 = 0.0
     let (split, glass) = (w.cut(thing).stuff == .Stone, w.cut(thing).stuff == .Glass)
-    let tipping = dice(w.throws + 1, "tipping")
+    let (tipping, leaf) = (dice(w.throws + 1, "tipping"), w.leaf_of(thing))
     w.throws += 1
     let rand = dice(w.throws, "throws")
     for (_, _, mid, _) in fresh { shares += near_to(at, mid) }
-    for (b, m, mid, part) in fresh {
+    for f in 0..fresh.len() {
+        let (b, m, mid, part) = fresh[f]
         let v = (push * near_to(at, mid) / shares.max(0.001) / (m + 0.05)).min(WRECK_FAST)
         let any = vec3(rand.range_f32(-1.0, 1.0), rand.range_f32(-0.3, 1.0), rand.range_f32(-1.0, 1.0))
         let out = mid.minus(at).unit_or(way).times(0.8).plus(way.times(0.9)).plus(any.times(0.35)).unit_or(way)
@@ -777,10 +791,28 @@ priv fn Wreck.let_go(mut w: Wreck, thing: u32, at: Vec3, way: Vec3, joules: f32)
             let quick = (0.16 / w.heap.parts[part].half.length().max(0.03)).clamp(1.3, 2.4)
             (to.times(tipping.range_f32(0.25, 0.80)), UP.cross(to).times(tipping.range_f32(1.6, 4.2) * quick).plus(to.times(tipping.range_f32(-2.6, 2.6) * quick)).plus(UP.times(tipping.range_f32(-2.8, 2.8) * quick)))
         } else { (Vec3 {}, Vec3 {}) }
-        w.heap.launch(b, w.heap.speed_at(b, mid).plus(out.times(v)).plus(parts), w.heap.spin(b).plus(any.cross(way).times(v * 1.5)).plus(tips))
+        let (go, spin) = (w.heap.speed_at(b, mid).plus(out.times(v)).plus(parts), w.heap.spin(b).plus(any.cross(way).times(v * 1.5)).plus(tips))
+        // only out of a leaf that stands: what breaks off something that fell, or is falling, goes as anything does
+        let out_of: Option<(Vec3, Vec3)> = if fell[f] { .None } else { leaf }
+        match out_of {
+            .Some((face, along)) => {
+                // a board leaves the leaf through its own gap: out on the far side of the blow, its upper end first, and never sideways through those that still stand beside it. With its foot first its head would swing to the front
+                let (over, to) = (face.cross(along), out_of_leaf(face, way, go))
+                let up = if along.y < 0.0 { along.times(-1.0) } else { along }
+                let first = if over.cross(up).dot(to) < 0.0 { -1.0f32 } else { 1.0 }
+                let quick = tipping.range_f32(0.5, 1.1) / w.heap.parts[part].half.length().max(0.25)
+                w.heap.launch(b, to.times(go.dot(to).max(0.0) + 0.5).plus(along.times(go.dot(along))), over.times(first * quick.min(2.4)))
+            }
+            _ => { w.heap.launch(b, go, spin) }
+        }
     }
     if all > 0.0 { w.drops_from(thing) }
     all
+}
+/// Out of a leaf on the far side of the blow. A blow along the leaf has no far side: then to the side to which the board moves already.
+fn out_of_leaf(face: Vec3, way: Vec3, go: Vec3) -> Vec3 {
+    let side = if way.dot(face).abs() > 0.1 { way.dot(face) } else { go.dot(face) }
+    if side < 0.0 { face.times(-1.0) } else { face }
 }
 /// 1 at the blow, a third at 25 cm.
 priv fn near_to(at: Vec3, mid: Vec3) -> f32 { let d = mid.minus(at) ; 1.0 / (1.0 + 32.0 * d.dot(d)) }
@@ -1054,14 +1086,18 @@ priv fn Wreck.takes(mut w: Wreck, s: Saved, name: str) -> bool {
     w.throws = all[2].to_u64()
     true
 }
-/// After a load: a shard of glass that neither hangs nor moves has come to rest, and is solid to all others again.
+/// After a load: a shard of glass or a board that neither hangs nor moves has come to rest, and is solid to all others again.
 priv fn Wreck.out_of_frame(mut w: Wreck, thing: u32) {
     let .Some(set) = w.things[thing].set else { return }
-    if w.cut(thing).stuff != .Glass { return }
+    let wood = w.cut(thing).stuff == .Wood
+    if w.cut(thing).stuff != .Glass && !wood { return }
     let first = w.cut(thing).sets[set].bits.0
     for q in 0..w.things[thing].shards.len().to_u32() {
         let part = w.things[thing].shards[q].part
-        if !w.things[thing].shards[q].gone && !w.things[thing].holds[first + q] && !w.heap.moves(part) { w.heap.in_frame(part, 0) }
+        if w.things[thing].shards[q].gone || w.things[thing].holds[first + q] || w.heap.moves(part) { continue }
+        // a board of a door stands as long as it hangs together with one that is held
+        if wood { let stands = false ; for s in w.group_of(thing, q) { if w.things[thing].holds[first + s] { stands = true } } ; if stands { continue } }
+        w.heap.in_frame(part, 0)
     }
 }
 /// Entry `n` of a save into thing `i`, which has its mark.

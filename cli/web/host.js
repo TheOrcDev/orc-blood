@@ -178,7 +178,9 @@ export class Host {
       if (this.oom) return;
       const memory = error?.name === 'GPUOutOfMemoryError' || error?.constructor?.name === 'GPUOutOfMemoryError' || !!(globalThis.GPUOutOfMemoryError && error instanceof GPUOutOfMemoryError);
       if (memory) this.oom = true;
-      onProblem({ kind: 'card', ...(memory && { memory: true }), text: error?.message || (memory ? 'out of graphics memory' : 'graphics card error') });
+      // So a card says it, too, that has no room left for a pipeline.
+      const inside = error?.constructor?.name === 'GPUInternalError';
+      onProblem({ kind: 'card', ...(memory && { memory: true }), ...(inside && { inside: true }), text: error?.message || (memory ? 'out of graphics memory' : 'graphics card error') });
     });
   }
   /** Enables pipeline spec capture for `orc speed --prices`. Left off in normal play and ordinary `orc speed`. */
