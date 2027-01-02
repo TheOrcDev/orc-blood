@@ -7,21 +7,32 @@ const HIDE: u32 = 0
 const SIZE: u32 = 1
 /// `point_x`: which clip. `point_y`: at which second. `wheel`: how high above the ground.
 const CLIP: u32 = 2
+/// With CLIP, for `orc sheet`: no ground, and a wall far behind it that no shadow falls on, so that what is the figure shows
+/// against a black and a white one. `look_x`: which side it is seen from, one of SIDES. `look_y`: 0 for black, 1 for white.
+const FLAT: u32 = 3
 
-pub struct Play { one: kit.Actor, at: kit.Vec3, up: f32 = 0.0, hidden: bool = false, ground: bool = false }
+pub struct Play { one: kit.Actor, at: kit.Vec3, up: f32 = 0.0, hidden: bool = false, ground: bool = false, flat: bool = false, side: f32 = 0.0, white: bool = false }
+
+/// Where the eye is for `orc sheet`, from the figure, which looks to -z: on its right, its left, before it, behind it.
+fn side(which: f32) -> kit.Vec3 {
+    if which == 1.0 { kit.vec3(-1.0, 0.0, 0.0) } else if which == 2.0 { kit.vec3(0.0, 0.0, -1.0) } else if which == 3.0 { kit.vec3(0.0, 0.0, 1.0) } else { kit.vec3(1.0, 0.0, 0.0) }
+}
 
 fn front(which: f32) -> kit.Vec3 {
     if which == 1.0 { kit.vec3(0.0, 0.0, -1.0) } else if which == 2.0 { kit.vec3(1.0, 0.0, 0.0) } else if which == 3.0 { kit.vec3(-1.0, 0.0, 0.0) } else { kit.vec3(0.0, 0.0, 1.0) }
 }
 
 impl kit.Game for Play {
-    fn about() -> kit.About { kit.about("A figure").action("hide", []).action("size", []).action("clip", []) }
+    fn about() -> kit.About { kit.about("A figure").action("hide", []).action("size", []).action("clip", []).action("flat", []) }
     fn figures() -> Vec<str> { ["figure.glb"] }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
     fn start(_seed: u64, _level: u32) -> Play { Play { one: kit.actor("figure.glb", 1.0, kit.vec3(0.0, 0.0, 0.0)), at: kit.vec3(0.0, 0.0, 0.0) } }
     fn step(mut g: Play, i: kit.Input, mut _s: kit.Sound) {
         g.hidden = i.holds(HIDE)
         g.ground = i.holds(CLIP)
+        g.flat = i.holds(FLAT)
+        // one moment after another, each at once: nothing of the one before may show in it
+        if g.flat { g.side = i.now.look_x ; g.white = i.now.look_y > 0.5 ; g.one.fade = 0.0 }
         if i.holds(SIZE) {
             g.at = kit.vec3(i.now.look_x, 0.0, i.now.look_y)
             g.one = kit.actor("figure.glb", i.now.wheel, g.at)
@@ -41,8 +52,17 @@ impl kit.Game for Play {
         p.clouds = 0.0
         p.sun = kit.vec3(-0.45, 0.8, -0.6)
         p.shade = 0.6
+        if g.flat {
+            // the light comes from above the eye and a little from its left, whichever side that is
+            let eye = side(g.side)
+            let left = kit.vec3(0.0 - eye.z, 0.0, eye.x)
+            p.sun = eye.times(0.55).plus(kit.vec3(0.0, 0.8, 0.0)).plus(left.times(0.25))
+            p.bloom = 0.0
+            let wall = if eye.x != 0.0 { kit.vec3(1.0, 200.0, 200.0) } else { kit.vec3(200.0, 200.0, 1.0) }
+            p.add(kit.Thing { shape: .Box, at: eye.times(-60.0), size: wall, color: if g.white { kit.rgb(0xFFFFFF) } else { kit.rgb(0x000000) }, casts: false, shaded: false })
+        }
         // under a clip, for one has to see which foot is down
-        if g.ground { p.box(kit.vec3(0.0, -0.05, 0.0), kit.vec3(4000.0, 0.1, 4000.0), kit.rgb(0x7E8A78)) ; p.sun = kit.vec3(0.6, 0.8, -0.45) }
+        if g.ground && !g.flat { p.box(kit.vec3(0.0, -0.05, 0.0), kit.vec3(4000.0, 0.1, 4000.0), kit.rgb(0x7E8A78)) ; p.sun = kit.vec3(0.6, 0.8, -0.45) }
         if !g.hidden { p.actor(g.one) }
     }
     fn state(_g: Play) -> kit.State { .Playing }
