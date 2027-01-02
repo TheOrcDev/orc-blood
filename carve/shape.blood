@@ -26,6 +26,8 @@ pub trait Shape {
     fn finer(f: Self, p: V3) -> f32 { 1.0 }
     /// Pieces of the picture never reach from one zone into another: number what lies close to something else, such as an arm beside a body.
     fn zone(f: Self, p: V3) -> u32 { 0 }
+    /// For something large: which of its pictures a place belongs to, each as large as `--size`. Without it there is one for all.
+    fn sheet(f: Self, p: V3) -> u32 { 0 }
     /// For a figure: its skeleton, joint after joint, each after the one it hangs on. And their names with a space between.
     fn bones(f: Self) -> Vec<Bone> { [] }
     fn names(f: Self) -> str { "" }

@@ -30,3 +30,21 @@ test('only what glows has a picture of its light', async (t) => {
 test('a file that says it glows and ends too early is refused', async (t) => {
   await assert.rejects(file(t, part(255).subarray(0, -1)), /is not whole/);
 });
+
+/** Several of them in one file, as carve/make.blood writes a shape that lies on several sheets. */
+const several = (...parts) => { const word = (x) => { const b = Buffer.alloc(4); b.writeUInt32LE(x); return b; }; return Buffer.concat([word(0xffffffff), word(parts.length), ...parts.flatMap((p) => [word(p.length), p])]); };
+test('a shape on several sheets has its pictures and a material for each', async (t) => {
+  const it = await file(t, several(part(null), part(255)));
+  assert.equal(it.materials.length, 2);
+  assert.equal(it.images.length, 7);
+  assert.equal(it.materials[0].emissiveTexture, undefined);
+  assert.deepEqual(it.materials[1].emissiveTexture, { index: 6 });
+  assert.equal(it.nodes.length, 1);
+  assert.deepEqual(it.meshes.map((m) => m.primitives.map((p) => p.material)), [[0, 1]]);
+});
+test('sheets that end too early, or have something behind them, are refused', async (t) => {
+  const whole = several(part(null), part(null));
+  await assert.rejects(file(t, whole.subarray(0, -1)), /is not whole/);
+  await assert.rejects(file(t, Buffer.concat([whole, Buffer.alloc(4)])), /is not whole/);
+  await assert.rejects(file(t, several()), /is not whole/);
+});

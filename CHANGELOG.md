@@ -11,6 +11,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### New
 
 - **Shapes of `orc make` can glow:** `carve.Paint { color, glow: 0.3 }` for embers, lamps, burning signs and eyes, from 0 to 1. Only a model that glows somewhere gets the further picture for it; every other one is made byte for byte as before. Until now only models from `art/` could glow.
+- Something large out of `orc make` can lie on several sheets, so that it is sharp on the medium level too: `sheet(f, p)` in a shape says which of its pictures a place belongs to. A shape without it is made as before.
 - `orc check` says so when a kept play shows nothing of the game for two seconds or more while somebody plays, such as with a camera below the ground, and where the camera stands then. `orc see` says it of its pictures. It is a remark and never a fault: games with only words and flat shapes, menus and ends get none.
 - `orc check` has a hint when a picture shows `harm` otherwise than it will have been meant: something that a figure holds has `harm` and the game doesn't say `harms`, or more than 4,095 parts have it. Both are drawn whole, as before, and the game still passes.
 

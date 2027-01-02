@@ -97,6 +97,19 @@ function lit(rgb, glow) {
   return out;
 }
 
+/** One of its sheets after the other: a shape that lies on several has a word in front that no single one begins with, how many they are, and before each how long it is. */
+function sheetsIn(b, file) {
+  if (b.length < 8 || b.readUInt32LE(0) !== 0xffffffff) return [b];
+  const out = [];
+  let at = 8;
+  for (let left = b.readUInt32LE(4); left > 0; left--) {
+    if (at + 4 > b.length || at + 4 + b.readUInt32LE(at) > b.length) throw Error(`${file} is not whole`);
+    out.push(b.subarray(at + 4, at += 4 + b.readUInt32LE(at)));
+  }
+  if (!out.length || at !== b.length) throw Error(`${file} is not whole`);
+  return out;
+}
+
 /** `parts`: [[name, file]]. Gives the bytes, what to say, the joints that each clip moves, and of those that go somewhere the metres a second that they are made for and the line for the game. `clips`: what moves-check.mjs has to know of each. */
 export async function packed(parts) {
   const told = [], moved = Object.create(null), speeds = Object.create(null), strides = Object.create(null);
@@ -104,8 +117,7 @@ export async function packed(parts) {
   const doc = { asset: { version: '2.0', generator: GENERATOR }, scene: 0, scenes: [{ nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [], images: [], textures: [], samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 33071 }] };
   const data = []; let at = 0;
   const view = (b, target) => { const i = doc.bufferViews.push({ buffer: 0, byteOffset: at, byteLength: b.length, ...(target ? { target } : {}) }) - 1; const pad = Buffer.alloc(-b.length & 3); data.push(b, pad); at += b.length + pad.length; return i; };
-  const loaded = await Promise.all(parts.map(async (p) => {
-    const [name, file] = p, b = fs.readFileSync(file);
+  const loaded = await Promise.all(parts.flatMap(([name, file]) => sheetsIn(fs.readFileSync(file), file).map((b) => [name, b, file])).map(async ([name, b, file]) => {
     const [n, k, word, bones] = [0, 4, 8, 12].map((o) => b.readUInt32LE(o)), size = word & 0xffff, glows = word >= 65536;
     const corners = b.subarray(16, 16 + n * 32), order = b.subarray(16 + n * 32, 16 + n * 32 + k * 4), flat = 16 + n * 32 + k * 4 + size * size * 9, end = flat + (glows ? size * size : 0), art = b.subarray(16 + n * 32 + k * 4, flat), glow = b.subarray(flat, end);
     if (art.length !== size * size * 9 || (glows && glow.length !== size * size)) throw Error(`${file} is not whole`);
@@ -151,8 +163,10 @@ export async function packed(parts) {
       told.push(`${m.name}: ${m.k / 3} triangles, ${m.n} corners, pictures ${m.size}, ${(m.pictures.reduce((a, b) => a + b.length, 0) / 1e6).toFixed(2)} MB, ${(100 - m.bare / m.size / m.size * 100).toFixed(0)}% of them used`);
       continue;
     }
-    const mesh = doc.meshes.push({ name: m.name, primitives: [{ attributes, indices, material }] }) - 1;
-    doc.scenes[0].nodes.push(doc.nodes.push({ name: m.name, mesh }) - 1);
+    // the sheets of one thing are one thing
+    const same = doc.meshes.at(-1)?.name === m.name ? doc.meshes.at(-1) : null;
+    if (same) same.primitives.push({ attributes, indices, material });
+    else doc.scenes[0].nodes.push(doc.nodes.push({ name: m.name, mesh: doc.meshes.push({ name: m.name, primitives: [{ attributes, indices, material }] }) - 1 }) - 1);
     told.push(`${m.name}: ${m.k / 3} triangles, pictures ${m.size}, ${(m.pictures.reduce((a, b) => a + b.length, 0) / 1e6).toFixed(2)} MB, ${m.bare} points without a triangle`);
   }
   if (joints) {
