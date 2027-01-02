@@ -52,10 +52,10 @@ const VIEWS = [
   ['above', [0, 1, 0]], ['below', [0, -1, 0]], ['front, from its left above', [-1, 0.7, -1]], ['back, from its right above', [1, 0.7, 1]],
 ];
 const OUTLINES = [0, 1, 4, 6];
-const FRONTS = ['+z', '-z', '+x', '-x'];
+export const FRONTS = ['+z', '-z', '+x', '-x'];
 
 /** The viewer for a model or for a figure, built once for each state of the engine. */
-async function viewer(kind) {
+export async function viewer(kind) {
   const home = path.join(HOME, 'viewer', kind), stage = path.join(home, 'new'), game = path.join(home, 'game');
   const web = path.join(process.env.ORC_REPO ? path.resolve(process.env.ORC_REPO) : path.join(CLI, '..'), 'kit/example/game/web.blood');
   remove(stage);
@@ -88,7 +88,7 @@ const outline = (flat, eye, half) => {
 /** What the engine says about a figure: { card } with { tall, lowest, faces, resting, clips, joints, shapes }, and { found,
  *  scale, tall, feet }, the same measured at rest and how an actor stands there, and `moments(first, many)` of its clips. Or { no }, why
  *  it takes the file for none. */
-function asFigure(module, file, whole) {
+export function asFigure(module, file, whole) {
   const known = feetSaid(whole);
   const ask = (name, read) => { const i = new Instance(module), at = i.alloc(file.length); i.bytes(at, file.length).set(file); return read(i, name, at, file.length); };
   try {
