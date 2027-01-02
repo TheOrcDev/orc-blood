@@ -8,12 +8,12 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
-import { held } from '../lib/held.mjs';
+import { held, restsOf } from '../lib/held.mjs';
 import { covers } from '../lib/leaves.mjs';
 import { IN_LIGHT, IN_SUN, SUN, lightOf, standsOut, sunAt } from '../lib/light.mjs';
 import { markOf, swaying } from '../lib/wind.mjs';
-import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, PIPELINES, AIR, FRAME, IN_FRAME, CREW, CUT_FIGURES, LOOKS, SHADES, boxed, hidden, measures, people, picture, rests } from '../lib/seen.mjs';
-import { crossing, Session, act, apart, belongs, calledHere, darkness, gather, inWords, lies, middleOf, moment, plainName, sameAs, screenOf, seat } from '../lib/sensing.mjs';
+import { CORNER_BYTES, CUTS, LAID, LIGHT, OPENS, OPS, OWN_LIGHT, Reader, THINGS, THING_BYTES, PIPELINES, AIR, FRAME, IN_FRAME, CREW, CUT_FIGURES, LOOKS, SHADES, boxed, hidden, measures, people, picture, rests, view } from '../lib/seen.mjs';
+import { crossing, Session, act, apart, belongs, calledHere, darkness, gather, inWords, lies, middleOf, moment, moved, plainName, sameAs, screenOf, seat } from '../lib/sensing.mjs';
 import { Game } from '../web/game.js';
 import { kitGame } from './kit-game.mjs';
 
@@ -223,31 +223,101 @@ test('a figure is as its joints bend it, and a box only where no drawing shows i
   actors[0].bounds = [[-1, -1, -1], [1, 1, 1]];
   assert.equal(see(reader).all.length, 0);
 });
-test('what keeps its place by a joint that tilts is held, and nothing else is', () => {
-  // [about x, about y, metres to the right]; the file of the figure is in centimetres
-  const turned = ([x, y, right], size = 1) => { const [a, b, c, d] = [Math.cos(x), Math.sin(x), Math.cos(y), Math.sin(y)]; return [c * size, d * b * size, d * a * size, right, 0, a * size, -b * size, 0, -d * size, c * b * size, c * a * size, -4]; };
+/** A figure of hip, hand and foot with one thing beside it, as `held` reads them. The joints are in `size` of a metre, as many files have them. */
+const grip = (size = 1) => {
   const times = (a, b) => [0, 4, 8].flatMap((r) => [0, 1, 2, 3].map((k) => a[r] * b[k] + a[r + 1] * b[4 + k] + a[r + 2] * b[8 + k] + (k === 3 ? a[r + 3] : 0)));
-  const skin = new DataView(new ArrayBuffer(24)), still = [0, 0, 0];
-  for (const k of [0, 1]) { skin.setUint8(k * 12, k); skin.setUint16(k * 12 + 4, 65535, true); }
-  const inHand = [100, 0, 0, 5, 0, 100, 0, -6, 0, 0, 100, 1];
-  // one look: how hip and hand stand, and where the thing is
-  const look = (kept, hip, hand, rows) => {
-    const joints = new Float32Array([...Array(12).fill(0), ...turned(hip, 0.01), ...turned(hand, 0.01)]), reader = { buffers: new Map([[CREW + 1, new Uint8Array(joints.buffer)], [5, new Uint8Array(skin.buffer)]]) };
-    const things = [{ k: 3, parts: [{ rows: [...STAND], draw: { body: true, crew: { skin: 5, first: 1, lo: [hand[2] - 0.5, -1, -4.5], hi: [hand[2] + 0.5, 1, -3.5] } } }] }, { k: 8, parts: [{ rows, draw: { corners: 1, from: 0 } }] }];
-    return [...held(reader, things, kept)];
-  }, STAND = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -4], by = (hand) => times(turned(hand, 0.01), inHand);
-  const kept = new Map(), swung = [0.5, 0.2, 0.3];
-  assert.deepEqual(look(kept, still, still, by(still)), [], 'one look alone says nothing');
-  assert.deepEqual(look(kept, still, still, by(still)), [], 'nor does the same pose twice');
-  assert.deepEqual(look(kept, still, swung, by(swung)), [[8, 3]]);
-  assert.deepEqual(look(kept, still, still, by(still)), [[8, 3]], 'proved once it stays so');
-  assert.deepEqual(look(kept, still, swung, by(still)), [], 'let go it stays where it was');
-  // a crate on a lift, and on a cart that turns, beside somebody who stands still
-  for (const rides of [[0, 0, 2], [0, 1.2, 0.4]]) { const on = new Map(); look(on, still, still, by(still)); assert.deepEqual(look(on, rides, rides, by(rides)), [], `${rides}`); }
-  // what lies there while the hand swings by, and what is farther away than an arm
-  const lies = new Map(), far = times(turned(still, 0.01), [100, 0, 0, 400, 0, 100, 0, 0, 0, 0, 100, 0]), farToo = times(turned(swung, 0.01), [100, 0, 0, 400, 0, 100, 0, 0, 0, 0, 100, 0]);
-  look(lies, still, still, by(still)); assert.deepEqual(look(lies, still, swung, by(still)), []);
-  look(lies, still, still, far); assert.deepEqual(look(lies, still, swung, farToo), []);
+  // turned about x, then about z, then about y
+  const at = ([x, y, z], [a = 0, b = 0, c = 0] = [], s = 1) => { const [p, q, r, t, u, v] = [Math.cos(a), Math.sin(a), Math.cos(b), Math.sin(b), Math.cos(c), Math.sin(c)]; return times(times([u, 0, v, x, 0, 1, 0, y, -v, 0, u, z], [r, -t, 0, 0, t, r, 0, 0, 0, 0, 1, 0]), [s, 0, 0, 0, 0, p * s, -q * s, 0, 0, q * s, p * s, 0]); };
+  const skin = new DataView(new ArrayBuffer(36)), corners = new Float32Array(3 * CORNER_BYTES / 4), kept = new Map();
+  for (const k of [0, 1, 2]) { skin.setUint8(k * 12, k); skin.setUint16(k * 12 + 4, 65535, true); }
+  for (const [k, p] of [[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5], [0.5, -0.5, 0.5]].entries()) corners.set(p, k * CORNER_BYTES / 4);
+  // where the joints are at rest: what the drawing says moves the skin from there
+  const REST = [[0, 1, 0], [0.4, 1, 0], [0.1, 0.1, 0]];
+  const look = ({ stands = [0, 0, 0], joints, things, rests = true, two = false }) => {
+    const moves = joints.map((m, j) => times(m, [size, 0, 0, -REST[j][0], 0, size, 0, -REST[j][1], 0, 0, size, -REST[j][2]]));
+    const list = new Float32Array([...Array(12).fill(0), ...moves.flat(), ...(two ? moves.flat() : [])]), reader = { mesh: () => ({ corners, indices: new Uint32Array([0, 1, 2]) }), buffers: new Map([[CREW + 1, new Uint8Array(list.buffer)], [5, new Uint8Array(skin.buffer)]]) };
+    const body = (k, first) => ({ k, name: 'ann.glb', at: stands, parts: [{ rows: at([0, 0, 0]), draw: { body: true, crew: { skin: 5, first, lo: [stands[0] - 0.5, stands[1], stands[2] - 0.5], hi: [stands[0] + 0.5, stands[1] + 1.8, stands[2] + 0.5] } } }] });
+    const all = [body(3, 1), ...(two ? [body(4, 4)] : []), ...things.map((rows, n) => ({ k: 8 + n, name: 'thing', parts: [{ rows, draw: { corners: 10 + n, from: 0, count: 3, base: 0 } }] }))];
+    return [...held(reader, all, kept, { restsOf: () => (rests ? REST.map((p) => p.map((x) => x / size)) : null) })];
+  };
+  return { look, at, times };
+};
+test('what keeps its place by a joint that tilts is held, and nothing else is', () => {
+  for (const size of [1, 0.01]) for (const long of [1, 0.01]) {
+    const { look, at, times } = grip(size), hip = at([0, 1, 0]), foot = at([0.1, 0.1, 0]), still = at([0.4, 1, 0]), swung = at([0.45, 1.1, 0.2], [0.5, 0.2, 0.1]), by = (hand) => times(hand, at([0, 0, -0.3], [0.3, 0, 0], long));
+    const see = (hand, rows) => look({ joints: [hip, hand, foot], things: [rows] });
+    assert.deepEqual(see(still, by(still)), [], 'one look alone says nothing');
+    assert.deepEqual(see(still, by(still)), [], 'nor does the same pose twice');
+    assert.deepEqual(see(swung, by(swung)), [[8, 3]]);
+    assert.deepEqual(see(still, by(still)), [[8, 3]], 'proved once it stays so');
+    assert.deepEqual(see(swung, by(still)), [], 'let go it stays where it was');
+    // what lies still right beside a hand that tilts a little, also when its file is in centimetres
+    for (const a of [0.056, 0.07, 0.09]) { const one = grip(size), lies = at([0.4, 0.97, 0], [], long); one.look({ joints: [hip, still, foot], things: [lies] }); assert.deepEqual(one.look({ joints: [hip, at([0.4, 1, 0], [a]), foot], things: [lies] }), [], `${size} ${long} ${a}`); }
+    // what is farther away than an arm
+    const far = grip(size), off = (hand) => times(hand, at([4, 0, 0], [], long));
+    far.look({ joints: [hip, still, foot], things: [off(still)] });
+    assert.deepEqual(far.look({ joints: [hip, swung, foot], things: [off(swung)] }), []);
+  }
+});
+test('what rides along with somebody isn\'t held by them', () => {
+  const ride = (all, hip, hand, things, big) => { const { times, at } = grip(), on = (m) => times(all, m); return { stands: [all[3], all[7], all[11]], joints: [on(hip), on(hand), on(at([0.1, 0.1, 0]))], things: [...things.map(on), ...(big ? [on(at([0, -0.1, 0], [], 3))] : [])] }; };
+  const { at } = grip(), hip = at([0, 1, 0]), hand = at([0.4, 1, 0]), crate = at([0.3, 0.05, 0], [], 0.3), under = at([0.42, 0.6, 0], [], 0.2);
+  // a lift, a cart that turns, a boat that climbs or leans; the last time with arms that move
+  for (const way of [at([0, 2, 0]), at([1, 0, 0], [0, 0, 1.2]), at([1, 0.3, 0], [0.1]), at([1, 0.3, 0], [0, 0.2])]) for (const moves of [hand, at([0.3, 1.2, 0.2], [0.6])]) {
+    const one = grip();
+    one.look(ride(at([0, 0, 0]), hip, hand, [crate, under], false));
+    assert.deepEqual(one.look(ride(way, hip, moves, [crate, under], false)), []);
+  }
+  // a foot stands while the hips sway: on firm ground, and on a deck that leans
+  const sways = at([0.03, 1, 0], [0, 0.12]);
+  for (const [way, big] of [[at([0, 0, 0]), false], [at([0, 0, 0]), true], [at([1, 0.3, 0], [0.1]), true]]) {
+    const one = grip();
+    one.look(ride(at([0, 0, 0]), hip, hand, [crate], big));
+    assert.deepEqual(one.look(ride(way, sways, hand, [crate], big)), []);
+  }
+  // but what somebody on that deck has in a hand that moves is held
+  const one = grip(), sword = (h) => one.times(h, at([0, 0, -0.3])), moved = at([0.3, 1.2, 0.2], [0.6]);
+  one.look(ride(at([0, 0, 0]), hip, hand, [sword(hand)], true));
+  assert.deepEqual(one.look(ride(at([1, 0.3, 0], [0.1]), hip, moved, [sword(moved)], true)), [[8, 3]]);
+});
+test('what hangs upright below a hand that moves is held, and what only goes along isn\'t', () => {
+  const walk = [[0, 0, 0], [0.5, 0, 0]], { at } = grip(0.01), turn = (yaw, [x, y, z]) => [Math.cos(yaw) * x + Math.sin(yaw) * z, y, Math.cos(yaw) * z - Math.sin(yaw) * x];
+  // two looks, in the second they have walked on and turned round: where the hand is by their own axes, and where the thing is from the hand or from their place
+  const two = (hands, thing, { from = 'hand', rests = true, double = false, foot = [0.1, 0.1, 0] } = {}) => {
+    const one = grip(0.01);
+    return hands.map((hand, n) => {
+      const yaw = n * 0.7, all = (p) => turn(yaw, p).map((x, i) => x + walk[n][i]), base = from === 'hand' ? hand : from === 'foot' ? foot : [0, 0, 0];
+      return one.look({ stands: walk[n], joints: [at(all([0, 1, 0]), [0, 0, yaw]), at(all(hand), [n * 0.5, 0, yaw]), at(all(foot), [0, 0, yaw])], things: [at(all(base.map((x, i) => x + thing[i])), [0, 0, from === 'world' ? 0 : yaw], 0.2)], rests, two: double });
+    }).at(-1);
+  }, swings = [[0.4, 1, 0], [0.38, 1.02, 0.25]];
+  assert.deepEqual(two(swings, [0, -0.4, 0]), [[8, 3]]);
+  assert.deepEqual(two(swings, [0, -0.4, 0], { rests: false }), [], 'without the file nobody knows where the hand is');
+  assert.deepEqual(two([swings[0], swings[0]], [0, -0.4, 0]), [], 'a hand that is still says nothing');
+  for (const [thing, why] of [[[0, 0.4, 0], 'over the hand'], [[0.4, -0.4, 0], 'beside it'], [[0, -1.7, 0], 'far below it']]) assert.deepEqual(two(swings, thing), [], why);
+  // a ring at their feet, a mark over their head, a lantern on the cart they stand on
+  for (const thing of [[0, 0.01, 0], [0, 2.1, 0], [0.4, 0.6, 0]]) assert.deepEqual(two(swings, thing, { from: 'place' }), [], `${thing}`);
+  assert.deepEqual(two(swings, [0, -0.09, 0], { from: 'foot' }), [], 'what goes with a foot');
+  assert.deepEqual(two(swings, [0, -0.4, 0], { double: true }), [], 'two in the same place can\'t both hold it');
+});
+test('where the joints of a figure are at rest is read from its file', () => {
+  const bytes = fs.readFileSync(path.join(REPO, 'figure/files/strider.glb')), rests = restsOf(bytes);
+  assert.equal(rests.length, 16);
+  // hips and head one above the other, the hands at either side, in the file's centimetres
+  assert.ok(rests[0][1] > 60 && rests[3][1] > rests[0][1] + 30 && Math.abs(rests[6][0] + rests[9][0]) < 1 && Math.abs(rests[6][0]) > 10, JSON.stringify(rests));
+  for (const no of [bytes.subarray(0, 100), Buffer.from('no file')]) assert.equal(restsOf(no), null);
+  assert.equal(restsOf(fs.readFileSync(path.join(REPO, 'starters/arena/assets/boot.glb'))), null);
+});
+test('an old place of what is in a hand now is no longer told, and any other stays', () => {
+  const eye = [0, 1, 0], v = view({ ahead: [0, 0, -1], up: [0, 1, 0], lens: 50 }, 32, 18), pic = (near) => ({ v, camera: { eye }, near: new Float32Array(32 * 18).fill(1 / near) }), ann = { file: 'ann.glb' }, sword = (at, by) => ({ name: 'sword', at, by });
+  const old = { name: 'sword', at: [0, 1, -4], step: 0 }, here = [sword([1, 1, -3], ann)];
+  assert.equal(moved(old, here, 60, pic(9), here), true, 'one sees through the place');
+  assert.equal(moved(old, here, 60, pic(2), here), false, 'something stands before it');
+  assert.equal(moved({ ...old, at: [0, 1, 4] }, here, 60, pic(9), here), false, 'it is out of view');
+  assert.equal(moved(old, here, 60, pic(9), [...here, sword([0.1, 1, -4])]), false, 'another one lies there');
+  // in the same hand then: wherever that was, unless nobody gets so far
+  assert.equal(moved({ ...old, at: [0, 1, 4], by: 'ann.glb' }, here, 60, pic(9), here), true);
+  assert.equal(moved({ ...old, at: [0, 1, 40], by: 'ann.glb' }, here, 60, pic(9), here), false);
+  assert.equal(moved({ ...old, at: [0, 1, 4], by: 'bob.glb' }, here, 60, pic(9), here), false);
 });
 test('who holds something is named only when one sees them, and what is held needs nothing under it', async () => {
   const s = new Session(room, module, { seed: 1 });

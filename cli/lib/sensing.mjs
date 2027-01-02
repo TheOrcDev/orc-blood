@@ -14,7 +14,7 @@ import { asProblem, isGameError, newGame, reader as filesOf } from './project.mj
 import { inOneLine } from './say.mjs';
 import { holesOf } from './leaves.mjs';
 import { lightOf, standsOut } from './light.mjs';
-import { held } from './held.mjs';
+import { held, restsOf } from './held.mjs';
 import { Reader, hidden, measures, people, picture, rests } from './seen.mjs';
 
 /** So many points of the small picture a thing needs to get a name: 640 of one of 1280 x 720. What is smaller nobody knows by its look. */
@@ -51,6 +51,8 @@ export class Session {
     this.lone = new Map();      // for each secret and each model of it, whether nothing else had that model when it was drawn first
     this.holes = new Map();      // of each model with a cut-out, where its picture has holes
     this.looked = [];
+    this.borne = new Set();      // names of what was seen in a hand
+    this.rests = new Map();
     this.grips = new Map();      // what was where by whose joint: held.mjs
     this.looks = new Set(play.looks);
     this.heard = [];
@@ -61,6 +63,11 @@ export class Session {
   holesOf(name) {
     if (!this.holes.has(name)) this.holes.set(name, this.files.names.has(name) ? holesOf(this.files.read(name)) : null);
     return this.holes.get(name);
+  }
+  /** Where the joints of a figure's file are at rest, or null. */
+  restsOf(name) {
+    if (!this.rests.has(name)) this.rests.set(name, this.files.names.has(name) ? restsOf(this.files.read(name)) : null);
+    return this.rests.get(name);
   }
   async step(input) {
     await this.settle();
@@ -162,9 +169,9 @@ export class Session {
       group.unsure ||= t.unsure;
       if (t.box) group.box = group.box ? [Math.min(group.box[0], t.box[0]), Math.min(group.box[1], t.box[1]), Math.max(group.box[2], t.box[2]), Math.max(group.box[3], t.box[3])] : t.box;
     }
-    const holds = held(this.reader, pic.things, this.grips);
+    const holds = held(this.reader, pic.things, this.grips, { eye: camera.eye, restsOf: (name) => this.restsOf(name) });
     for (const t of groups) {
-      for (const k of t.ks) if (holds.has(k)) t.by = groups.find((x) => x.ks.has(holds.get(k)));
+      for (const k of t.ks) if (holds.has(k)) t.by ??= groups.find((x) => x.ks.has(holds.get(k)));
       // a model whose origin lies outside of it is where one sees it
       if (!t.own && !t.plain && t.points >= KNOWN) { const { lo, hi } = t.m = measures(this.reader, t, camera.eye); t.at = seat(t.at, lo, hi); }
       Object.assign(t, bearing(me, t.at), { share: t.points / pic.who.length });
@@ -184,8 +191,12 @@ export class Session {
       // a name that the game gave is there once, so what moves is known again
       const key = t.told ? t.name : `${t.name} ${t.at.map((x) => Math.round(x)).join(' ')}`, was = t.told || this.seen.has(key) ? null : sameAs(this.seen, t, rest, this.last, g.steps, sees);
       if (was) this.seen.delete(was); else if (!this.seen.has(key)) fresh.push(t);
-      this.seen.set(key, { name: t.name, at: t.at, step: g.steps, told: !!t.told });
+      this.seen.set(key, { name: t.name, at: t.at, step: g.steps, told: !!t.told, by: t.by?.file });
     }
+    // what somebody holds now lies no longer where it was
+    const carried = now.filter((t) => t.by && !t.told);
+    for (const t of carried) this.borne.add(t.name);
+    for (const [key, o] of this.seen) if (!o.told && o.step !== g.steps && this.borne.has(o.name) && moved(o, carried.filter((t) => t.name === o.name), g.steps, pic, named)) this.seen.delete(key);
     this.last = g.steps;
     // What can't be read. It may stand behind a wall, so the player gets no names of it.
     const drawn = new Set(actors.map((a) => a.file)), passed = [...this.reader.passed].map(([b, how]) => ({ name: nameOf(b), glass: how === 'glass' })).filter((x) => !drawn.has(x.name));
@@ -330,6 +341,16 @@ export function apart(parts, s) {
   for (const i of next) left.delete(i);
   for (const i of next) for (const k of left) if (touch(parts[i].box, parts[k].box)) { left.delete(k); next.push(k); }
   return left;
+}
+/** Whether the place `o` in `seen` is an old one of something that was seen in a hand. `its`: what has its name and is in a hand now. Either one of them was in the same one's hand
+ *  then, no farther off than they can have gone; or one sees that nothing of its name is there any more. What is out of view or behind something stays. */
+export function moved(o, its, step, pic, named) {
+  const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+  if (o.by && its.some((t) => t.by.file === o.by && flat(o.at, t.at) < 0.8 + 8 * (step - o.step) / STEPS)) return true;
+  if (named.some((x) => !x.by && x.name === o.name && flat(x.at, o.at) < 0.8)) return false;
+  const { v } = pic, d = o.at.map((x, i) => x + (i === 1 ? 0.05 : 0) - pic.camera.eye[i]), [x, y, z] = [v.right, v.up, v.ahead].map((a) => a[0] * d[0] + a[1] * d[1] + a[2] * d[2]);
+  const i = Math.floor(v.wide / 2 + x / z * v.fx), j = Math.floor(v.high / 2 - y / z * v.fx);
+  return z > 0.1 && i >= 0 && j >= 0 && i < v.wide && j < v.high && pic.near[j * v.wide + i] < 1 / Math.max(0.05, z - 0.1);
 }
 /** Under which key of `seen` this one was at the look before, when it says nothing of itself and has moved since: one of its name that was in sight then,
  *  no farther off than it can have gone, and whose place is in view now and empty. Null when it is a new one. */
