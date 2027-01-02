@@ -23,6 +23,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.SlideDoor` is a door whose leaves slide into the wall: `kit.slide_door(gap).shuts_after(2.0)`, then `d.let_in([hero], 2.0)` opens it for who comes near and `d.step_by([hero])` moves it. It catches nobody. By hand or with a key: `d.use_by(has_key)`.
 - `kit.Lift` is a lift with floors: `kit.lift(slab, [0.0, 4.0, 8.0]).doored(door)`, then `l.call(2)` and `l.step_by([hero])`. It stops for every call on its way, opens its door only where it stands, and waits for who stands under it.
 - `kit.WallRun` lets a walker run along a wall: `run.step(mut hero, want, level)` after the hero's step and before that of `kit.WallJump`, which jumps off it. `run.lean(camera, p.between, p.calm)` tips the picture a little.
+- `Prop.float_in` lets a loose thing float, drift with a stream or sink. `let under = barrel.float_in([g.lake], 0.5)` before `barrel.step(g.level)`. 0.5 is wood that lies half under, above 1 it sinks.
 
 ### Mended
 
