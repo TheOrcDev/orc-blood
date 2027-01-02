@@ -491,13 +491,13 @@ function modelOf(b) {
       known.set(key, ok);
       return ok;
     };
-    // Who uses a piece of the second part, anywhere in the first one, and which numbers are used for anything else than a shape key.
+    // Who uses a piece of the second part, anywhere in the first one, and which numbers are used for anything else than a shape key. A number given as a text is one, too.
     const users = new Map(), elsewhere = new Set(), tried = new Set(), KEYS = ['POSITION', 'NORMAL'];
     JSON.stringify(j, (k, x) => {
-      if (k === 'bufferView') users.set(x, (users.get(x) ?? 0) + 1);
-      else if (['indices', 'input', 'output', 'inverseBindMatrices'].includes(k)) elsewhere.add(x);
-      else if (k === 'attributes') Object.values(x ?? {}).forEach((n) => elsewhere.add(n));
-      else if (k === 'targets' && Array.isArray(x)) for (const shape of x) for (const [name, n] of Object.entries(shape ?? {})) if (!KEYS.includes(name)) elsewhere.add(n);
+      if (k === 'bufferView') users.set(Number(x), (users.get(Number(x)) ?? 0) + 1);
+      else if (['indices', 'input', 'output', 'inverseBindMatrices'].includes(k)) elsewhere.add(Number(x));
+      else if (k === 'attributes') Object.values(x ?? {}).forEach((n) => elsewhere.add(Number(n)));
+      else if (k === 'targets' && Array.isArray(x)) for (const shape of x) for (const [name, n] of Object.entries(shape ?? {})) if (!KEYS.includes(name)) elsewhere.add(Number(n));
       return x;
     });
     const moved = (n, name, corners) => {
