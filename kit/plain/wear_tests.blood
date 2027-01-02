@@ -307,6 +307,13 @@ test "the shader of old things takes the place of the other one in each of its l
     assert WEAR_WGSL.contains("fn aged(p: Point, kind: u32,")
     assert WEAR_MAKE_WGSL.split("const LAYER = 0u;").len() == 2 && WEAR_MAKE_WGSL.split("const SIDE = 1024.0;").len() == 2
 }
+test "boards that touch stay boards for the depth and for every light: one function says so, and each that asks it says what it is made of" {
+    assert WEAR_EDGE_WGSL.split("if (kind == 4u) { return free; }").len() == 2 && WEAR_EDGE_WGSL.split("fn free_of(kind: u32,").len() == 2
+    // the depth, the light at the high level, and the light that reads the store
+    for (shader, asks) in [(WEAR_EDGE_WGSL, "free_of(kind, "), (WEAR_WGSL, "free_of(p.kind.y, "), (WEAR_READ_WGSL, "free_of(p.kind.y, ")] {
+        assert shader.replace("fn free_of(", "").split("free_of(").len() == 2 && shader.split(asks).len() == 2
+    }
+}
 test "the pass for the depth breaks the same edges: both ask one function, and each of its marks is there once" {
     for mark in ["// mask varying", "// mask corner", "// mask test"] { assert open_form().split(mark).len() == 2 && worn_form().split(mark).len() == 1 }
     assert WEAR_EDGE_WGSL.split("fn cut_at(").len() == 2 && WEAR_WGSL.contains("cut_at(p.within, p.half_size, d,") && BROKEN_OFF.contains("cut_at(p.within, p.half_size,")

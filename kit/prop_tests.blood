@@ -177,6 +177,26 @@ test "prop rejects bad numbers and repeats six hundred steps" {
     }
 }
 
+test "prop thrown very fast stops at a thin wall, and one put inside a block gets out of it" {
+    let wall = [block(AHEAD.times(6.0), vec3(20.0, 20.0, 0.05))]
+    let p = prop(Vec3 {}, 0.1)
+    p.launch(AHEAD.times(900.0))
+    for _ in 0..30u32 { let _ = p.step(wall) ; assert p.at.z > -6.0 }
+    let level = [block(Vec3 {}, vec3(2.0, 2.0, 2.0)), block(vec3(0.0, -1.5, 0.0), vec3(40.0, 1.0, 40.0))]
+    let q = prop(Vec3 {}, 0.2)
+    for _ in 0..300u32 { let _ = q.step(level) }
+    assert q.at.is_finite() && !level[0].holds(q.at) && q.at.y > -1.0 && q.at.length() < 6.0
+}
+
+test "prop comes to rest four kilometres from the middle of the world, on the ground and not in it" {
+    let from = vec3(4000.0, 100.0, -4000.0)
+    let level = [block(from.minus(UP.times(0.5)), vec3(40.0, 1.0, 40.0))]
+    let p = prop(from.plus(UP.times(1.5)), 0.2)
+    p.launch(vec3(1.5, 0.0, 0.0))
+    for _ in 0..900u32 { let _ = p.step(level) ; assert p.at.y > from.y + 0.198 }
+    assert p.sleeping && p.at.y < from.y + 0.21 && p.at.far_from(from) < 8.0
+}
+
 fn float_sea() -> Fluid { water_plane(0.0, Vec3 {}) }
 
 test "prop in water: lies as deep as it is heavy, and then doesn't stir" {
