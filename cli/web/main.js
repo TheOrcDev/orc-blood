@@ -116,7 +116,7 @@ async function invited(id, keeper, anew) {
   return text;
 }
 
-async function open(level = LEVELS[params.get('level')] ?? 1) {
+async function open(level = LEVELS[params.get('level')] ?? 1, small = false) {
   const no = (text) => Object.assign(new Error(text), { kind: 'card' });
   beside = false;
   if (!isSecureContext) throw no('Browsers draw such games only from a safe address: one that begins with https, or 127.0.0.1 on your own computer. Open the game under such an address.');
@@ -137,7 +137,7 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
   const scene = dev ? (params.get('scene') || null) : null;
   // Online nobody speaks for a game's people yet, and they say their written lines. The tools never ask anybody.
   const token = dev && !tool ? document.querySelector('meta[name="orc-voice"]')?.content : null;
-  const anew = () => new Game(module, { seed, level, scene, voice: token ? asking(token, undefined, () => told('No AI answers for now. The ready questions still work.')) : dev ? 'pretend' : 'none' });
+  const anew = () => new Game(module, { seed, level: small ? 4 : level, scene, voice: token ? asking(token, undefined, () => told('No AI answers for now. The ready questions still work.')) : dev ? 'pretend' : 'none' });
   let game = anew();
   // Whoever names a seed or a scene wants that game from its beginning, and the tools want it every time.
   const { saves, link } = game.about;
@@ -184,7 +184,7 @@ async function open(level = LEVELS[params.get('level')] ?? 1) {
       if (o.live) o.live(screen); else if (rising) o.lost = true; else stop(screen.title, screen.text, screen.link);
     }
   });
-  return Object.assign(o, { game, host, module, level, ref, onCardMemory, keeper, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' '), timestamps: device.features.has('timestamp-query') }, letters: own(game.about.font), words: new Words(document.querySelector('#words'), { url: imageUrl, note }) });
+  return Object.assign(o, { game, host, module, level, small, ref, onCardMemory, keeper, card: { fallback: !!(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter), name: [adapter.info?.vendor, adapter.info?.architecture, adapter.info?.description].filter(Boolean).join(' '), timestamps: device.features.has('timestamp-query') }, letters: own(game.about.font), words: new Words(document.querySelector('#words'), { url: imageUrl, note }) });
 }
 /** What comes over the line before the game begins. Many hosts pack files on the way and then don't say how long they are,
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
@@ -398,7 +398,7 @@ function measured() {
 
 /** For whoever plays: the game's steps follow the clock here, and only here. `again`: it fell and has begun anew by itself. */
 function live(o, cover, again = false) {
-  const { game, host, module, level, ref, onCardMemory, letters, words, keeper } = o;
+  const { game, host, module, level, small, ref, onCardMemory, letters, words, keeper } = o;
   const life = new AbortController(), here = () => running && !life.signal.aborted;
   // A game that aims may have buttons among its words, and finds a finger on them by the picture's own measure.
   document.documentElement.classList.toggle('aims', game.about.mouse === 'point' || !!game.about.touch);
@@ -576,7 +576,7 @@ function live(o, cover, again = false) {
     performance.mark('orc-fell', { detail: `${screen.title}\n${screen.text}` });      // orc publish finds it here, though the game goes on
     cover.end();
     end();
-    rise(ref.level, screen).catch((e) => { note(plain(e)); stop(screen.title, screen.text, screen.link); });
+    rise(ref.level, screen, small).catch((e) => { note(plain(e)); stop(screen.title, screen.text, screen.link); });
   };
   const wrong = (e) => {
     if (!here()) return;
@@ -818,14 +818,16 @@ function live(o, cover, again = false) {
     const short = await host.device.popErrorScope();
     if (!here()) return;
     if (short) {
-      if (level !== 1 || params.has('level') || game.steps) {
+      // What old surfaces show is kept on the card, and on low that can be less: it looks softer there.
+      const less = !small && level === 0 && !!game.about.store && !game.steps;
+      if (!less && (level !== 1 || params.has('level') || game.steps)) {
         onCardMemory({ kind: 'card', memory: true, text: short.message || 'out of graphics memory' });
         return;
       }
-      console.warn('The graphics card ran out of memory before the first picture. Trying once at low quality.');
+      console.warn('The graphics card ran out of memory before the first picture. Trying once ' + (less ? 'with less room for old surfaces.' : 'at low quality.'));
       end();
       let next;
-      try { next = await open(0); } catch (e) { cantStart(e); return; }      // the old game is over, and `wrong` speaks only for it
+      try { next = await open(0, less); } catch (e) { cantStart(e); return; }      // the old game is over, and `wrong` speaks only for it
       if (running) live(next, cover, again);
       return;
     }
@@ -849,7 +851,7 @@ function live(o, cover, again = false) {
 
 /** The game fell. It begins again by itself, from its save if it has one, or says why it can't. */
 let rising = false;
-async function rise(level, screen) {
+async function rise(level, screen, small) {
   rising = true;
   const cover = covered(document.title), wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
   for (let turn = 1; ; turn++) {
@@ -858,7 +860,7 @@ async function rise(level, screen) {
     await wait(300 * turn);
     if (!running) return;
     let o;
-    try { o = await open(level); } catch (e) {
+    try { o = await open(level, small); } catch (e) {
       note(plain(e));
       // Without a card for all of its questions this page gets none any more. One that is loaded anew may, and goes on from the save.
       if (e.found) { stop(screen.title, screen.text, screen.link ?? { again: 'Try again' }); return; }
