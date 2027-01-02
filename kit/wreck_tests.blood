@@ -156,6 +156,48 @@ test "a board knocked out of a door goes out behind it: never towards whoever st
     }
     assert loose >= 64
 }
+test "a board that comes loose without a blow through its leaf goes out to the side to which it moves already" {
+    let face = vec3(0.0, 0.0, 1.0)
+    let (down, slow) = (vec3(0.0, -1.0, 0.0), vec3(0.3, -1.0, -0.05))
+    assert out_of_leaf(face, down, slow).z < 0.0 && out_of_leaf(face, down, slow.times(-1.0)).z > 0.0
+    // a blow through it decides, whichever way the board moves
+    assert out_of_leaf(face, HERE, slow.times(-1.0)).z < 0.0
+}
+test "what is struck off a door that lies on the floor goes as anything does, and not out of the leaf that once stood" {
+    let broke: u32 = 0
+    for k in 0..12u32 {
+        let w = wreck(100)
+        w.heap.lay_floor(.Some(0.0))
+        let t = put(mut w, lump(.Wood, (9, 2, 1), vec3(0.9, 2.0, 0.044), 600.0, nobody), Vec3 {}, Turn {}, .Within(vec3(-0.46, 0.0, -1.0), vec3(-0.44, 2.0, 1.0)))
+        w.throws = (k * 17).to_u64()
+        for y in [0.5f32, 1.5] { let _ = w.strike(vec3(-0.35, y, 0.022), HERE, 90.0) }
+        for _ in 0..400u32 { w.step() }
+        // the heaviest that lies there, from above
+        let (most, at, top) = (0.0f32, 0u32, Vec3 {})
+        for b in 1..w.heap.bodies.len() { if w.heap.bodies[b].on && w.heap.bodies[b].mass > most { most = w.heap.bodies[b].mass ; at = b.to_u32() } }
+        if most < 6.0 || w.heap.bodies[at.to_u64()].at.y > 0.2 { continue }
+        for s in w.things[t].shards { let p = w.heap.parts[s.part] ; if p.body == at && p.mid.y > top.y { top = p.mid } }
+        let was = [w.heap.parts[s.part].body for s in w.things[t].shards]
+        let _ = w.strike(top, vec3(0.0, -1.0, 0.0), 120.0)
+        for q in 0..was.len() {
+            let body = w.heap.parts[w.things[t].shards[q].part].body
+            if was[q] != at || body == at || body == HEAP_WORLD { continue }
+            broke += 1
+            // out of the old leaf it would go straight along z
+            assert w.heap.speed_at(body, w.heap.bodies[body.to_u64()].at).x.abs() > 0.00001
+        }
+    }
+    assert broke >= 4
+}
+test "wood without a grain is no leaf: everything carries what breaks off it" {
+    let w = wreck(100)
+    let b = lump(.Wood, (9, 2, 1), vec3(0.9, 2.0, 0.044), 600.0, nobody)
+    b.grain = Vec3 {}
+    let t = put(mut w, move b, Vec3 {}, Turn {}, .Within(vec3(-0.46, 0.0, -1.0), vec3(-0.44, 2.0, 1.0)))
+    let _ = w.strike(vec3(0.05, 1.35, 0.022), HERE, 60.0)
+    assert !w.things[t].shards.is_empty()
+    for s in w.things[t].shards { assert w.heap.parts[s.part].leaf is .None }
+}
 test "the upper end of a thick post that is struck off never sinks into its own stump" {
     let off: u32 = 0
     for k in 0..16u32 {
