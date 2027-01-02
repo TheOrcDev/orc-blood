@@ -831,6 +831,7 @@ fn Wreck.let_go(mut w: Wreck, thing: u32, at: Vec3, way: Vec3, joules: f32) -> f
     // what is new, and how heavy all of it is
     let (fresh, all): (Vec<(u32, f32, Vec3, u32)>, f32) = ([], 0.0)
     let fell: Vec<bool> = []
+    let borne: Vec<bool> = []
     for g in groups {
         let held = false
         for s in g { if w.things[thing].holds[s + first_bit] { held = true } }
@@ -842,9 +843,11 @@ fn Wreck.let_go(mut w: Wreck, thing: u32, at: Vec3, way: Vec3, joules: f32) -> f
             for p in w.heap.parts { if p.on && p.body == body { same += 1 } }
             if same == list.len() { continue }
         }
+        // asked before it is set free: what stood fast, sleeps or presses on something stands, and the rest is in the air
+        let stands = w.heap.borne(body)
         if w.heap.room() == 0 { w.make_room() }
         // nothing new when a body still is what it was
-        if w.heap.free(list) is .Some(b) { fell.push(body != HEAP_WORLD) ; let m = w.heap.bodies[b].mass ; all += m ; fresh.push((b, m, w.heap.bodies[b].at, list[0])) }
+        if w.heap.free(list) is .Some(b) { fell.push(body != HEAP_WORLD) ; borne.push(stands) ; let m = w.heap.bodies[b].mass ; all += m ; fresh.push((b, m, w.heap.bodies[b].at, list[0])) }
     }
     // a hammer of a kilo brings its push along, and hands on as much of it as pieces take: near ones the most. So a chip flies, and what is left of
     // the vase only shifts
@@ -880,7 +883,7 @@ fn Wreck.let_go(mut w: Wreck, thing: u32, at: Vec3, way: Vec3, joules: f32) -> f
             // flash in some of them
             let quick = (0.16 / w.heap.parts[part].half.length().max(0.03)).clamp(1.3, 2.4)
             (to.times(tipping.range_f32(0.25, 0.80)), UP.cross(to).times(tipping.range_f32(1.6, 4.2) * quick).plus(to.times(tipping.range_f32(-2.6, 2.6) * quick)).plus(UP.times(tipping.range_f32(-2.8, 2.8) * quick)))
-        } else if joules > 0.0 && w.cut(thing).stuff == .Clay && m > 0.25 * whole {
+        } else if joules > 0.0 && borne[f] && w.cut(thing).stuff == .Clay && m > 0.25 * whole {
             // what is left of a pot isn't nailed down: the blow shifts its foot, and it rocks. With much of its near side gone it goes over
             let along = way.level().unit_or(aside)
             match w.heap.rocks(b, along, 0.03, 0.45, push) {
@@ -1416,7 +1419,7 @@ pub fn Picture.wreck(mut p: Picture, w: Wreck) {
                 // it flashes while it turns. One that lies in the sun and did so all the time would look like paper
                 let turns = (w.heap.spin(w.heap.parts[q.part].body).length() / 3.0).min(1.0)
                 let flash = (turns * turns).max(0.0005)
-                p.add(Thing { shape, at, turn, color: rgb(0xBCDACF), refract: w.bends_view.min(1.0), glow: flash, lights: false, casts: false })
+                p.add(Thing { shape, at, turn, color: rgb(0xBCDACF), refract: w.bends_view.min(1.0), thin: true, glow: flash, lights: false, casts: false })
                 continue
             }
             p.add(Thing { shape, at, turn, casts: b.half.length() > 0.025 })

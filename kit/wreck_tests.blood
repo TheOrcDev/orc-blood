@@ -1149,7 +1149,7 @@ test "only loose shards of glass bend the view, only when asked, and they light 
     let p = Picture.new()
     p.wreck(w)
     let bent: u32 = 0
-    for t in p.things { if t.refract > 0.0 { bent += 1 ; assert !t.lights && !t.casts } }
+    for t in p.things { if t.refract > 0.0 { bent += 1 ; assert !t.lights && !t.casts && t.thin } }
     assert bent > 0 && bent <= w.heap.loose
     assert p.things.len() == plain.things.len()
     // at rest the sun doesn't flash in them any more
@@ -1255,6 +1255,32 @@ test "what a blow leaves of a pot isn't nailed down: its foot shifts, and it roc
         assert rest.len() == 1
         let (far, most, lean, last) = rest[0]
         assert far > 0.01 && far < 0.08 && most > 4.0 && most < 28.0 && lean < 2.0 && last < 75
+    }
+}
+priv fn biggest(w: Wreck) -> u32 {
+    let b: u32 = 1
+    for k in 1..w.heap.bodies.len().to_u32() { if w.heap.bodies[k].on && (!w.heap.bodies[b].on || w.heap.bodies[k].mass > w.heap.bodies[b].mass) { b = k } }
+    b
+}
+test "a pot that is struck in the air flies on: only what stands is rocked" {
+    for up in [3.0f32, -3.0] {
+        let w = wreck(200)
+        w.heap.lay_floor(.Some(0.0))
+        let n = put(mut w, lump(.Clay, (4, 6, 4), vec3(0.20, 0.32, 0.20), 400.0, nobody), vec3(0.0, 3.0, 0.0), Turn {}, .Floor)
+        w.throws = 3
+        let _ = w.strike(vec3(0.0, 3.256, 0.1), vec3(0.0, -0.6, -0.8), 45.0)
+        let first = biggest(w)
+        w.heap.launch(first, vec3(2.0, up, 0.0), Vec3 {})
+        for _ in 0..6u32 { w.step() }
+        let at = w.heap.bodies[first].at
+        let was = w.heap.speed_at(first, at)
+        let heavy = w.heap.bodies[first].mass
+        let _ = w.strike(at.plus(vec3(0.0, 0.05, -0.1)), vec3(0.0, 0.0, 1.0), 45.0)
+        let b = biggest(w)
+        let now = w.heap.speed_at(b, w.heap.bodies[b].at)
+        // the blow did break something off it
+        assert w.heap.bodies[b].mass < heavy && n == 0
+        assert (now.x - was.x).abs() < 0.7 && (now.y - was.y).abs() < 0.7
     }
 }
 test "a tall and slim one goes over from a hard blow" {

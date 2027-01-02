@@ -631,6 +631,18 @@ pub fn Heap.launch(mut h: Heap, body: u32, v: Vec3, spin: Vec3) {
     h.go[body].v = v.at_most(HEAP_MOST_GO)
     h.go[body].w = spin.at_most(HEAP_MOST_SPIN)
 }
+/// Whether something bore this body in the last step: it stood fast, slept, or lay or leant on something. What flies or falls is borne by nothing.
+fn Heap.borne(h: Heap, body: u32) -> bool {
+    if body == HEAP_WORLD || !h.lives(body) || h.bodies[body].asleep { return true }
+    // a chip that flies along under it bears nothing
+    if h.go[body].v.y.abs() > 0.5 { return false }
+    for t in h.touches {
+        if (t.bb == body && t.n.y > 0.3) || (t.ba == body && t.n.y < -0.3) {
+            for q in t.first..t.first + t.many { if h.spots[q].most > 0.0 { return true } }
+        }
+    }
+    false
+}
 /// How fast and with what spin something that stands on a foot goes when a blow along `along` rocks it over the far edge of its foot, and shifts that by `slips` metres at most. One that
 /// stands evenly rocks and comes back. One whose weight lies near that edge, because much of it is gone on the near side, goes over. With no more push than `most`. None: it doesn't stand.
 fn Heap.rocks(h: Heap, body: u32, along: Vec3, slips: f32, grip: f32, most: f32) -> Option<(Vec3, Vec3)> {
