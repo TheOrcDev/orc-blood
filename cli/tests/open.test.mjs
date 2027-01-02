@@ -626,6 +626,8 @@ test('the game begins when its files are there and what is made of them, and wha
     await page.goto(o.url);
     await comesUp(page, () => page.locator('#loading').isVisible());
     assert.equal((await page.locator('#loading').innerText()).trim(), 'Test square');
+    // the loading page is there before the game asks for its file, and on a busy computer that takes a while
+    assert.ok(await until(() => go), 'the page asks for the file');
     await page.keyboard.down('ArrowRight');
     await new Promise((done) => { setTimeout(done, 700); });
     assert.equal(await page.evaluate(() => window.first ?? window.orcTook ?? null), null, 'no picture yet');

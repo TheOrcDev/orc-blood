@@ -156,6 +156,25 @@ export function standsOut(reader, pic, light, things, nameOf, holesOf, passing =
   return asked.map((x) => x && (x.at[0] >= Math.min(ENOUGH, x.points * 0.6) ? 'seen' : !x.glows && x.at[1] < Math.min(HARDLY, x.points * 0.4) ? 'dark' : 'unsure'));
 }
 
+/** The colour of a thing as such, whatever light it stands in: the mean over some of its points. Null for what is only a box here. */
+export function paintOf(reader, pic, { ks, points, box: [x0, y0, x1, y1], parts }) {
+  if (parts.some((one) => one.draw.mesh && !one.draw.body)) return null;
+  const step = Math.max(1, Math.floor(points / 12)), all = [];
+  for (let y = y0, n = 0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const p = y * pic.wide + x; if (ks.has(pic.who[p]) && n++ % step === 0) { const s = surfaceAt(reader, pic, p); if (s) all.push(s.paint); } }
+  return all.length ? [0, 1, 2].map((i) => all.reduce((sum, c) => sum + c[i], 0) / all.length) : null;
+}
+/** Whether something of this paint would plainly be seen at `place` (from the eye), before what is at point `p` of the picture: in the sun as in the shade, whichever way it
+ *  faces. False in any doubt, and it asks nothing about what really is there. */
+export function wouldStandOut(reader, pic, light, p, place, paint) {
+  if (!light || !paint) return false;
+  const back = surfaceAt(reader, pic, p), x = p % pic.wide + 0.5, y = Math.floor(p / pic.wide) + 0.5, edge = 1 - 0.45 * ((x / pic.wide - 0.5) ** 2 + (y / pic.high - 0.5) ** 2), long = Math.hypot(...place);
+  const behind = back ? [0, 1].map((sunny) => shown(light, back, sunny)) : [skyAt(light, place, edge)];
+  return [[0, 1, 0], place.map((q) => -q / long), ...(back ? [back.n] : [])].every((n) => [0, 1].every((sunny) => {
+    const a = shown(light, { place, n, paint, glow: [0, 0, 0], open: 1, edge }, sunny);
+    return behind.every((b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) >= APART);
+  }));
+}
+
 // The sun's shade is worked out as the card does it, from what the game draws into the sun's maps, but only round the points that are asked for.
 const AWAY = 4000, MOST = 768, SOFT = [[0, 0], [1, 0.4], [-0.4, 1], [-1, -0.4], [0.4, -1]];
 /** The ball a placed shape fits in, from the eye: its middle and how far it reaches. */
