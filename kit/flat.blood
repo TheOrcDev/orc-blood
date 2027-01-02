@@ -1,0 +1,122 @@
+/// Flat games: pictures beside and over each other, without depth. A game says `fn flat() -> bool { true }` in its `impl kit.Game`,
+/// names its picture files in `fn sheets()`, and fills `p.flat` in `draw`:
+///
+///     p.flat.camera = kit.FlatCamera { at: g.hero.at.plus(kit.vec3(1.5, 2.0, 0.0)), high: 9.0 }
+///     p.flat.back = kit.rgb(0x87b5e0)
+///     p.flat.add(kit.FlatSprite { sheet: HERO, at: g.hero.at, layer: 2 })
+///
+/// x goes right, y goes up, metres, z stays 0. So `Vec3`, `Steer`, `DeadZone` and sounds with a place work as in a 3D game. Seen from above,
+/// y goes up the screen. A game is flat or it isn't: a flat one paints only `p.flat`.
+namespace kit
+
+/// The lens of the camera that sees the same as a flat view, in degrees.
+priv const FLAT_LENS: f32 = 50.0
+
+/// What the flat view shows: its middle, and how many metres from its lower edge to its upper one, whatever the window's shape. A wider window
+/// shows more at the sides.
+@derive(Copy, Eq, Show)
+pub struct FlatCamera {
+    pub at: Vec3 = Vec3 {}
+    pub high: f32 = 9.0
+    /// Points from top to bottom, for sharp pixels. 0: as many as the window has.
+    pub rows: u32 = 0
+}
+
+/// Pictures that move together. The first layer is drawn first, at the back.
+@derive(Copy, Eq, Show)
+pub struct FlatLayer {
+    /// How much of the camera's way it goes along: 0 stays on the screen, like a sky; 1 is the world; above 1 passes before the eyes.
+    pub speed: f32 = 1.0
+    /// Over all of it.
+    pub tint: Color = Color { r: 255, g: 255, b: 255 }
+    /// Whoever stands lower on the screen is in front, as seen from above. Otherwise whoever was added later.
+    pub by_foot: bool = false
+}
+
+/// One picture of a sheet in the flat view.
+@derive(Copy, Eq, Show)
+pub struct FlatSprite {
+    /// Which of the game's `sheets`, from 0.
+    pub sheet: u32 = 0
+    /// Which cell of it, from the top left, row by row.
+    pub cell: u32 = 0
+    /// Where its foot point lies.
+    pub at: Vec3 = Vec3 {}
+    pub layer: u32 = 0
+    /// Mirrored left to right.
+    pub flip: bool = false
+    /// Radians, against the clock, round its foot point.
+    pub turn: f32 = 0.0
+    /// 2 is twice as large.
+    pub size: f32 = 1.0
+    /// Multiplies its colours. White leaves them as they are.
+    pub tint: Color = Color { r: 255, g: 255, b: 255 }
+    /// 1 as it is, 0 not to be seen.
+    pub fade: f32 = 1.0
+    /// 1: all of it in the colour of `tint`, as for a hit.
+    pub flash: f32 = 0.0
+    /// Again and again to both sides, for hills and clouds.
+    pub repeats: bool = false
+}
+
+/// The flat picture: `p.flat`. Painted only in a game that says `fn flat() -> bool { true }`.
+@derive(Eq, Show)
+pub struct Flat {
+    pub camera: FlatCamera = FlatCamera {}
+    /// What is seen where nothing is.
+    pub back: Color = Color {}
+    /// From back to front. A sprite in a layer that isn't in the list is in one as `FlatLayer {}`.
+    pub layers: Vec<FlatLayer> = []
+    pub sprites: Vec<FlatSprite> = []
+}
+
+pub fn Flat.add(mut f: Flat, sprite: FlatSprite) { f.sprites.push(sprite) }
+
+/// Between two cameras, for pictures between two steps. `rows` is that of `b`.
+pub fn FlatCamera.mix(a: FlatCamera, b: FlatCamera, k: f32) -> FlatCamera {
+    FlatCamera { at: a.at.mix(b.at, k), high: a.high + (b.high - a.high) * k, rows: b.rows }
+}
+/// How far the camera of `as_camera` stands in front of z 0.
+priv fn FlatCamera.away(c: FlatCamera) -> f32 { c.high * 0.5 / (degrees(FLAT_LENS) * 0.5).tan() }
+/// The 3D camera that sees at z 0 what the flat view shows, to the edge: it looks along -z from as far away as a lens of 50 degrees needs. So
+/// `p.label`, `p.bar_at`, sounds with a place and the tools find their places in a flat game.
+pub fn FlatCamera.as_camera(c: FlatCamera) -> Camera {
+    let away = c.away()
+    Camera { at: vec3(c.at.x, c.at.y, away), lens: degrees(FLAT_LENS), near: away * 0.1 }
+}
+/// Where a point is in the flat view: right and up, -1 to 1 at the edges, as `Camera.shows` counts it. `aspect` is width / height.
+pub fn FlatCamera.shows(c: FlatCamera, point: Vec3, aspect: f32) -> (f32, f32) {
+    let half = c.high * 0.5
+    ((point.x - c.at.x) / (half * aspect), (point.y - c.at.y) / half)
+}
+
+/// Whether a game that isn't flat put something into it.
+fn Flat.used(f: Flat) -> bool {
+    let (camera, back) = (FlatCamera {}, Color {})
+    !f.sprites.is_empty() || !f.layers.is_empty() || f.camera != camera || f.back != back
+}
+priv fn odd_flat_sprite(s: FlatSprite) -> bool { !(whole3(s.at) && whole(s.turn) && whole(s.size) && whole(s.fade) && whole(s.flash)) }
+/// Nothing in it is infinite or no number at all: what was is left out, and the first is told. Nor does a flat game paint the 3D picture.
+fn Picture.mend_flat(mut p: Picture) -> str {
+    let why = ""
+    let c = p.flat.camera
+    if !whole3(c.at) {
+        why = "The flat camera stands at ${say(c.at)}. $WHY"
+        p.flat.camera.at = Vec3 {}
+    }
+    if !(c.high > 0.0 && whole(c.high)) {
+        complain(mut why, "The flat camera's `high` is ${c.high}. It is how many metres the view shows from its lower edge to its upper one, above 0.")
+        p.flat.camera.high = 9.0
+    }
+    for l in mut p.flat.layers {
+        if !whole(l.speed) { complain(mut why, "A flat layer has the speed ${l.speed}. $WHY") ; l.speed = 1.0 }
+    }
+    let kept: Vec<FlatSprite> = []
+    for s in p.flat.sprites {
+        if !odd_flat_sprite(s) { kept.push(s) } else { complain(mut why, "A flat sprite of sheet ${s.sheet} stands at ${say(s.at)} with turn ${s.turn}, size ${s.size}, fade ${s.fade} and flash ${s.flash}, and one of them is no number. It is left out.") }
+    }
+    if kept.len() < p.flat.sprites.len() { p.flat.sprites = kept }
+    let three_d = p.things.len() + p.actors.len() + p.crowds.len() + p.held.len() + p.lamps.len() + p.signs.len() + p.decals.len() + p.screens.len() + p.mirrors.len() + p.pools.len()
+    if three_d > 0 { complain(mut why, "The picture of this flat game has things, figures or lamps in 3D, and a flat game paints only `p.flat`. Draw them with `p.flat.add(kit.FlatSprite { .. })`, or take `fn flat()` out of its `impl kit.Game`.") }
+    why
+}

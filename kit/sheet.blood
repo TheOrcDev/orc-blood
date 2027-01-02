@@ -1,0 +1,15 @@
+/// A picture file cut into cells of one size, for a flat game: `kit.sheet("orc.png", 128, 160, 90.0)`. The game names its sheets in
+/// `fn sheets()`; a `kit.FlatSprite` takes one by its number there, and a cell of it.
+namespace kit
+
+pub struct Sheet {
+    priv file: str
+    priv wide: u32
+    priv high: u32
+    priv per_metre: f32
+}
+
+/// A PNG below `assets/`, with the size of one cell in points, and how many points make a metre.
+pub fn sheet(file: str, wide: u32, high: u32, per_metre: f32) -> Sheet { Sheet { file: file.clone(), wide, high, per_metre } }
+/// Its file, below `assets/`.
+pub fn Sheet.file(s: Sheet) -> str { s.file.clone() }

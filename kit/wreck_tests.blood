@@ -1288,7 +1288,7 @@ test "a tall and slim one goes over from a hard blow" {
     assert rest.len() == 1 && rest[0].2 > 60.0 && rest[0].3 < 90
 }
 /// One great wedge of glass in a frame, a metre long, with two cracks across it that open only where it lands: as `orc crack` writes one, mirrors and all.
-priv fn sheet() -> Bits {
+priv fn glass_sheet() -> Bits {
     let thin: f32 = 0.0025
     let (bits, joints, sets, rims): (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>) = ([], [], [], [3.0, -0.5, -0.2, -0.1, -0.2, -0.5, 0.2, 4.0, -0.1, -0.2, 0.2, -0.2, 0.2, -0.08, -0.5, 0.2, 3.0, 0.2, -0.2, 0.5, -0.2, 0.2, -0.08])
     for m in 0..4u32 {
@@ -1300,7 +1300,7 @@ priv fn sheet() -> Bits {
     bits_of(3, .Glass, UP, vec3(-0.5, 0.0, -thin), vec3(0.5, 0.4, thin), bits, joints, sets, rims)
 }
 test "a file's outlines of glass are read, mirrored for the other three patterns, and a crack across a sheet is marked" {
-    let b = sheet()
+    let b = glass_sheet()
     assert b.rim_at == [0, 7, 16]
     assert b.joints.all { j => j.later && j.area > 0.0 }
     let (own, turned) = (b.rim(0, 2, 0.004), b.rim(3, 2, 0.004))
@@ -1310,7 +1310,7 @@ test "a file's outlines of glass are read, mirrored for the other three patterns
 test "a great sheet of glass comes down in one and breaks where it lands" {
     let w = wreck(200)
     w.heap.lay_floor(.Some(0.0))
-    let t = put(mut w, sheet(), vec3(0.0, 1.2, 0.0), Turn {}, .Floor)
+    let t = put(mut w, glass_sheet(), vec3(0.0, 1.2, 0.0), Turn {}, .Floor)
     w.opens(t, 0)
     let _ = w.let_go(t, vec3(0.0, 1.4, 0.0), HERE, 0.0)
     let bodies: fn(Wreck, u32) -> u64 = { (w: Wreck, t: u32) -> u64 => let seen: Vec<u32> = [] ; for s in w.things[t].shards { let b = w.heap.parts[s.part].body ; if !seen.contains(b) { seen.push(b) } } ; seen.len() }
@@ -1329,7 +1329,7 @@ test "glass that lies over an edge with its weight beyond it falls, and what lie
         w.heap.lay_floor(.Some(0.0))
         let _ = w.block(vec3(0.0, 0.75, 0.0), vec3(1.0, 0.1, 1.0))
         // flat on the table, its weight so far inside or beyond the edge. A wedge has it nearer to its broad end than its box has
-        let t = put(mut w, sheet(), vec3(0.5 + over, 0.81, 0.0), turn_about(RIGHT, 1.5708), .Floor)
+        let t = put(mut w, glass_sheet(), vec3(0.5 + over, 0.81, 0.0), turn_about(RIGHT, 1.5708), .Floor)
         w.opens(t, 0)
         let b = w.heap.free([s.part for s in w.things[t].shards])
         assert b is .Some(_)
