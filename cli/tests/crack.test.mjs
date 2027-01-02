@@ -781,7 +781,8 @@ test('14. The corners that a piece lies on are real ones, and none of it is left
 });
 
 test('14b. A great sheet of a pane has cracks across it that open only where it lands, and no part of it is a big one', () => {
-  for (const seed of [1, 2, 3]) {
+  // 2 and 6 are the heaviest when only the straight outline is measured and not the bent one
+  for (const seed of [1, 2, 3, 6]) {
     const { bits } = cracked(buildGlb({ meshes: [makeBox('pane', 0, 0, 0, 1.0, 1.2, 0.005)], nodes: [{ name: 'pane', mesh: 0 }] }), { as: 'glass', seed }), later = bits.joints.filter((j) => j.later);
     assert.ok(Math.max(...bits.pieces.map((p) => p.kg)) < 1.0, 'a shard of a kilo lies there like a tabletop');
     assert.ok(later.length > 24 && later.length < bits.joints.length / 3, `${later.length} of ${bits.joints.length}`);

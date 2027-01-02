@@ -882,27 +882,34 @@ function panePieces(net, { seed }) {
     const pattern = sets.length;
     // with chance of its own, so that the rays are the same with it and without
     const second = dice(seed * 6151 + pattern * 97 + 5);
-    const parts = patternOf(wide, high, c, r, LIMITS.pieces).flatMap(({ poly }, shard) => again(poly, Math.min(wide, high) ** 2 * SECOND, second).map((poly) => ({ poly, shard }))), own = parts.map((p) => p.poly), touching = [];
-    // joined where an edge of one lies along an edge of the other
-    for (let a = 0; a < own.length; a++) for (let b = a + 1; b < own.length; b++) for (let i = 0; i < own[a].length; i++) for (let j = 0; j < own[b].length; j++) {
-      const [p, q] = [own[a][i], own[a][(i + 1) % own[a].length]], [s, t] = [own[b][j], own[b][(j + 1) % own[b].length]], l = Math.hypot(q[0] - p[0], q[1] - p[1]), e = [(q[0] - p[0]) / l, (q[1] - p[1]) / l], away = (x) => Math.abs((x[0] - p[0]) * e[1] - (x[1] - p[1]) * e[0]), along = (x) => (x[0] - p[0]) * e[0] + (x[1] - p[1]) * e[1];
-      if (away(s) > 1e-5 || away(t) > 1e-5) continue;
-      const [lo, hi] = [Math.max(0, Math.min(along(s), along(t))), Math.min(l, Math.max(along(s), along(t)))];
-      if (hi - lo > 1e-4) touching.push({ a, b, ends: [lo, hi].map((x) => [p[0] + e[0] * x, p[1] + e[1] * x]), out: [e[1], -e[0]], long: hi - lo, later: parts[a].shard === parts[b].shard });
-    }
+    const most = small ** 2 * SECOND;
+    let parts = patternOf(wide, high, c, r, LIMITS.pieces).flatMap(({ poly }, shard) => again(poly, most, second).map((poly) => ({ poly, shard }))), own, touching, around, strong = 1;
     // No crack in a pane runs by a ruler. All of them are shifted by one gentle wave, which is nothing at the frame, and between the same places from both sides: so shards still fit.
     // Where it would bend a narrow shard across itself, the whole pattern gets half the wave
-    let strong = 1;
     const wander = (p) => { const k = Math.min(1, Math.max(0, Math.min(wide / 2 - Math.abs(p[0]), high / 2 - Math.abs(p[1])) / small * 20)) * small * strong; return [0, 1].map((e) => p[e] + k * (0.027 * wavy([p[0] / small / 0.3, p[1] / small / 0.3, pattern], 31 + e) + 0.003 * wavy([p[0] / small / 0.075, p[1] / small / 0.075, pattern], 33 + e))); };
     const bent = (a, b) => { const many = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / small / 0.11); return Array.from({ length: many + 1 }, (_, k) => wander(mixed(a, b, k / many))); };
-    // where others begin and end along its sides it has a corner, too
-    const outlines = () => own.map((o, i) => o.flatMap((p, k) => {
-      const q = o[(k + 1) % o.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]), e = [(q[0] - p[0]) / l, (q[1] - p[1]) / l], on = touching.filter((t) => t.a === i || t.b === i).flatMap((t) => t.ends).filter((x) => Math.abs((x[0] - p[0]) * e[1] - (x[1] - p[1]) * e[0]) < 2e-5).map((x) => (x[0] - p[0]) * e[0] + (x[1] - p[1]) * e[1]).filter((x) => x > 1e-4 && x < l - 1e-4).sort((x, y) => x - y).filter((x, n, all) => !n || x - all[n - 1] > 1e-4);
-      const stops = [p, ...on.map((x) => [p[0] + e[0] * x, p[1] + e[1] * x]), q];
-      return stops.slice(1).flatMap((to, n) => bent(stops[n], to).slice(0, -1));
-    }));
-    let around = outlines();
-    while (strong > 0 && around.some(crossesItself)) { strong = strong > 0.1 ? strong / 2 : 0; around = outlines(); }
+    for (;;) {
+      own = parts.map((p) => p.poly);
+      touching = [];
+      // joined where an edge of one lies along an edge of the other
+      for (let a = 0; a < own.length; a++) for (let b = a + 1; b < own.length; b++) for (let i = 0; i < own[a].length; i++) for (let j = 0; j < own[b].length; j++) {
+        const [p, q] = [own[a][i], own[a][(i + 1) % own[a].length]], [s, t] = [own[b][j], own[b][(j + 1) % own[b].length]], l = Math.hypot(q[0] - p[0], q[1] - p[1]), e = [(q[0] - p[0]) / l, (q[1] - p[1]) / l], away = (x) => Math.abs((x[0] - p[0]) * e[1] - (x[1] - p[1]) * e[0]), along = (x) => (x[0] - p[0]) * e[0] + (x[1] - p[1]) * e[1];
+        if (away(s) > 1e-5 || away(t) > 1e-5) continue;
+        const [lo, hi] = [Math.max(0, Math.min(along(s), along(t))), Math.min(l, Math.max(along(s), along(t)))];
+        if (hi - lo > 1e-4) touching.push({ a, b, ends: [lo, hi].map((x) => [p[0] + e[0] * x, p[1] + e[1] * x]), out: [e[1], -e[0]], long: hi - lo, later: parts[a].shard === parts[b].shard });
+      }
+      // where others begin and end along its sides it has a corner, too
+      around = own.map((o, i) => o.flatMap((p, k) => {
+        const q = o[(k + 1) % o.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]), e = [(q[0] - p[0]) / l, (q[1] - p[1]) / l], on = touching.filter((t) => t.a === i || t.b === i).flatMap((t) => t.ends).filter((x) => Math.abs((x[0] - p[0]) * e[1] - (x[1] - p[1]) * e[0]) < 2e-5).map((x) => (x[0] - p[0]) * e[0] + (x[1] - p[1]) * e[1]).filter((x) => x > 1e-4 && x < l - 1e-4).sort((x, y) => x - y).filter((x, n, all) => !n || x - all[n - 1] > 1e-4);
+        const stops = [p, ...on.map((x) => [p[0] + e[0] * x, p[1] + e[1] * x]), q];
+        return stops.slice(1).flatMap((to, n) => bent(stops[n], to).slice(0, -1));
+      }));
+      if (strong > 0 && around.some(crossesItself)) { strong = strong > 0.1 ? strong / 2 : 0; continue; }
+      // a bend can add a fifth to a shard. What is too great with it goes in two, and all others stay as they are
+      const great = around.map((rim) => area2(rim) > most);
+      if (!great.includes(true)) break;
+      parts = parts.flatMap((p, i) => (great[i] ? again(p.poly, area2(p.poly) * 0.99, second).map((poly) => ({ ...p, poly })) : [p]));
+    }
     const paths = touching.map(({ ends }) => bent(...ends));
     const base = [pieces.length, joints.length];
     for (const m of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
