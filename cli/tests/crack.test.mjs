@@ -584,6 +584,24 @@ test('7. Single-sided glass sheet: refused without thick; with thick:0.005 build
     assert.ok(heldCount > 0 && freeCount > 0, `Pane set at (${at.map((v) => v.toFixed(2))}) must have both held (${heldCount}) and free (${freeCount}) shards`);
   }
   assert.ok(qPP > 0 && qPM > 0 && qMP > 0 && qMM > 0, '24 mirrored pane centres must span all four quadrants');
+
+  // No crack runs by a ruler: the middle of its line leaves the straight way from end to end. And near the blow its line is wider than far from it
+  const { json, bin } = parseGlb(res.glb), set = res.bits.sets[0], centre = vec(set.at, 3), wide = { near: [], far: [] };
+  let long = 0, bent = 0;
+  for (let k = set.joints[0]; k < set.joints[1]; k++) {
+    const node = json.nodes.find((n) => n.name === `crack.${k}`), prim = json.meshes[node.mesh].primitives[0], at = readAccessor(json, bin, prim.attributes.POSITION), turned = readAccessor(json, bin, prim.attributes.NORMAL);
+    const spots = [], sides = [];
+    for (let i = 0; i < at.length / 3; i++) (Math.abs(turned[i * 3 + 2]) > 0.999 ? spots : sides).push([at[i * 3], at[i * 3 + 1]]);
+    let ends = [spots[0], spots[0]], most = 0;
+    for (const p of spots) for (const q of spots) { const l = Math.hypot(p[0] - q[0], p[1] - q[1]); if (l > most) { most = l; ends = [p, q]; } }
+    const off = Math.max(...spots.map((p) => Math.abs((p[0] - ends[0][0]) * (ends[1][1] - ends[0][1]) - (p[1] - ends[0][1]) * (ends[1][0] - ends[0][0])) / most));
+    if (most > 0.25) { long++; if (off > 0.003) bent++; }
+    const way = Math.hypot(...[0, 1].map((e) => spots.reduce((a, p) => a + p[e], 0) / spots.length - centre[e]));
+    (way < 0.2 ? wide.near : way > 0.5 ? wide.far : []).push(...sides.map((p) => Math.min(...spots.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1])))));
+  }
+  const mean = (l) => l.reduce((a, x) => a + x, 0) / l.length;
+  assert.ok(long > 3 && bent > long * 0.7, `only ${bent} of ${long} long cracks bend`);
+  assert.ok(wide.near.length > 0 && wide.far.length > 0 && mean(wide.near) > 1.5 * mean(wide.far), `cracks are ${(mean(wide.near) * 1000).toFixed(2)} mm wide near the blow and ${(mean(wide.far) * 1000).toFixed(2)} mm far from it`);
 });
 
 test('8. Node with non-uniform scale and a mirrored negative-scale node: transforms baked, positive volumes', () => {
