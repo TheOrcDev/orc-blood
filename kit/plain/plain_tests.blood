@@ -2146,7 +2146,7 @@ test "only a flat sheet of glass is told from a bubble, and a bubble's numbers a
         q.camera = from_afar()
         q.add(kit.Thing { thin, ..t })
         p.paint(q, 640, 360)
-        if thin { let _ = p.lenses(q, [(0, 0)], 0, mut flat, mut [], mut [], mut []) } else { let _ = p.lenses(q, [(0, 0)], 0, mut round, mut [], mut [], mut []) }
+        if thin { let _ = p.lenses<Everything>(q, [(0, 0)], 0, mut flat, mut [], mut [], mut []) } else { let _ = p.lenses<Everything>(q, [(0, 0)], 0, mut round, mut [], mut [], mut []) }
     }
     assert thing_bytes(mut old, kit.Thing { metal: 0.35, ..t }, from_afar().at)
     assert round.view_of() == old.view_of() && flat.len() == round.len()

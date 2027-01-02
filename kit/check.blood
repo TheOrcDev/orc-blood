@@ -304,9 +304,15 @@ fn Picture.mend_filter(mut p: Picture) -> str {
 /// Leaves out what can't be drawn and keeps the last whole camera. Gives a sentence about the first thing it found, or
 /// nothing.
 pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
+    p.mend_picture(last, true)
+}
+
+// In a game that never carries anything, keep the checks and repair of
+// the rhythm list out of the program as well as out of the drawing loop.
+fn Picture.mend_picture(mut p: Picture, last: Camera, decks: bool) -> str {
     let why = odd_camera(p.camera)
     if !why.is_empty() { p.camera = last }
-    if p.bad_deck { complain(mut why, "A pose in `carried` has a bad place or turn. Give it finite metres and a unit turn.") }
+    if decks && p.bad_deck { complain(mut why, "A pose in `carried` has a bad place or turn. Give it finite metres and a unit turn.") }
     let bad = 0u64
     for i in 0..p.things.len() {
         let odd = odd_thing(p.things[i])
@@ -315,7 +321,7 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
         complain(mut why, "Thing $i in the picture, a ${p.things[i].shape}, $odd. $WHY")
     }
     if bad > 0 {
-        if !p.rhythms.is_empty() {
+        if decks && !p.rhythms.is_empty() {
             p.rhythms = [p.rhythms[i] for i in 0..std.num.min(p.things.len(), p.rhythms.len()) if odd_thing(p.things[i]).is_empty()]
         }
         p.things.retain { t => odd_thing(t).is_empty() }

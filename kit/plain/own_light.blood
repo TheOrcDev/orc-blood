@@ -20,10 +20,17 @@ struct OwnLight {
 const OWN_LIGHT: u32 = 90000
 priv const USUAL: str = "const BRUSH = false;"
 
+/// Keep the ordinary shaders constant. Assembling a variable piece of
+/// wind into each one separately costs even a game without decks.
+fn Painter.send_shader(mut p: Painter, id: u32, text: str) {
+    if p.wind_code.is_empty() { p.out.shader(id, text) ; return }
+    p.out.shader(id, swapped(text, WIND_WGSL, p.wind_code))
+}
+
 /// Whoever writes a shader or a pipeline that may have light in it goes through these two, in a function that can be run again.
 fn Painter.shader(mut p: Painter, id: u32, text: str) {
     let again = p.own_light.again
-    if !text.contains(USUAL) { if !again { p.out.shader(id, text) } ; return }
+    if !text.contains(USUAL) { if !again { p.send_shader(id, text) } ; return }
     let text = p.warmed(text)
     if !again { p.own_light.shaders.push(id) }
     let painted = p.own_light.first != again
@@ -32,7 +39,7 @@ fn Painter.shader(mut p: Painter, id: u32, text: str) {
     // what the lamps of a thing call. A mark has light in it and no lamps, and the soft shadows read maps that it doesn't have
     let more = if text.contains("fn lamp_shadow(") { "${p.spots}${p.soft}${p.caustics}${p.room_text}" } else { "" }
     let whole = "$beside$text$more"
-    if painted { p.out.shader(OWN_LIGHT + id, whole.replace(USUAL, "const BRUSH = true;")) } else { p.out.shader(id, whole) }
+    if painted { p.send_shader(OWN_LIGHT + id, whole.replace(USUAL, "const BRUSH = true;")) } else { p.send_shader(id, whole) }
 }
 fn Painter.pipeline(mut p: Painter, id: u32, spec: render.Pipeline) {
     let again = p.own_light.again

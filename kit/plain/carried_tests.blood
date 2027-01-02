@@ -2,11 +2,14 @@ namespace plain
 
 test "only games with decks turn on the shader paths; each ordinary instance stays eighty bytes" {
     let normal = open<Plain>(7, 1)
-    assert !normal.painter.carries && normal.painter.wind_code == WIND_WGSL
-    assert normal.painter.wind_code.contains("const CARRIED_WIND = false;")
+    assert !normal.painter.carries && normal.painter.wind_code.is_empty()
+    assert times(normal.painter.out.bytes(), "fn plant_finish") == 0
     let active = open<Everything>(7, 1)
-    assert active.painter.carries && active.painter.wind_code.contains("const CARRIED_WIND = true;")
-    assert active.painter.harm_room.text.contains("const CARRIED_WIND = true;")
+    assert active.painter.carries && active.painter.wind_code.contains("return plant_finish(rgb, metal);")
+    assert active.painter.wind_code.contains("let own = plant_rhythm(surface.y, rhythm);")
+    let sent = active.painter.out.bytes()
+    assert times(sent, "fn plant_finish") > 0
+    assert times(sent, "let own = plant_rhythm(surface.y, rhythm);") == times(sent, "fn swayed(")
     let q = kit.Picture.new()
     q.camera = from_afar()
     let plant = kit.Thing { shape: .Box, at: kit.RIGHT, seed: 777, season: 0.6, metal: 0.43, color: kit.rgb(0x6543AF), sway: 0.25 }
@@ -133,13 +136,13 @@ test "the same passenger on two decks has a hand on each" {
 
 // Read back the instance the shaders get. A bend of one, no loose tip
 // or flutter: the first two waves in swayed, including the drop in height.
-priv fn bent_tip(t: kit.Thing, eye: kit.Vec3, w: kit.Wind, time: f32, rhythm: Option<f32> = .None) -> kit.Vec3 {
+priv fn bent_tip(p: kit.Picture, w: kit.Wind, time: f32) -> kit.Vec3 {
     let b = std.bytes.Bytes.new()
-    assert thing_bytes_with(mut b, t, eye, 0, 0.0, 0, rhythm) && b.len() == 80
+    assert thing_in<Everything>(mut b, p.things[0], p, 0, 0, 0.0, 0) && b.len() == 80
     let v = b.view_of()
     let foot = kit.vec3(float(v, 3), float(v, 7), float(v, 11))
     let tip = kit.vec3(float(v, 1), float(v, 5), float(v, 9))
-    let root = eye.plus(foot)
+    let root = p.camera.at.plus(foot)
     let packed = float(v, 17)
     let own = if packed >= 2.0 { packed - 2.0 } else if packed <= -2.0 { packed + 2.0 } else { root.x * 0.731 + root.z * 1.193 }
     let sway = (float(v, 19).to_u32() >> 7).to_f32() * 0.001
@@ -158,22 +161,26 @@ test "over twenty seconds a travelling plant keeps its own beat to a millimetre 
     let breeze = kit.Wind { strong: 0.8, gusts: 0.0 }
     let gusts = kit.Wind { strong: 0.8, gusts: 1.0 }
     assert WIND_WGSL.contains("let blow = wind_at(at);")
-    assert WIND_WGSL.contains("own = surface.y - sign(surface.y) * 2.0;")
+    assert CARRIED_WIND_WGSL.contains("return metal - sign(metal) * CARRIED_WIND;")
     for (shape, at) in [(kit.Shape.Own(0), kit.vec3(-3.0, 0.0, -1.0)), (kit.Shape.Model(0), kit.RIGHT), (kit.Shape.Own(1), kit.Vec3 {})] {
         let t = kit.Thing { shape, at, sway: 0.12, seed: 123, season: 0.75 }
+        let still = kit.Picture.new()
+        still.camera.at = eye
+        still.add(t)
         let strongest = 0.0f32
         for i in 0..=1200u32 {
             let time = i.to_f32() / 60.0
             let deck = kit.pose(kit.vec3(3.0 * time, 110.0 + time.sin(), 0.0), kit.Turn {})
             let p = kit.Picture.new()
+            p.camera.at = deck.point(eye)
             p.carried(deck) { q => q.add(t) }
             let moving = p.things[0]
             assert moving.seed == t.seed && moving.season == t.season
-            let a = bent_tip(t, eye, breeze, time)
-            let b = bent_tip(moving, deck.point(eye), breeze, time, p.rhythm(0))
+            let a = bent_tip(still, breeze, time)
+            let b = bent_tip(p, breeze, time)
             assert a.far_from(b) < 0.001
-            let world = bent_tip(moving, deck.point(eye), gusts, time, p.rhythm(0))
-            let local = bent_tip(t, eye, gusts, time)
+            let world = bent_tip(p, gusts, time)
+            let local = bent_tip(still, gusts, time)
             strongest = strongest.max(world.far_from(local))
         }
         assert strongest > 0.02

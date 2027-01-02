@@ -3,7 +3,6 @@
 
 // How a corner moves stands in its uv.y, below this number, 23 bits: 7 bend, 6 loose, 6 cluster, 4 flutter (wind_mark in models.blood).
 const WIND_MARK = -4096.0;
-const CARRIED_WIND = false;
 // What has pictures needs uv.y for them. Its mark stands where the red of its own light would be, which is never below 0 (leaf_shine in season.blood).
 fn mark_of(down: f32, red: f32) -> f32 { return select(down, red, red <= WIND_MARK); }
 
@@ -11,13 +10,7 @@ fn mark_of(down: f32, red: f32) -> f32 { return select(down, red, red <= WIND_MA
 // millimetres (thing_bytes in plain.blood).
 fn sway_of(look: f32) -> f32 { return f32(u32(look) >> 7u) * 0.001; }
 
-// For a carried plant only, surface.y is its rhythm and the metal (or glass)
-// travels above the blue. Leave the seed, year and all 80 bytes in place.
-fn plant_finish(blue: f32, metal: f32) -> vec2f {
-  if (!CARRIED_WIND || abs(metal) < 2.0) { return vec2f(blue, metal); }
-  let steps = floor(blue * 0.5);
-  return vec2f(blue - 2.0 * steps, steps / 1023.0);
-}
+fn tint_of(rgb: vec3f, metal: f32) -> vec4f { return vec4f(rgb, metal); }
 
 // How strong the wind is at a place in the world, 0 to 1: gusts run through the wood along its way, and no two are alike.
 fn wind_at(at: vec2f) -> f32 {
@@ -45,10 +38,9 @@ fn swayed(corner: vec3f, foot: vec3f, high: f32, mark: f32, surface: vec4f) -> v
   let at = foot.xz + frame.eye.xz;
   let way = vec3f(frame.wind.x, 0.0, frame.wind.y);
   let side = vec3f(-frame.wind.y, 0.0, frame.wind.x);
-  // The gust passes through the world. The rhythm belongs to the root:
-  // changing it while moving would change the frequency times the whole game time.
-  var own = at.x * 0.731 + at.y * 1.193;
-  if (CARRIED_WIND && abs(surface.y) >= 2.0) { own = surface.y - sign(surface.y) * 2.0; }
+  // each plant has a time of its own, and each cluster on it
+  let rhythm = at.x * 0.731 + at.y * 1.193;
+  let own = rhythm;
   let branch = own + cluster * 2.39996;
   let blow = wind_at(at);
   // What is large swings slowly: a stalk of grass 1.4 times a second, a tree of 10 m 0.6 times, one of 25 m 0.3 times. Measured on real ones:

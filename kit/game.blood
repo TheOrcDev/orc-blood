@@ -525,7 +525,7 @@ priv fn unsaid(what: str, word: str) -> str { "The picture $what, and the game d
 /// Nothing in it is infinite or no number at all: what was is left out, and `problem` tells of it.
 pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     let p = r.preview(between)
-    r.note(p.mend(r.camera))
+    r.note(p.mend_picture(r.camera, G.carries()))
     if !G.breaks() && p.broken { r.note("The picture has a thing that breaks, and the game doesn't say so. Write fn breaks() -> bool { true } into its impl kit.Game.") }
     if !G.carries() && p.on_deck { r.note(unsaid("uses `carried`", "carries")) }
     // asked like this the compiler leaves all of it out where there are none

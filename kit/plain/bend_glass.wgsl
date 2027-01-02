@@ -21,7 +21,7 @@ struct Glass {
   let b = vec3f(x.y, y.y, z.y);
   let d = vec3f(x.z, y.z, z.z);
   let n = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
-  return Glass(frame.matrix * vec4f(place, 1.0), place, n, vec4f(colour.rg, plant_finish(colour.b, surface.y)), max(colour.a, 0.0),
+  return Glass(frame.matrix * vec4f(place, 1.0), place, n, tint_of(colour.rgb, surface.y), max(colour.a, 0.0),
     select(-1.0, 1.0 - smoothstep(0.90, 0.99, max(abs(normal.x), max(abs(normal.y), abs(normal.z)))), surface.x >= 2.0));
 }
 

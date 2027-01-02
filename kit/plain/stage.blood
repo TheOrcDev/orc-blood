@@ -55,7 +55,10 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     painter.own_light.first = run.preview(1.0).painted_light
     if G.carries() {
         painter.carries = true
-        painter.wind_code = WIND_WGSL.replace("const CARRIED_WIND = false;", "const CARRIED_WIND = true;")
+        // A false constant in WGSL still puts all its source into every game.
+        let wind = WIND_WGSL.replace("return vec4f(rgb, metal);", "return plant_finish(rgb, metal);")
+            .replace("let own = rhythm;", "let own = plant_rhythm(surface.y, rhythm);")
+        painter.wind_code = "$CARRIED_WIND_WGSL$wind"
     }
     if G.cones() { painter.has_cones() }
     if G.lit_smoke() { painter.has_lit_smoke() }

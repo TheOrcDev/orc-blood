@@ -314,7 +314,7 @@ struct Glass {
   let b = vec3f(x.y, y.y, z.y);
   let d = vec3f(x.z, y.z, z.z);
   let n = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
-  return Glass(frame.matrix * vec4f(place, 1.0), place, n, vec4f(colour.rg, plant_finish(colour.b, surface.y)), max(colour.a, 0.0),
+  return Glass(frame.matrix * vec4f(place, 1.0), place, n, tint_of(colour.rgb, surface.y), max(colour.a, 0.0),
     select(-1.0, 1.0 - smoothstep(0.90, 0.99, max(abs(normal.x), max(abs(normal.y), abs(normal.z)))), surface.x >= 2.0));
 }
 
@@ -390,6 +390,22 @@ fn part(uv: vec2f) -> vec4f {
   let one = 1.0 / vec2f(textureDimensions(picture));
   let sum = part(p.uv + one * vec2f(-1.0, -1.0)) + part(p.uv + one * vec2f(1.0, -1.0)) + part(p.uv + one * vec2f(-1.0, 1.0)) + part(p.uv + one);
   return vec4f(sum.rgb / sum.a, 1.0);
+}
+"#
+
+pub const CARRIED_WIND_WGSL: str = r#"// Only in a game with moving decks. Blue also holds the metal (or glass);
+// its place in surface.y holds the root's rhythm, two units away from zero.
+const CARRIED_WIND = 2.0;
+fn plant_finish(rgb: vec3f, metal: f32) -> vec4f {
+  if (abs(metal) < CARRIED_WIND) { return vec4f(rgb, metal); }
+  let steps = floor(rgb.b * 0.5);
+  return vec4f(rgb.rg, rgb.b - 2.0 * steps, steps / 1023.0);
+}
+
+// Only the rhythm goes along. The gust still passes through world metres.
+fn plant_rhythm(metal: f32, world: f32) -> f32 {
+  if (abs(metal) < CARRIED_WIND) { return world; }
+  return metal - sign(metal) * CARRIED_WIND;
 }
 "#
 
@@ -3549,16 +3565,14 @@ struct Point {
   // it is shorter the larger the thing is, and so has to be what a fluttering leaf adds, or the light on a large plant would flicker
   let n = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
   out.normal = n + vec3f(0.45, 0.0, 0.3) * (wind.w * length(n));
-  let finish = plant_finish(color.b, surface.y);
-  let tint = vec3f(color.rg, finish.x);
-  out.color = paint.rgb * tint;
+  let tint = tint_of(color.rgb, surface.y);
+  out.color = paint.rgb * tint.rgb;
   // a shape shines in its colour, a model where it was made to
   let glowing = shine.rgb;
-  out.glow = select(select(glowing, vec3f(0.0), shine.x <= WIND_MARK) * tint * MADE_TO_SHINE * max(1.0 + color.a, 0.0), out.color * max(color.a, 0.0), plain);
+  out.glow = select(select(glowing, vec3f(0.0), shine.x <= WIND_MARK) * tint.rgb * MADE_TO_SHINE * max(1.0 + color.a, 0.0), out.color * max(color.a, 0.0), plain);
   // a mark for the wind is no place in a picture
   out.uv = select(uv, vec2f(uv.x, -1.0), uv.y <= WIND_MARK);
-  out.surface = select(vec2f(paint.a, shine.a), surface.xy, plain);
-  if (CARRIED_WIND && plain) { out.surface.y = finish.y; }
+  out.surface = select(vec2f(paint.a, shine.a), vec2f(surface.x, tint.a), plain);
   out.within = corner * long;
   out.half_size = long * 0.5;
   // a corner without pictures may say what it is made of where its place in them would stand
@@ -5307,7 +5321,6 @@ pub const WIND_WGSL: str = r#"// Wind in plants, worked out for each corner: the
 
 // How a corner moves stands in its uv.y, below this number, 23 bits: 7 bend, 6 loose, 6 cluster, 4 flutter (wind_mark in models.blood).
 const WIND_MARK = -4096.0;
-const CARRIED_WIND = false;
 // What has pictures needs uv.y for them. Its mark stands where the red of its own light would be, which is never below 0 (leaf_shine in season.blood).
 fn mark_of(down: f32, red: f32) -> f32 { return select(down, red, red <= WIND_MARK); }
 
@@ -5315,13 +5328,7 @@ fn mark_of(down: f32, red: f32) -> f32 { return select(down, red, red <= WIND_MA
 // millimetres (thing_bytes in plain.blood).
 fn sway_of(look: f32) -> f32 { return f32(u32(look) >> 7u) * 0.001; }
 
-// For a carried plant only, surface.y is its rhythm and the metal (or glass)
-// travels above the blue. Leave the seed, year and all 80 bytes in place.
-fn plant_finish(blue: f32, metal: f32) -> vec2f {
-  if (!CARRIED_WIND || abs(metal) < 2.0) { return vec2f(blue, metal); }
-  let steps = floor(blue * 0.5);
-  return vec2f(blue - 2.0 * steps, steps / 1023.0);
-}
+fn tint_of(rgb: vec3f, metal: f32) -> vec4f { return vec4f(rgb, metal); }
 
 // How strong the wind is at a place in the world, 0 to 1: gusts run through the wood along its way, and no two are alike.
 fn wind_at(at: vec2f) -> f32 {
@@ -5349,10 +5356,9 @@ fn swayed(corner: vec3f, foot: vec3f, high: f32, mark: f32, surface: vec4f) -> v
   let at = foot.xz + frame.eye.xz;
   let way = vec3f(frame.wind.x, 0.0, frame.wind.y);
   let side = vec3f(-frame.wind.y, 0.0, frame.wind.x);
-  // The gust passes through the world. The rhythm belongs to the root:
-  // changing it while moving would change the frequency times the whole game time.
-  var own = at.x * 0.731 + at.y * 1.193;
-  if (CARRIED_WIND && abs(surface.y) >= 2.0) { own = surface.y - sign(surface.y) * 2.0; }
+  // each plant has a time of its own, and each cluster on it
+  let rhythm = at.x * 0.731 + at.y * 1.193;
+  let own = rhythm;
   let branch = own + cluster * 2.39996;
   let blow = wind_at(at);
   // What is large swings slowly: a stalk of grass 1.4 times a second, a tree of 10 m 0.6 times, one of 25 m 0.3 times. Measured on real ones:

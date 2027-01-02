@@ -83,16 +83,14 @@ struct Point {
   // it is shorter the larger the thing is, and so has to be what a fluttering leaf adds, or the light on a large plant would flicker
   let n = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
   out.normal = n + vec3f(0.45, 0.0, 0.3) * (wind.w * length(n));
-  let finish = plant_finish(color.b, surface.y);
-  let tint = vec3f(color.rg, finish.x);
-  out.color = paint.rgb * tint;
+  let tint = tint_of(color.rgb, surface.y);
+  out.color = paint.rgb * tint.rgb;
   // a shape shines in its colour, a model where it was made to
   let glowing = shine.rgb;
-  out.glow = select(select(glowing, vec3f(0.0), shine.x <= WIND_MARK) * tint * MADE_TO_SHINE * max(1.0 + color.a, 0.0), out.color * max(color.a, 0.0), plain);
+  out.glow = select(select(glowing, vec3f(0.0), shine.x <= WIND_MARK) * tint.rgb * MADE_TO_SHINE * max(1.0 + color.a, 0.0), out.color * max(color.a, 0.0), plain);
   // a mark for the wind is no place in a picture
   out.uv = select(uv, vec2f(uv.x, -1.0), uv.y <= WIND_MARK);
-  out.surface = select(vec2f(paint.a, shine.a), surface.xy, plain);
-  if (CARRIED_WIND && plain) { out.surface.y = finish.y; }
+  out.surface = select(vec2f(paint.a, shine.a), vec2f(surface.x, tint.a), plain);
   out.within = corner * long;
   out.half_size = long * 0.5;
   // a corner without pictures may say what it is made of where its place in them would stand
