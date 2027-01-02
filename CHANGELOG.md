@@ -8,9 +8,20 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Breaks
+
+- `kit.wreck`: clay, glass and stone fall otherwise than in 0.14.0. What a blow leaves of a pot rocks or goes over, a great shard of glass can break once more where it lands, and a heavy piece of rock tips once and lies. Wood falls by the same rules as in 0.14.0, but what is struck after a pane has broken may fly another way. So a kept play that breaks such things may end otherwise. Nothing to change in the game itself. Where `orc check` finds such a play wrong, look at it with `orc play NAME`: if what you see is right, change what the play expects, or its steps, and keep it so.
+
 ### New
 
 - `kit.Companion` walks somebody along with the hero: beside them, out of the player's view, and round corners by the hero's own way, without a map. `kit.companion()`, then `g.friend.step(g.dog.at, g.hero.at, g.eye.seen(1.0), g.level)` gives the way for its walker, and `g.friend.lost()` says when it can't come after.
+- `kit.wreck`, pots and rocks: what a blow leaves of a pot that stands no longer stays there as if nailed down. Its foot shifts and it rocks; one with much of its near side gone goes over. The heavy pieces of a rock drop, tip once and lie, and seldom roll on.
+- `kit.wreck`, rocks: a heavy piece that goes over its edge comes down hard on its next side and lies there. Until now it was held halfway over and sank, and slid while it did. Stone also grips the ground more, and the halves are pushed apart less.
+- `orc crack --as stone`: a rock with an old crack in its model splits along that crack, where until now the breaks ran past it. It has to be a real groove in the model, narrow and deep; one that is only painted on doesn't count. A rock without one is cut as before.
+- `orc crack --as stone` and `--as wood`: the inside of the pieces is lighter, and broken stone has a deeper relief, with the next `orc crack`. Pieces that are cut already stay as they are.
+- `kit.Thing` with `refract`, `glow` and `thin: true`: a flat sheet of glass. It tints more the more it slants, and its cut edges catch the sun. The loose shards of a `kit.Wreck` with `bends_view` are such sheets. All other glass, a bubble or a bottle, stays as it is.
+- `orc crack --as clay`: the file of a pot grows by up to half with the next `orc crack`.
+- `orc crack --as glass` and `kit.wreck`: a great shard breaks once more where it lands, along cracks of its own, and no shard of a window weighs over a kilo any more. Shards lie on their real outlines: what hangs over an edge with its weight beyond it tips and falls. Run `orc crack NAME --as glass` again to get it; until then a pane breaks as before.
 
 ### Mended
 
