@@ -44,7 +44,7 @@ impl kit.Game for Play {
     fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) {
         g.t += 1
         let t = g.t
-        if g.seed >= 4 { g.ann.play("Wave") ; g.ann.step(kit.Vec3 {}, kit.vec3(0.0, 0.0, 1.0)) }
+        if g.seed >= 4 { g.ann.play("Walk") ; g.ann.step(kit.Vec3 {}, kit.vec3(0.0, 0.0, 1.0)) }
         if g.seed == 1 {
             g.ann.play(if walks(t) { "Walk" } else if t >= 120 && t < 180 { "Wave" } else { "Stand" })
             g.ann.step(kit.vec3(goes(t), 0.0, 0.0), if t >= 540 { kit.vec3(-1.0, 0.0, 0.0) } else { kit.vec3(1.0, 0.0, 0.0) })
