@@ -732,6 +732,7 @@ trait Others {
     fn panes(o: Self, view: View, camera: kit.Camera, base: u64) -> Vec<Pane>
     fn glass(o: Self, role: u64, d: Draw, mut p: Painter)
     fn inspect_actors(o: Self, picture: kit.Picture, view: View) -> Vec<InspectedActor>
+    fn inspect_limbs(o: Self, picture: kit.Picture, view: View) -> Vec<InspectedLimb>
     /// Their shaders and pipelines with light in them, through `Painter.shader` and `Painter.pipeline`.
     fn pipelines(o: Self, mut p: Painter)
 }
@@ -750,6 +751,7 @@ impl Others for Nobody {
     fn panes(o: Self, view: View, camera: kit.Camera, base: u64) -> Vec<Pane> { [] }
     fn glass(o: Self, role: u64, d: Draw, mut p: Painter) {}
     fn inspect_actors(o: Self, picture: kit.Picture, view: View) -> Vec<InspectedActor> { [] }
+    fn inspect_limbs(o: Self, picture: kit.Picture, view: View) -> Vec<InspectedLimb> { [] }
     fn pipelines(o: Self, mut p: Painter) {}
 }
 
@@ -966,7 +968,8 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
     p.thing_count = count_things(seen, whose, picture.things.len())
     if p.want_inspect {
         let inspected_actors = others.inspect_actors(picture, camera)
-        p.inspect_json = p.build_inspect_json(picture, aspect, all_lights, light_order, lit_by.len(), slots, blocks, whose, whose_mesh, seen, inspected_actors)
+        let limbs: Vec<InspectedLimb> = if G.severs() { others.inspect_limbs(picture, camera) } else { [] }
+        p.inspect_json = p.build_inspect_json<G>(picture, aspect, all_lights, light_order, lit_by.len(), slots, blocks, whose, whose_mesh, seen, inspected_actors, limbs)
     }
     let shown = only_seen(draws, seen, bytes.view_of(), first, mut more)
     let shown_panes = glass_in_order(panes, seen, blocks, whose, picture.camera, others.panes(camera, picture.camera, picture.things.len()))
