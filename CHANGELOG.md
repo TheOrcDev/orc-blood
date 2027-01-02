@@ -12,6 +12,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 - `kit.Companion` walks somebody along with the hero: beside them, out of the player's view, and round corners by the hero's own way, without a map. `kit.companion()`, then `g.friend.step(g.dog.at, g.hero.at, g.eye.seen(1.0), g.level)` gives the way for its walker, and `g.friend.lost()` says when it can't come after.
 
+### Mended
+
+- No white lines any more in dark hollows beside something that glows, such as under the jaw of a stone giant with burning signs: what a lamp mirrors in a surface goes dark in a hollow, as its plain light and the sky's do already. Shiny things in a corner under a lamp shine a little less.
+
 ## 0.14.0 (2027-01-02)
 
 ### Breaks
