@@ -124,7 +124,7 @@ pub fn Actor.show_part(mut a: Actor, material: str) { a.hidden.retain { h => h.0
 /// What such a hand held isn't drawn any more. A figure knows up to 64 joints by name, and one
 /// more than that stays on.
 pub fn Actor.lose(mut a: Actor, joint: str) { note(mut a.joints, joint) ; a.lost |= a.joint_bit(joint) }
-pub fn Actor.regrow(mut a: Actor, joint: str) { a.lost &= a.joint_bit(joint) ^ std.u64.MAX }
+pub fn Actor.regrow(mut a: Actor, joint: str) { note(mut a.joints, joint) ; a.lost &= a.joint_bit(joint) ^ std.u64.MAX }
 /// Whether this very joint was lost. One further out is gone too, and isn't told here.
 pub fn Actor.has_lost(a: Actor, joint: str) -> bool { a.lost & a.joint_bit(joint) != 0 }
 /// Whether any part of it is gone, or it is only such a part.

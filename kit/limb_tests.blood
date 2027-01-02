@@ -17,6 +17,9 @@ test "limb: it comes off once, falls from where it hung, and comes to lie flat" 
     for _ in 0..400u32 { h.step() }
     let (at, turn) = h.pose(arm.part, 1.0)
     assert at.y > 0.06 && at.y < 0.08 && turn.apply(UP).y.abs() < 0.02 && at.x > 4.5
+    // a wrong name brings nothing back, and the painter tells of it as of any other
+    a.regrow("sholder.R")
+    assert a.has_lost("shoulder.R") && a.joint_names() == ["shoulder.R", "sholder.R"]
     a.regrow("shoulder.R")
     assert !a.has_lost("shoulder.R") && !a.is_cut()
 }
