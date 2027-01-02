@@ -73,6 +73,7 @@ cd my-game
 | `move` | Puts movements (`impl carve.Moves`) from `models/` onto an existing `.glb`, with a skeleton or without one, without overwriting it. Needs clang 16. Runs `models/` as a program: never in a stranger's game |
 | `model` | Measures a `.glb` model or figure, checks how its clips move (sliding/slipping feet or hands, hanging/sunk feet, stretched/squeezed/folded/coarse skin, arms that flip or are wrung, loop jumps/jolts), shows eight sides and animation clips |
 | `crack` | `orc crack vase --as clay`: prepares the pieces of a thing that breaks where it is struck (clay, stone, wood, glass) out of any closed `.glb`; then `fn breaks() -> bool { true }` and `kit.wreck` |
+| `sheet` | Judges a sheet of pictures for a flat game, cut into cells (`--check FILE.png --cells 128x160`): size, clear ground, empty cells, edges, the line of the feet, colours that jump. Each finding names its cell |
 | `talk` | Who speaks for the people in a game (`kit.Talk`): a pretended voice, or a real one with a person's own key and their yes, only in `orc open`. Shows what is missing. `key`, `limit` and `try --yes` are the person's: ask first |
 | `open` | For a person: plays the game in their own browser (`--scene` supported) and rebuilds on save |
 | `upgrade` | Brings a newer engine into the game. Shows first what would change; `--yes` applies, checks, and rolls back on failure |
