@@ -26,6 +26,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `sliding.blood` | Doors that slide into the wall, by hand, with a key or by themselves | `let d = kit.slide_door(kit.block(at, kit.vec3(1.6, 2.2, 0.08))).shuts_after(2.0)`, `d.let_in([hero], 4.0)`, `d.use_by(has_key)`, `d.step_by([hero])`, `d.solids()`, `d.seen(p.between)`, `d.sensed(name, USE, has_key)`, `d.save`, `d.load` |
 | `lift.blood` | A lift with floors, calls and doors | `let l = kit.lift(slab, [0.0, 4.0, 8.0]).doored(door)`, `l.call(2)`, `l.step_by([hero])`, `l.came`, `l.solids()`, `l.seen(p.between)`, `l.button(2, name, at, USE)`, `l.is_called(2)`, `l.goes()`, `l.floor_now()`, `l.save`, `l.load` |
 | `collider.blood` | Static triangles and editable heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
+| `land.blood` | Hills from a seed, made as you go | `kit.land(seed)`, `g.hills.step(g.hero.at, hill)`, `g.hero.step_on(want, jump, held, level, g.hills)`, `g.hills.draw(mut p)`. See **Land in tiles**. |
 | `harm.blood` | What has happened to a thing: burnt, wet, frozen | `harm: kit.Harm { burnt: 0.6, embers: 1.0 }` on a `kit.Thing`, see "Looks" |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
 | `outline.blood` | Whether a point lies inside a shape with corners | `kit.in_outline((g.hero.at.x, g.hero.at.z), SWAMP)`. A swamp, or which country on a map. |
@@ -755,6 +756,33 @@ if hills.sample(hero.at.x, hero.at.z) is .Some(s) && hero.at.y < s.at.y {
     }
 }
 ```
+
+## Land in tiles
+
+`kit.Land` keeps a square of five by five tiles around a place. All of them together are one `Ground`. The game gives the same function each step. It may be asked for the same corner more than once, in any order: use the seed and the place, never a running roll of the dice.
+
+```blood
+fn hill(seed: u64, place: kit.LandPlace) -> kit.LandPoint {
+    let p = place.at()
+    let height = (0.14 * p.x + (seed % 97).to_f32()).sin() + (0.1 * p.z).cos()
+    kit.LandPoint { height, color: kit.rgb(0x859453), stuff: .Grass, surface: kit.Surface { tag: 3 } }
+}
+// In start, before putting the hero on the ground:
+let hills = kit.land(seed, 32, 2.0)
+for _ in 0..25u32 { hills.step(start, hill) }
+// In step, once before moving anybody:
+g.hills.step(g.hero.at, hill)
+if !g.hills.problem().is_empty() { return }  // show the message in draw
+g.hero.step_on(want, pressed, held, g.level, g.hills)
+```
+
+- `place.col` and `place.row` are signed whole grid coordinates, along +x and +z. `place.at()` gives metres, y zero. `height` is metres above zero. `color` goes on the corner. `stuff` (default `.Plain`) and `surface` (default `kit.Surface {}`) go on the cell beginning there, both triangles. The edge normals use another row of heights beyond each edge, so they match even when the next tile isn't there.
+- `kit.land(seed)` starts empty with 32 cells on a side, 2 m apart. Choose 1 to 32 cells and spacing from 1/16 to 1,024 m in whole sixteenths. A step makes **at most one tile**: for `n` cells, `(n + 3)²` calls to `hill` including the outside row, and `2 * n * n` triangles. At most 1,225 calls and 2,048 triangles. Once full, no calls until the centre crosses a border. A straight crossing replaces five tiles, a diagonal one nine. Make a tile wide enough to take at least nine steps to cross at top speed.
+- `hills.count()` is the number present, `hills.ready()` true with all 25. Tiles outside the square go at once. Missing tiles come nearest first. After a jump to another part of the world, wait for `ready()` before letting anybody move. If `hills.problem()` isn't empty, the ring has stopped: show that message. Give finite heights, grip and bounce within ±1e12. This is near ground with a fixed zero: keep `abs(x)` and `abs(z)` plus three tile widths and one cell at most 1,048,576 m. Like all `f32` places, feet lose precision long before that.
+- `hills.sample(x, z)`, `hills.ray(shot, most)` and `hills.first_ball(shot, radius, most)` see only tiles made so far. So do `car.step_on(throttle, steer, brake, solids, hills)` and the walker. Triangle numbers count by rows across the square, so don't keep one across a step. Use `hit.surface` or `hero.ground_surface`.
+- For the picture, say `fn meshes_change() -> bool { true }` and `fn meshes(_level: u32) -> Vec<kit.Mesh> { kit.land_meshes() }`, then `g.hills.draw(mut p)` in every `draw`. With other shapes, append `kit.land_meshes()` and give the first reserved index as the second argument to `draw`. It reserves one empty shape per tile and kind of `Stuff`; only kinds present are drawn. The card gets new shapes when they change. Use `p.haze` to hide the end of the near ground.
+
+In the engine checkout, `node kit/example/build-land.mjs` makes **The post road** and plays a ten-minute walk.
 
 ## Loose objects
 
