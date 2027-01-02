@@ -48,6 +48,10 @@ function ball(x, y) {
   return a ? [...BALL, a] : [0, 255, 0, 0];
 }
 const SKY = [135, 181, 224];
+/** dots.png, a sheet of pixels: two cells of 8 by 8, each point of its own colour. */
+const dot = (x, y) => [(x % 8) * 30 + 10, y * 30 + 10, x < 8 ? 200 : 100, 255];
+/** ground.png: a metre of ground with a dark line at its left. */
+const LINE = [20, 60, 20], GRASS = [90, 160, 60];
 
 let game;
 before(() => {
@@ -56,6 +60,8 @@ before(() => {
   fs.mkdirSync(path.join(game, 'assets'), { recursive: true });
   fs.writeFileSync(path.join(game, 'assets/hero.png'), rgbaPng(32, 24, (x, y) => (x < 16 ? [50, 50, 50, 255] : hero(x - 16, y))));
   fs.writeFileSync(path.join(game, 'assets/ball.png'), rgbaPng(32, 32, ball));
+  fs.writeFileSync(path.join(game, 'assets/dots.png'), rgbaPng(16, 8, dot));
+  fs.writeFileSync(path.join(game, 'assets/ground.png'), rgbaPng(20, 20, (x) => [...(x === 0 ? LINE : GRASS), 255]));
 });
 const see = async (...args) => {
   const { json, text } = await orc(game, 'see', ...args, '--json');
@@ -97,6 +103,81 @@ test('a clear edge has no rim of another colour, larger, smaller and turned, on 
     assert.deepEqual(wrongs.slice(0, 8), [], scene);
     assert.ok(edge > 40 && solid > 400, `${scene}: ${edge} points of edge, ${solid} solid`);
   }
+});
+/** A colour as one number, quicker to hold and compare than three. */
+const key = ([r, g, b]) => (r << 16) | (g << 8) | b;
+const colourAt = (dots, wide, x, y) => { const i = (y * wide + x) * 3; return (dots[i] << 16) | (dots[i + 1] << 8) | dots[i + 2]; };
+test('at 180 rows each drawn point is a square of 4 by 4, also in windows that do not divide evenly and on a narrow phone', { skip }, async () => {
+  for (const size of ['1280x720', '1366x768', '390x844']) {
+    const { json, wide, high, dots } = await see('--scene', 'rows', '--at', '0.5s', '--size', size, '--out', `.orc/see/rows-${size}.png`);
+    // the camera's middle lies on a corner of the drawn points, at the window's middle point
+    const [ox, oy] = [Math.floor(wide / 2) % 4, Math.floor(high / 2) % 4], wrongs = [];
+    let blocks = 0, seen = 0;
+    for (let y = oy; y + 4 <= high; y += 4) for (let x = ox; x + 4 <= wide; x += 4) {
+      const first = colourAt(dots, wide, x, y);
+      for (let j = 0; j < 16; j++) if (colourAt(dots, wide, x + (j % 4), y + (j >> 2)) !== first) { wrongs.push(`${x},${y}`); break; }
+      blocks++;
+      if (first !== key(SKY)) seen++;
+    }
+    assert.deepEqual(wrongs.slice(0, 8), [], size);
+    assert.ok(blocks > 10000 && seen > 300, `${size}: ${seen} of ${blocks} drawn points show a sprite`);
+    // what is left over shows a little more of the world: 768 points are 192 rows of 4, 9.6 metres
+    const shown = 2 * json.camera.eye[2] * Math.tan((25 * Math.PI) / 180);
+    assert.ok(Math.abs(shown - (high / 4) * 0.05) < 0.001, `${size}: shows ${shown} metres`);
+  }
+});
+test('a cell of a sheet of pixels three times its size shows each of its points as 3 by 3 drawn points', { skip }, async () => {
+  const { wide, high, dots } = await see('--scene', 'rows', '--at', '0.5s', '--size', '1280x720', '--out', '.orc/see/rows-3.png');
+  // the second cell of dots.png: each of its points is 12 by 12 points of the window
+  const found = new Map();
+  for (let i = 0; i < wide * high; i++) {
+    const key = colourAt(dots, wide, i % wide, Math.floor(i / wide)), box = found.get(key) ?? { n: 0, x0: wide, x1: 0, y0: high, y1: 0 };
+    const [x, y] = [i % wide, Math.floor(i / wide)];
+    found.set(key, { n: box.n + 1, x0: Math.min(box.x0, x), x1: Math.max(box.x1, x), y0: Math.min(box.y0, y), y1: Math.max(box.y1, y) });
+  }
+  const wrongs = [];
+  for (let v = 0; v < 8; v++) for (let u = 0; u < 8; u++) {
+    const box = found.get(key(dot(8 + u, v)));
+    if (!box || box.n !== 144 || box.x1 - box.x0 !== 11 || box.y1 - box.y0 !== 11) wrongs.push(`${u},${v}: ${JSON.stringify(box)}`);
+  }
+  assert.deepEqual(wrongs.slice(0, 8), []);
+});
+test('in a slow walk the figure moves against the ground by whole drawn points, never back, and keeps the points of its file', { skip }, async () => {
+  const moments = Array.from({ length: 24 }, (_, k) => ['--at', `${(0.5 + k / 30).toFixed(4)}s`]).flat();
+  const { json, text } = await orc(game, 'see', '--scene', 'walk', ...moments, '--size', '640x360', '--json');
+  assert.ok(json && json.looks?.length === 24, text);
+  assert.deepEqual(json.problems, [], text);
+  const ahead = [], ground = [key(LINE), key(GRASS)];
+  for (const look of json.looks) {
+    const { wide, high, dots } = dotsOf(fs.readFileSync(path.join(game, look.file)));
+    // the figure is what is neither sky nor ground; its feet stand on the ground's upper edge
+    let top = -1;
+    for (let y = 0; y < high && top < 0; y++) if (ground.includes(colourAt(dots, wide, 0, y))) top = y;
+    let left = wide;
+    for (let y = 0; y < top; y++) for (let x = 0; x < wide; x++) if (colourAt(dots, wide, x, y) !== key(SKY)) left = Math.min(left, x);
+    assert.ok(top > 0 && left < wide, `${look.file}: no figure or no ground`);
+    // 2 by 2 window points a drawn point, one drawn point a point of the sheet: each is the file's, or the sky where it is clear
+    assert.equal(left % 2, 0, look.file);
+    const wrongs = [];
+    for (let y = top - 48; y < top; y++) for (let x = left; x < left + 32; x++) {
+      const own = hero((x - left) >> 1, (y - top + 48) >> 1), want = own[3] ? key(own) : key(SKY);
+      if (colourAt(dots, wide, x, y) !== want) wrongs.push(`${x},${y}`);
+    }
+    assert.deepEqual(wrongs.slice(0, 4), [], look.file);
+    // the tiles lie side by side across the window, with no seam of sky between them
+    const seams = [];
+    for (let x = 0; x < wide; x++) if (!ground.includes(colourAt(dots, wide, x, top + 2))) seams.push(x);
+    assert.deepEqual(seams.slice(0, 4), [], look.file);
+    let line = -1;
+    for (let x = 1; x <= left; x++) if (colourAt(dots, wide, x, top + 2) === key(LINE) && colourAt(dots, wide, x - 1, top + 2) !== key(LINE)) line = x;
+    assert.ok(line >= 0, look.file);
+    ahead.push((left - line) / 2);
+  }
+  const steps = ahead.slice(1).map((a, k) => (((a - ahead[k]) % 20) + 20) % 20);
+  assert.deepEqual(steps.filter((d) => d !== 0 && d !== 1), [], `drawn points from a line of the ground: ${ahead}`);
+  // 0.37 metres a second for 23 thirtieths: 5.7 drawn points
+  const gone = steps.reduce((a, b) => a + b, 0);
+  assert.ok(gone >= 5 && gone <= 6, `${ahead}`);
 });
 test('a sheet that is not there stops the game with its file', { skip }, async () => {
   const file = path.join(game, 'assets/ball.png'), kept = path.join(at, 'ball.png');

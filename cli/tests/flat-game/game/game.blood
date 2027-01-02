@@ -1,6 +1,7 @@
 /// The flat test game of issue #545: each piece that draws adds to it. The view goes left and right over an even sky, with a figure in
-/// its middle. The scenes "white" and "black" show a round thing, larger, smaller and turned, on a white and on a black ground. Its
-/// pictures are drawn into assets/ by cli/tests/flat.test.mjs, which reads them back out of the picture.
+/// its middle. The scenes "white" and "black" show a round thing, larger, smaller and turned, on a white and on a black ground. "rows"
+/// draws 180 rows with a sheet of pixels, and "walk" a figure that walks slowly over the ground, with a camera ahead of it. Its pictures are
+/// drawn into assets/ by cli/tests/flat.test.mjs, which reads them back out of the picture.
 namespace game
 
 const LEFT: u32 = 0
@@ -10,11 +11,15 @@ const RIGHT: u32 = 1
 const SKY: kit.Color = kit.Color { r: 135, g: 181, b: 224 }
 const HERO: u32 = 0
 const BALL: u32 = 1
+const DOTS: u32 = 2
+const GROUND: u32 = 3
+/// Metres a second in "walk": less than a point a step.
+const SLOW: f32 = 0.37
 
 pub struct Play {
     x: f32
     was: f32
-    /// 0 the sky, 1 white, 2 black.
+    /// 0 the sky, 1 white, 2 black, 3 rows, 4 walk.
     ground: u32
 }
 
@@ -27,13 +32,17 @@ impl kit.Game for Play {
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
     fn flat() -> bool { true }
     /// 20 points a metre: 9 metres in a window 180 points high shows each point of a sheet as one of the screen.
-    fn sheets() -> Vec<kit.Sheet> { [kit.sheet("hero.png", 16, 24, 20.0).clip("walk", 0, [8, 8]), kit.sheet("ball.png", 32, 32, 20.0).foot_at(16.0, 16.0)] }
-    fn scenes() -> Vec<str> { ["white", "black"] }
-    fn scene(mut g: Self, name: str) { g.ground = if name == "white" { 1 } else if name == "black" { 2 } else { 0 } }
+    fn sheets() -> Vec<kit.Sheet> { [kit.sheet("hero.png", 16, 24, 20.0).clip("walk", 0, [8, 8]), kit.sheet("ball.png", 32, 32, 20.0).foot_at(16.0, 16.0),
+        kit.sheet("dots.png", 8, 8, 20.0).pixels(), kit.sheet("ground.png", 20, 20, 20.0).foot_at(0.0, 0.0)] }
+    fn scenes() -> Vec<str> { ["white", "black", "rows", "walk"] }
+    fn scene(mut g: Self, name: str) {
+        g.ground = if name == "white" { 1 } else if name == "black" { 2 } else if name == "rows" { 3 } else if name == "walk" { 4 } else { 0 }
+    }
     fn start(_seed: u64, _level: u32) -> Self { Play { x: 0.0, was: 0.0, ground: 0 } }
     fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
         g.was = g.x
         g.x += i.axis(LEFT, RIGHT) * 4.0 * kit.STEP
+        if g.ground == 4 { g.x += SLOW * kit.STEP }
     }
     fn draw(g: Self, mut p: kit.Picture) {
         let at = kit.vec3(g.was + (g.x - g.was) * p.between, 2.0, 0.0)
@@ -42,6 +51,24 @@ impl kit.Game for Play {
             p.flat.back = SKY
             // its feet in the middle of the view
             p.flat.add(kit.FlatSprite { sheet: HERO, cell: 1, at })
+            return
+        }
+        if g.ground == 3 {
+            p.flat.camera = kit.FlatCamera { at: kit.vec3(0.013, 0.021, 0.0), high: 9.0, rows: 180 }
+            p.flat.back = SKY
+            p.flat.add(kit.FlatSprite { sheet: DOTS, at: kit.vec3(-3.0, 1.0, 0.0) })
+            p.flat.add(kit.FlatSprite { sheet: DOTS, cell: 1, at: kit.vec3(-1.0, -2.0, 0.0), size: 3.0 })
+            p.flat.add(kit.FlatSprite { sheet: DOTS, at: kit.vec3(2.0, 1.5, 0.0), size: 2.0, turn: 0.5 })
+            p.flat.add(kit.FlatSprite { sheet: BALL, at: kit.vec3(3.1, -1.7, 0.0), size: 2.37, turn: 0.3 })
+            return
+        }
+        if g.ground == 4 {
+            // the figure on the ground, and a camera ahead of it and above, between drawn points, that goes half as fast again as it does
+            let hero = kit.vec3(g.was + (g.x - g.was) * p.between, 0.0, 0.0)
+            p.flat.camera = kit.FlatCamera { at: hero.plus(kit.vec3(1.37 + hero.x * 0.5, 0.613, 0.0)), high: 9.0, rows: 180 }
+            p.flat.back = SKY
+            for k in 0..40u32 { p.flat.add(kit.FlatSprite { sheet: GROUND, at: kit.vec3(k.to_f32() - 12.0, 0.0, 0.0) }) }
+            p.flat.add(kit.FlatSprite { sheet: HERO, cell: 1, at: hero })
             return
         }
         p.flat.back = if g.ground == 1 { kit.rgb(0xFFFFFF) } else { kit.rgb(0x000000) }
