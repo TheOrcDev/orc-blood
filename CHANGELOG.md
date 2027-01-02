@@ -30,6 +30,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.WallRun` lets a walker run along a wall: `run.step(mut hero, want, level)` after the hero's step and before that of `kit.WallJump`, which jumps off it. `run.lean(camera, p.between, p.calm)` tips the picture a little.
 - `Prop.float_in` lets a loose thing float, drift with a stream or sink. `let under = barrel.float_in([g.lake], 0.5)` before `barrel.step(g.level)`. 0.5 is wood that lies half under, above 1 it sinks.
 - A figure can lose a part: `g.orc.sever(mut g.h, "shoulder.R", middle, size, fly)` takes off everything on that joint and lets it fall into the heap, `p.limb(arm, g.h)` draws it there in a game that says `fn severs() -> bool { true }`, and `a.lose(joint)` only takes it away. Any file with a skeleton will do.
+- `kit.Unseen` finds a place that no screen shows, so that animals, people or foes come and go without popping up. `let view = kit.unseen(g.eye.seen(1.0))` in `step`, then `view.hides(at, level)` and `view.place(from, yaw, 12.0, 40.0, level, wants)`. For a camera that turns fast ask the one of `g.eye.seen(0.0)` as well. Behind a wall counts as well, and with `hides_on` and `place_on` behind a hill.
 
 ### Mended
 
