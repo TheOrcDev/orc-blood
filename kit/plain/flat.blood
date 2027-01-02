@@ -1,0 +1,153 @@
+/// The painter of a flat game (`kit.Game.flat`), and the game with it behind a number. Each function of stage.blood hands a flat game over to
+/// its twin here, asked as `kit.Game.flat<G>()`, so that the compiler leaves the whole 3D painter out of a flat game and this out of all others.
+namespace plain
+
+struct FlatStage<G> {
+    run: kit.Run<G>
+    out: render.Commands
+    /// The first thing that went wrong in painting.
+    wrong: str = ""
+    aspect: f32 = 1.7777778
+    has_drawn: bool = false
+    drawn_camera: kit.Camera = kit.Camera { at: kit.UP }
+    drawn_labels: Vec<kit.Label> = []
+    drawn_bars: Vec<kit.WorldBar> = []
+    drawn_arrows: Vec<kit.ArrowTo> = []
+}
+
+/// A colour of the file as the screen takes it: the screen keeps the numbers as they are, with nothing between.
+fn flat_color(c: kit.Color) -> [f32; 4] { [c.r.to_f32() / 255.0, c.g.to_f32() / 255.0, c.b.to_f32() / 255.0, 1.0] }
+
+fn FlatStage.draw<G: kit.Game>(mut s: FlatStage<G>, width: u32, height: u32, between: f32) {
+    if width > 0 && height > 0 { s.aspect = width.to_f32() / height.to_f32() }
+    let p = s.run.picture(between)
+    s.has_drawn = true
+    s.drawn_camera = p.camera
+    s.drawn_labels = p.labels.clone()
+    s.drawn_bars = p.bars.clone()
+    s.drawn_arrows = p.arrows.clone()
+    s.out.pass(0, [render.ColorTarget { texture: 0, clear: .Some(flat_color(p.flat.back)) }], .None)
+    s.out.end_pass()
+}
+
+fn flat_new<G: kit.Game + std.Storable>(seed: u64, level: u32) -> u64 {
+    std.hot.box_new(FlatStage<G> { run: kit.run<G>(seed, std.num.min(level, 2)), out: render.Commands.new() })
+}
+fn flat_scene<G: kit.Game + std.Storable>(h: u64, name: [u8]) {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    if (try std.text.from_utf8_slice(name)) is .Ok(text) { s.run.scene(text.clone()) }
+    std.hot.box_put(h, move s)
+}
+fn flat_free<G: kit.Game + std.Storable>(h: u64) { std.hot.box_drop<FlatStage<G>>(h) }
+fn flat_step<G: kit.Game + std.Storable>(h: u64, now: kit.Moves) {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    s.run.step(now)
+    s.has_drawn = false
+    s.drawn_labels.clear()
+    s.drawn_bars.clear()
+    s.drawn_arrows.clear()
+    std.hot.box_put(h, move s)
+}
+fn flat_calm<G: kit.Game + std.Storable>(h: u64, on: u32) {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    s.run.calm(on != 0)
+    std.hot.box_put(h, move s)
+}
+fn flat_tell<G: kit.Game + std.Storable>(h: u64, bytes: [u8]) {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    s.run.told(bytes)
+    std.hot.box_put(h, move s)
+}
+fn flat_asks<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    let text = s.run.asks()
+    std.hot.box_put(h, move s)
+    give(mut out, std.bytes.of_str(text))
+}
+fn flat_draw<G: kit.Game + std.Storable>(h: u64, width: u32, height: u32, between: f32) {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    s.draw(width, height, between)
+    std.hot.box_put(h, move s)
+}
+fn flat_commands<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    let n = give(mut out, s.out.bytes())
+    std.hot.box_put(h, move s)
+    n
+}
+fn flat_clear<G: kit.Game + std.Storable>(h: u64) {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    s.out.clear()
+    std.hot.box_put(h, move s)
+}
+fn flat_numbers<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    let text = s.run.numbers()
+    std.hot.box_put(h, move s)
+    give(mut out, std.bytes.of_str(text))
+}
+fn flat_senses<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    let text = s.run.senses()
+    std.hot.box_put(h, move s)
+    give(mut out, std.bytes.of_str(text))
+}
+fn flat_problem<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    let text = if s.run.problem().is_empty() { s.wrong.clone() } else { s.run.problem().to_owned() }
+    std.hot.box_put(h, move s)
+    give(mut out, std.bytes.of_str(text))
+}
+fn flat_camera<G: kit.Game + std.Storable>(h: u64, mut out: [f32]) -> u32 {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    let c = s.run.eye()
+    std.hot.box_put(h, move s)
+    give_floats(mut out, eleven(c))
+}
+fn flat_words<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    let p = s.run.picture(1.0)
+    if s.has_drawn {
+        p.labels = s.drawn_labels.clone()
+        p.bars = s.drawn_bars.clone()
+        p.arrows = s.drawn_arrows.clone()
+        p.camera = s.drawn_camera
+    }
+    p.place_world_hud(s.aspect)
+    std.hot.box_put(h, move s)
+    give(mut out, std.bytes.of_str(p.words.lines()))
+}
+/// All its fields may be missing (cli/CONTRACT.md).
+fn flat_draw_stats(mut out: [u8]) -> u32 { give(mut out, std.bytes.of_str("{}")) }
+/// A flat picture has nothing to leave out yet, so 3, 4 and 5 are as good as done. Nothing to be captured either.
+fn flat_inspect(mode: u32) -> u32 { if mode >= 3 && mode <= 5 { 1 } else { 0 } }
+fn flat_auto<G: kit.Game + std.Storable>(h: u64, mut out: [f32]) -> u32 {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    let next = s.run.game.auto()
+    std.hot.box_put(h, move s)
+    let .Some(m) = next else { return 0 }
+    give_floats(mut out, [m.held.to_f32(), m.look_x, m.look_y, m.point_x, m.point_y, m.wheel])
+}
+fn flat_free_camera<G: kit.Game + std.Storable>(h: u64, from: kit.Vec3, to: kit.Vec3, lens: f32) {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    s.run.look_from(if lens > 0.0 { .Some(kit.camera(from, to, lens / kit.degrees(1.0))) } else { .None })
+    std.hot.box_put(h, move s)
+}
+fn flat_save<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    let text = s.run.save()
+    std.hot.box_put(h, move s)
+    give(mut out, std.bytes.of_str(text))
+}
+fn flat_load<G: kit.Game + std.Storable>(h: u64, bytes: [u8]) -> u32 {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    let taken = s.run.load(bytes)
+    std.hot.box_put(h, move s)
+    if taken { 1 } else { 0 }
+}
+fn flat_heard<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    let text = s.run.sound.lines().to_owned()
+    std.hot.box_put(h, move s)
+    give(mut out, std.bytes.of_str(text))
+}

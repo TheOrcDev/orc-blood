@@ -1802,6 +1802,14 @@ node kit/example/play.mjs              # after it: plays it without a screen, an
                                        # with --write FILE.play it puts down what its own player pressed
 ```
 
+## Flat games
+A game of pictures without depth, from the side or from above, says `fn flat() -> bool { true }` in `impl kit.Game` and names its picture files in `fn sheets() -> Vec<kit.Sheet> { [kit.sheet("orc.png", 128, 160, 90.0)] }`: a PNG below `assets/`, the size of one cell in points, and how many points make a metre. It paints only `p.flat` ([flat.blood](flat.blood)) and carries nothing of the 3D painter; a game that doesn't say it carries nothing of this.
+
+- **x goes right, y goes up, metres, z stays 0.** Seen from above, y goes up the screen. So `kit.Vec3`, `kit.Steer`, `kit.DeadZone` and sounds with a place work as they are.
+- **The view:** `p.flat.camera = kit.FlatCamera { at, high: 9.0 }` shows `high` metres from its lower edge to its upper one, in a window of any shape; a wider one shows more at the sides. `p.flat.back` is the colour where nothing is.
+- **It is also a `kit.Camera`:** `c.as_camera()` sees at z 0 what the flat view shows, to the edge. The picture's `camera` is that one, so `p.label`, `p.bar_at` and the tools find their places.
+- **A game is flat or it isn't.** 3D things, figures and lamps in a flat game's picture are not painted, and `problem` says so. A game that isn't flat and fills `p.flat` hears the line to write.
+
 ## Looks
 A game fills `kit.Picture` and never paints. What it gets without asking: sunlight with soft shadows (`packages/sun`), automatic half-resolution screen-space ambient occlusion / SSAO (`packages/lens`: darkens corners, folds and the ground under things in ambient and diffuse lamp light, and to a lesser extent direct sunlight; off on low and on the two lowest steps of medium), the sky mirrored in what is smooth, light that may be brighter than white with a tone curve that brings it to the screen, glow around whatever is bright, clouds, worn edges on boxes and cylinders, a little unevenness in every plain colour, smooth edges. So leave out painted shadows and stand-in lights, and don't fill large surfaces with full-strength or pure white colours: `0xE9E4D8` looks better than `0xFFFFFF`.
 
