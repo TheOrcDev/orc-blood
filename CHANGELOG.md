@@ -27,6 +27,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc sense` names what came off a figure and where it lies: `arm of barbarian`, with its place and distance like any other thing in sight, and `on the ground`. `orc see --inspect` has such parts under `limbs`.
 - `orc new NAME --empty`: begins a game from nothing instead of a starter: a floor, light, the player's view, one key in `game/game.blood`, one passing play in `plays/start.play`, and the same engine, agent files and licences as a starter.
 - `orc sheet --check FILE.png --cells 128x160` judges a sheet of pictures for a flat game: whether its size is a whole number of cells, whether its ground is clear, and for each cell whether it is empty, touches its edge, has its feet lower than the others or jumps to other colours. Each finding names the cell, counted from 0 at the top left as `kit.FlatSprite.cell` counts, and says what to do.
+- `orc sheet --ground FILE.png --cells 64x64`, for the 16 squares that `kit.flat_ground` lays: where the file isn't there it writes a guide to draw over, each square with its number, and where it is there it checks that the squares that can lie side by side go on across their shared edge, and are solid up to it. A wrong edge is named with its cell and each cell that it doesn't fit.
 
 ### Mended
 

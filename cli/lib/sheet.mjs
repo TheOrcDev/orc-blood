@@ -1,5 +1,6 @@
 // orc sheet: the pictures of a flat game, one PNG cut into cells of one size. --check judges a sheet that somebody drew or
-// painted over, before a game is built round it: each finding names its cell and says what to do.
+// painted over, before a game is built round it: each finding names its cell and says what to do. --ground is in
+// sheet_ground.mjs.
 import fs from 'node:fs';
 import path from 'node:path';
 import { dotsOf } from './png.mjs';
@@ -16,6 +17,14 @@ export const help = `orc sheet --check FILE.png --cells WxH [--json]
   - a colour jumps from one cell to the next. A game tints and flashes a figure itself (kit.FlatSprite.tint, flash)
   It can't judge whether the legs are right: look at the sheet.
   A point counts as drawn from 16 of 255 on, as solid from 128. The feet stand on the lowest solid point of a cell.
+orc sheet --ground FILE.png --cells WxH [--from N] [--json]
+  The 16 squares of ground that kit.flat_ground lays, one for each set of neighbours: 1 above, 2 on the right, 4 below,
+  8 on the left, added up, for each side where ground lies too. So 0 is a square alone and 15 one with ground all round.
+  If FILE isn't there, it writes a guide there to draw over: four by four squares, each with its number, grass where the
+  sky is above it and a dark rim at the other open sides. If it is there, it checks it: wherever two squares can lie
+  side by side, what is drawn has to go on across their shared edge, in the middle half of it, and be solid up to it.
+  A wrong edge is named with its cell and every cell it doesn't fit. --from N: the 16 begin at cell N, not 0.
+  It can't judge the corners, where three or four squares meet: the 16 cases don't know what lies across a corner.
   WRONG makes it fail. LOOK may be meant so.`;
 
 /** From here on a point is drawn, and from SOLID on something can stand on it. Out of 255. */
@@ -98,6 +107,16 @@ function roomFor({ box }, cells) {
   return ways;
 }
 
+/** A sheet that is no whole number of cells, or null. */
+export function sizeProblem(sheet, cells, shown) {
+  if (sheet.wide >= cells.wide && sheet.high >= cells.high && !(sheet.wide % cells.wide) && !(sheet.high % cells.high)) return null;
+  const near = (size, cell) => Math.max(1, Math.round(size / cell)) * cell;
+  return {
+    where: shown, kind: 'size', what: `it is ${sheet.wide} x ${sheet.high} points, and that isn't a whole number of cells of ${cells.wide} x ${cells.high}`,
+    fix: `Make the sheet ${near(sheet.wide, cells.wide)} x ${near(sheet.high, cells.high)} points, by adding or taking away clear ground at its right and its bottom, or name the size that its cells really have in --cells.`,
+  };
+}
+
 /** The findings about one sheet. `cells`: { wide, high } of one cell. */
 export function checkSheet(sheet, cells, shown) {
   const problems = [], hints = [], more = {}, said = {};
@@ -109,12 +128,8 @@ export function checkSheet(sheet, cells, shown) {
   const found = { cells, columns: 0, rows: 0, drawn: 0, feet: null, looks: [] };
   // what is about the whole sheet first, then cell by cell
   const order = (list) => list.sort((a, b) => (a.cell ?? -1) - (b.cell ?? -1)), end = () => ({ problems: order(problems), hints: order(hints), more, found });
-  if (sheet.wide < cells.wide || sheet.high < cells.high || sheet.wide % cells.wide || sheet.high % cells.high) {
-    const near = (size, cell) => Math.max(1, Math.round(size / cell)) * cell;
-    say(problems, 'size', null, `it is ${sheet.wide} x ${sheet.high} points, and that isn't a whole number of cells of ${cells.wide} x ${cells.high}`,
-      `Make the sheet ${near(sheet.wide, cells.wide)} x ${near(sheet.high, cells.high)} points, by adding or taking away clear ground at its right and its bottom, or name the size that its cells really have in --cells.`);
-    return end();
-  }
+  const size = sizeProblem(sheet, cells, shown);
+  if (size) { problems.push(size); return end(); }
   found.columns = sheet.wide / cells.wide;
   found.rows = sheet.high / cells.high;
   const count = found.columns * found.rows;
@@ -170,11 +185,20 @@ async function check(file, cells) {
 }
 
 export async function sheet(argv) {
-  const { named, plain } = options(argv, { check: true, cells: true });
-  if (plain.length) throw stopped(`orc sheet doesn't know what ${plain[0]} is for`, 'Name the file after --check: orc sheet --check orc.png --cells 128x160', 'orc sheet');
+  const { named, plain } = options(argv, { check: true, ground: true, cells: true, from: true });
+  if (plain.length) throw stopped(`orc sheet doesn't know what ${plain[0]} is for`, 'Name the file after --check or --ground: orc sheet --check orc.png --cells 128x160', 'orc sheet');
+  if (named.check !== undefined && named.ground !== undefined) throw stopped('--check and --ground don\'t go together', 'A figure\'s sheet is checked with --check, one of ground with --ground.', 'orc sheet');
+  if (named.from !== undefined && named.ground === undefined) throw stopped('--from goes only with --ground', 'It names the cell where the 16 squares of ground begin.', 'orc sheet');
+  if (named.ground !== undefined) {
+    if (!named.cells) throw stopped('--ground needs --cells', 'Say how big one square is, wide x high in points: orc sheet --ground tiles.png --cells 64x64', 'orc sheet');
+    const from = named.from ?? '0';
+    if (!/^\d{1,5}$/.test(from)) throw stopped(`--from ${from} is no cell`, 'Give the number of the cell where the 16 squares begin, counted from 0 at the top left: --from 16.', 'orc sheet');
+    const { ground } = await import('./sheet_ground.mjs');
+    return ground(named.ground, cellsOf(named.cells), Number(from));
+  }
   if (named.check !== undefined) {
     if (!named.cells) throw stopped('--check needs --cells', 'Say how big one cell is, wide x high in points: orc sheet --check orc.png --cells 128x160', 'orc sheet');
     return check(named.check, cellsOf(named.cells));
   }
-  throw stopped('orc sheet needs something to do', 'To judge a sheet: orc sheet --check orc.png --cells 128x160. More: orc help sheet', 'orc sheet');
+  throw stopped('orc sheet needs something to do', 'To judge a sheet: orc sheet --check orc.png --cells 128x160. For ground: orc sheet --ground tiles.png --cells 64x64. More: orc help sheet', 'orc sheet');
 }
