@@ -137,6 +137,6 @@ test('the commit has the person as author, us as committer, one file in it, and 
   fs.writeFileSync(path.join(repo, '.git/info/attributes'), `${LIST} filter=more\n`); git('config', 'filter.more.clean', 'sed s/oak-b/oak-c/g'); fs.rmSync(path.join(at, 'pre-commit'));
   assert.throws(() => commit(repo, some('oak-b'), 13), /keep something else/); fs.rmSync(path.join(repo, '.git/info/attributes')); git('config', '--unset', 'filter.more.clean'); same();
   fs.writeFileSync(path.join(at, 'post-commit'), '#!/bin/sh\n[ -n "$AGAIN" ] || AGAIN=1 git commit -q --allow-empty -m more\n', { mode: 0o755 }); assert.throws(() => commit(repo, some('oak-b'), 13), /something else than it should/); same(); fs.rmSync(path.join(at, 'post-commit'));
-  fs.writeFileSync(path.join(at, 'pre-commit'), '#!/bin/sh\necho x > more; git add more\n', { mode: 0o755 }); assert.throws(() => commit(repo, some('oak-b'), 13), (e) => /something else than it should/.test(e.message) && /wasn't there before/.test(e.message)); fs.rmSync(path.join(repo, 'more')); same();
+  fs.writeFileSync(path.join(at, 'pre-commit'), '#!/bin/sh\necho x > more; git add more\n', { mode: 0o755 }); assert.throws(() => commit(repo, some('oak-b'), 13), (e) => /something else than it should/.test(e.message) && /[a-z]\. Something else lies in this folder now that wasn't there before/.test(e.message)); fs.rmSync(path.join(repo, 'more')); same();
   fs.writeFileSync(path.join(at, 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 }); assert.throws(() => commit(repo, some('oak-b'), 13), /Nothing is pushed/); same();
 });
