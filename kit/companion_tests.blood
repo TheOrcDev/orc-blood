@@ -294,3 +294,26 @@ test "companion: with a shoulder camera it takes a spot out of the view and stay
     for _ in 0..120u32 { dog.step(c.step(dog.at, Vec3 {}, view, level), false, false, level) }
     assert dog.at.far_from(was) < 0.05
 }
+
+test "companion: near the hero in a dead end or narrow nook does not press into them or get lost" {
+    for gap in [0.30f32, 0.39] {
+        let level = [
+            wide_floor(),
+            block(vec3(-1.0, 1.5, -5.0), vec3(0.6, 3.0, 12.0)),
+            block(vec3(1.0, 1.5, -5.0), vec3(0.6, 3.0, 12.0)),
+            block(vec3(0.0, 1.5, -10.3), vec3(3.0, 3.0, 0.6)),
+        ]
+        let (c, dog) = (companion(), walker(vec3(0.0, 0.0, 2.0)))
+        let hero = stroll(mut c, mut dog, [Vec3 {}, vec3(0.0, 0.0, -10.0 + gap)], 0.0, 500, level, no_look)
+        assert !c.lost() && dog.at.far_from(hero) > 0.6
+    }
+    let nook = [
+        wide_floor(),
+        block(vec3(-0.65, 1.5, -8.0), vec3(0.6, 3.0, 6.0)),
+        block(vec3(0.65, 1.5, -8.0), vec3(0.6, 3.0, 6.0)),
+        block(vec3(0.0, 1.5, -11.3), vec3(2.0, 3.0, 0.6)),
+    ]
+    let (c, dog) = (companion(), walker(vec3(0.0, 0.0, 2.0)))
+    let hero = stroll(mut c, mut dog, [Vec3 {}, vec3(0.0, 0.0, -5.35)], 0.0, 500, nook, no_look)
+    assert !c.lost() && dog.at.far_from(hero) > 0.6
+}

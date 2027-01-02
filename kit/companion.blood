@@ -90,7 +90,7 @@ pub fn Companion.step_on<G: Ground>(mut c: Companion, at: Vec3, hero: Vec3, view
     if c.trail.len() > 1 && (c.walks_to(at, c.trail[1], solids, land) || at.far_from(c.trail[0]) < 0.3) { c.forget(1) }
     let to = c.trail[0].minus(at).level()
     // behind the hero where there is no room beside them: near enough
-    if c.trail.len() <= 2 && at.far_from(foot) < beside && c.walks_to(at, foot, solids, land) { c.tries = 0 ; return Vec3 {} }
+    if c.trail.len() <= 2 && at.far_from(foot) < beside && has_floor(at, foot, c.own_radius() * ROLLS_OVER, solids, land) { c.tries = 0 ; return Vec3 {} }
     // before a gap that the hero jumped over: it waits, and is lost after a time
     if !has_floor(at, c.trail[0], c.own_radius() * ROLLS_OVER, solids, land) { return Vec3 {} }
     c.round_hero(at, foot, to, solids, land).times(2.0).at_most(1.0)
