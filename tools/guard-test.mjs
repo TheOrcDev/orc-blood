@@ -80,6 +80,40 @@ try {
   { const q = repo({ 'a.md': 'x' }); q.env.GIT_COMMITTER_EMAIL = at('jo', 'home.example-company.com'); q.git('tag', '-a', 'v1', '-m', 'fine'); want('a tagger\'s address', q.run(), 1, 'hidden one'); }
   { const q = repo({ 'a.md': 'x' }); q.git('tag', '-a', 'v1', '-m', 'fine'); want('a good tag', q.run(), 0, '1 signed'); }
   { const q = repo({ 'a.md': 'x' }); q.git('branch', 'zorgblatt-things'); want('a branch\'s name', q.run(), 1, 'line 2 of the list'); }
+  // What was clean on one branch is searched on another as soon as anything is different there: its line in the list, its name, or what it is.
+  for (const [what, here, there, says] of [
+    ['whose line in the list is missing there', { 'a.md': 'No G' + 'PL-3.0 here.', ...listed('a.md', { mentions: 'says what we don\'t take' }) }, { 'tools/files.json': '{}' }, 'a licence we can\'t take'],
+    ['under a private name there', { 'a.md': 'x' }, { 'zorgblatt.md': 'x' }, 'line 2 of the list'], ['with one word more there', { 'a.md': 'fine' }, { 'a.md': 'fine, Q7x' }, 'line 4 of the list']]) for (const first of ['aa', 'zz']) {
+    const q = repo(here); q.git('switch', '-qc', first); for (const [n, c] of Object.entries(there)) { fs.mkdirSync(path.dirname(path.join(q.dir, n)), { recursive: true }); fs.writeFileSync(path.join(q.dir, n), c); } q.git('add', '-A'); q.git('commit', '-qm', 'b'); q.git('switch', '-q', 'main');
+    want(`a clean file, ${what}, ${first === 'aa' ? 'before' : 'behind'} the clean branch`, q.run('--need-words'), 1, says);
+  }
+  // And the same bytes in a place where they aren't allowed: another file, another branch, a name, a commit's words. Found each time, whatever was clean before it.
+  { const mail = at('old', 'company-x.com'), line = `by ${mail}`, fine = { 'm.md': line, ...listed('m.md', { addresses: [mail] }) }, side = (q, branch, name, text, message = 'b') => { q.git('switch', '-qc', branch); if (name) fs.writeFileSync(path.join(q.dir, name), text); q.git('add', '-A'); q.git('commit', '-q', '--allow-empty', '-m', message); q.git('switch', '-q', 'main'); };
+    for (const first of ['aa', 'zz']) for (const [what, args, says] of [['in another file', ['n.md', line], 'n.md:1: a mail address'], ['in a file without its line in the list', ['tools/files.json', '{}'], 'm.md:1: a mail address'], ['in a commit\'s words', [null, null, line], 'itself:'], ['as a name', [line, 'x'], 'name of']]) {
+      const q = repo(fine); want(`an allowed address, ${what}: clean at first`, q.all, 0); fs.rmSync(path.join(q.dir, '.git/guard-clean'), { force: true });
+      side(q, first, ...args); want(`an allowed address, and the same ${what} on a branch ${first}`, q.run('--need-words'), 1, says); want(`and once more, with its memory: ${what}, ${first}`, q.run('--need-words'), 1, says);
+      side(q, `${first}2`, 'z.md', 'fine'); want(`and with one branch more: ${what}, ${first}`, q.run('--need-words'), 1, says); }
+  }
+  // A number too large for JavaScript is a yes in the list, null is a no: one doesn't make the other clean, in the first run or in the second.
+  for (const [word, text, says] of [['large', 'x'.repeat(1100000), 'over 1 MB'], ['mentions', 'No G' + 'PL-3.0 here.', 'a licence we can\'t take']]) for (const yes of [true, false]) {
+    const line = (v) => JSON.stringify({ 'a.md': { from: 'made here', licence: 'MIT OR Apache-2.0', [word]: 'HERE' } }).replace('"HERE"', v), list = (v) => ({ 'tools/files.json': line(v) });
+    const q = repo({ 'a.md': text, ...list(yes ? '1e999' : 'null') }); q.git('switch', '-qc', 'b'); fs.writeFileSync(path.join(q.dir, 'tools/files.json'), line(yes ? 'null' : '1e999')); q.git('commit', '-qam', 'b'); if (yes) q.git('switch', '-q', 'main');
+    fs.rmSync(path.join(q.dir, '.git/guard-clean'), { force: true });
+    for (const run of ['first', 'second']) want(`${word}: 1e999 on ${yes ? 'main' : 'a branch'} and null on the other, ${run} run`, q.run('--need-words'), 1, says);
+  }
+  // And a text that is written like such a number isn't taken for one: where a picture comes from has to be a text.
+  for (const text of ['nInfinity', 'number Infinity', 'Infinity', 'null']) for (const yes of [true, false]) {
+    const line = (from) => JSON.stringify({ 'a.png': { from: 'HERE', licence: 'MIT' } }).replace('"HERE"', from), said = JSON.stringify(text);
+    const q = repo({ 'a.png': Buffer.from([0, 1]), 'THIRD-PARTY-NOTICES.md': 'a.png', 'tools/files.json': line(yes ? said : '1e999') }); q.git('switch', '-qc', 'b'); fs.writeFileSync(path.join(q.dir, 'tools/files.json'), line(yes ? '1e999' : said)); q.git('commit', '-qam', 'b'); if (yes) q.git('switch', '-q', 'main');
+    fs.rmSync(path.join(q.dir, '.git/guard-clean'), { force: true });
+    for (const run of ['first', 'second']) want(`from: "${text}" on ${yes ? 'main' : 'a branch'} and 1e999 on the other, ${run} run`, q.run('--need-words'), 1, 'not a kind of text file we know');
+  }
+  // Many branches with the same files take little longer than one.
+  { const q = repo(Object.fromEntries([1, 2, 3].map((n) => [`${n}.md`, 'a few fine words, and more of them\n'.repeat(25000 + n)]))), clean = () => fs.rmSync(path.join(q.dir, '.git/guard-clean'), { force: true });
+    clean(); const t0 = Date.now(); want('one branch with long texts', q.run('--need-words'), 0); const one = Date.now() - t0;
+    for (let i = 0; i < 40; i++) q.git('update-ref', `refs/heads/b${i}`, q.git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', `b${i}`));
+    clean(); const t1 = Date.now(), r = q.run('--need-words'), many40 = Date.now() - t1; want('forty more branches with them', r, 0);
+    want(`the forty more are no longer work (${one} ms, then ${many40} ms)`, { status: many40 < one * 10 ? 0 : 1, stdout: '', stderr: '' }, 0); }
   { const q = repo({ 'a.md': 'x' }); q.git('switch', '-qc', 'other'); fs.writeFileSync(path.join(q.dir, 'b.md'), 'zorgblatt'); q.git('add', 'b.md'); q.git('commit', '-qm', 'b'); q.git('switch', '-q', 'main'); want('a file on another branch', q.run(), 1, 'line 2 of the list'); }
   { const q = repo({ 'a.md': 'x' }); q.git('notes', 'add', '-m', 'fine'); want('Git notes', q.run(), 1, 'Git notes'); }
   { const q = repo({ 'a.md': 'x' }), raw = q.git('cat-file', 'commit', 'HEAD').split('\n'), i = raw.findIndex((l) => l.startsWith('committer')) + 1;
