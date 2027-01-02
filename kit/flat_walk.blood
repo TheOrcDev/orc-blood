@@ -1,0 +1,236 @@
+/// Running and jumping in a flat map, seen from the side.
+///
+///     hero: kit.flat_walker(g.level.place("o") ?? kit.Vec3 {})       // the middle of its lower edge
+///     // every step:
+///     g.hero.step(i.axis(LEFT, RIGHT), i.pressed(JUMP), i.holds(JUMP), i.holds(DOWN), g.level, g.lifts)
+///     if g.hero.at.y < -20.0 { .. }                                    // fell out of the map
+///
+/// The body is an upright box that never turns. `steer` gives the way for the step, as for `kit.Walker`; the box goes
+/// that way along x, stops at what is full, then along y. It never passes through a full square or box, however fast.
+namespace kit
+
+/// Something that moves by itself, a lift or a crate: an upright box, not a square of the map. Move it before the walker.
+@derive(Copy, Eq, Show)
+pub struct FlatBox {
+    /// The middle of its lower edge.
+    pub at: Vec3
+    pub wide: f32
+    pub high: f32
+    pub solid: FlatSolid = FlatSolid.Full
+}
+
+/// Somebody who runs and jumps in a `FlatMap`.
+@derive(Copy, Eq, Show)
+pub struct FlatWalker {
+    /// The middle of its lower edge: where the feet are.
+    pub at: Vec3
+    pub wide: f32 = 0.6
+    pub high: f32 = 1.6
+    pub steer: Steer = Steer {}
+    /// How much harder falling pulls than rising: 1 as hard. A jump still goes as high as `steer.jump_high`.
+    pub falls: f32 = 1.5
+    /// Which of the boxes it stands on. It goes along when that one moves, so keep the order of the list.
+    pub stands_on: Option<u64> = .None
+    /// Whether it ran into something full with its side or its head in this step.
+    pub bumped: bool = false
+    priv grounded: bool = false
+    /// Where the box it stands on was after the last step.
+    priv ground_at: Vec3 = Vec3 {}
+}
+
+/// `at` is the middle of its lower edge. Metres.
+pub fn flat_walker(at: Vec3, wide: f32 = 0.6, high: f32 = 1.6) -> FlatWalker { FlatWalker { at, wide, high } }
+
+/// Whether it stood on something at the end of the last step: a square, a one-way floor or a box.
+pub fn FlatWalker.on_ground(w: FlatWalker) -> bool { w.grounded }
+
+/// Touches up to this are rounding: nobody is held by them. Metres.
+priv const FLAT_ROUNDING: f32 = 0.0005
+
+/// What a square of the map is, by column `k` and row `v`, both counted from `corner`: row 0 is the lowest here.
+priv fn flat_solid_at(m: FlatMap, k: i64, v: i64) -> FlatSolid {
+    if k < 0 || v < 0 { return .None }
+    let (col, up) = (k.to_u64(), v.to_u64())
+    if col >= m.cols() || up >= m.rows() { return .None }
+    m.solid(col, m.rows() - 1 - up)
+}
+
+/// The columns of the map that a span along x lies on, less the rounding at both ends; beside the map nothing is solid.
+priv fn flat_cols(m: FlatMap, lo: f32, hi: f32) -> (i64, i64) {
+    let a = ((lo + FLAT_ROUNDING - m.corner.x) / m.size).floor().to_i64()
+    let b = ((hi - FLAT_ROUNDING - m.corner.x) / m.size).floor().to_i64()
+    (std.num.max(a, 0i64), std.num.min(b, m.cols().to_i64() - 1))
+}
+priv fn flat_rows(m: FlatMap, lo: f32, hi: f32) -> (i64, i64) {
+    let a = ((lo + FLAT_ROUNDING - m.corner.y) / m.size).floor().to_i64()
+    let b = ((hi - FLAT_ROUNDING - m.corner.y) / m.size).floor().to_i64()
+    (std.num.max(a, 0i64), std.num.min(b, m.rows().to_i64() - 1))
+}
+
+/// Whether two spans overlap by more than rounding.
+priv fn flat_over(lo: f32, hi: f32, a: f32, b: f32) -> bool { a < hi - FLAT_ROUNDING && b > lo + FLAT_ROUNDING }
+
+/// Where a move along one axis ends, and what it met there.
+@derive(Copy)
+priv struct FlatGo {
+    to: f32
+    met: bool
+    /// The box it came to rest on or against.
+    on: Option<u64>
+    /// Along the other axis: from where to where what it met covers the body.
+    lo: f32
+    hi: f32
+}
+
+/// Along x by `dx`, with the feet at `foot`, until the first full square or box.
+priv fn flat_go_x(m: FlatMap, boxes: [FlatBox], but: Option<u64>, x: f32, half: f32, foot: f32, high: f32, dx: f32) -> FlatGo {
+    let go = FlatGo { to: x + dx, met: false, on: .None, lo: 0.0, hi: 0.0 }
+    if !(dx != 0.0) { return go }
+    let (v0, v1) = flat_rows(m, foot, foot + high)
+    let (k0, k1) = if dx > 0.0 {
+        flat_cols(m, x + half, x + half + dx + FLAT_ROUNDING)
+    } else {
+        flat_cols(m, x - half + dx - FLAT_ROUNDING, x - half)
+    }
+    // the first column it reaches, from the side it comes from
+    let n = k1 - k0 + 1
+    for i in 0..std.num.max(n, 0i64) {
+        let k = if dx > 0.0 { k0 + i } else { k1 - i }
+        let full = false
+        for v in v0..=v1 { if flat_solid_at(m, k, v) == .Full { full = true } }
+        if !full { continue }
+        let side = m.corner.x + (if dx > 0.0 { k.to_f32() } else { (k + 1).to_f32() }) * m.size
+        // a column it already stands in a little is rounding, not a wall
+        if (dx > 0.0 && side < x + half - FLAT_ROUNDING) || (dx < 0.0 && side > x - half + FLAT_ROUNDING) { continue }
+        go.to = if dx > 0.0 { side - half } else { side + half }
+        go.met = true
+        break
+    }
+    for b in 0..boxes.len() {
+        if but == .Some(b) { continue }
+        let o = boxes[b]
+        if o.solid != .Full || !flat_over(foot, foot + high, o.at.y, o.at.y + o.high) { continue }
+        if dx > 0.0 {
+            let side = o.at.x - o.wide * 0.5
+            if side >= x + half - FLAT_ROUNDING && side - half < go.to { go = FlatGo { to: side - half, met: true, on: .Some(b), lo: 0.0, hi: 0.0 } }
+        } else {
+            let side = o.at.x + o.wide * 0.5
+            if side <= x - half + FLAT_ROUNDING && side + half > go.to { go = FlatGo { to: side + half, met: true, on: .Some(b), lo: 0.0, hi: 0.0 } }
+        }
+    }
+    go
+}
+
+/// Along y by `dy`, with the middle at `x`, until the first full square or box; falling, also a one-way floor. Only edges
+/// that the feet or the head cross count, so a one-way floor holds only who was on it or above it before the step.
+/// `through`: one-way floors don't hold.
+priv fn flat_go_y(m: FlatMap, boxes: [FlatBox], but: Option<u64>, x: f32, half: f32, foot: f32, high: f32, dy: f32, through: bool) -> FlatGo {
+    let go = FlatGo { to: foot + dy, met: false, on: .None, lo: 0.0, hi: 0.0 }
+    if !(dy != 0.0) { return go }
+    let (k0, k1) = flat_cols(m, x - half, x + half)
+    let head = foot + high
+    let (v0, v1) = if dy < 0.0 { flat_rows(m, foot + dy - FLAT_ROUNDING, foot) } else { flat_rows(m, head, head + dy + FLAT_ROUNDING) }
+    let n = v1 - v0 + 1
+    for i in 0..std.num.max(n, 0i64) {
+        let v = if dy < 0.0 { v1 - i } else { v0 + i }
+        let edge = m.corner.y + (if dy < 0.0 { (v + 1).to_f32() } else { v.to_f32() }) * m.size
+        if (dy < 0.0 && edge > foot + FLAT_ROUNDING) || (dy > 0.0 && edge < head - FLAT_ROUNDING) { continue }
+        let lo = std.f32.INFINITY
+        let hi = -std.f32.INFINITY
+        for k in k0..=k1 {
+            let s = flat_solid_at(m, k, v)
+            if s == .Full || (dy < 0.0 && s == .OneWay && !through) {
+                lo = lo.min(m.corner.x + k.to_f32() * m.size)
+                hi = hi.max(m.corner.x + (k + 1).to_f32() * m.size)
+            }
+        }
+        if lo > hi { continue }
+        go = FlatGo { to: if dy < 0.0 { edge } else { edge - high }, met: true, on: .None, lo, hi }
+        break
+    }
+    for b in 0..boxes.len() {
+        if but == .Some(b) { continue }
+        let o = boxes[b]
+        if !flat_over(x - half, x + half, o.at.x - o.wide * 0.5, o.at.x + o.wide * 0.5) { continue }
+        let (lo, hi) = (o.at.x - o.wide * 0.5, o.at.x + o.wide * 0.5)
+        if dy < 0.0 {
+            let top = o.at.y + o.high
+            let holds = o.solid == .Full || (o.solid == .OneWay && !through)
+            if !holds || top > foot + FLAT_ROUNDING || top < go.to { continue }
+            // level with a square, the box wins: then it carries
+            if top > go.to || !go.met || go.on.is_none() { go = FlatGo { to: top, met: true, on: .Some(b), lo, hi } }
+        } else {
+            let under = o.at.y
+            if o.solid != .Full || under < head - FLAT_ROUNDING || under - high > go.to { continue }
+            if go.met && (under - high - go.to).abs() <= FLAT_ROUNDING {
+                go.lo = go.lo.min(lo)
+                go.hi = go.hi.max(hi)
+            } else {
+                go = FlatGo { to: under - high, met: true, on: .Some(b), lo, hi }
+            }
+        }
+    }
+    go
+}
+
+/// One step. `along`: -1 to 1, left to right. `pressed`: the jump key, newly in this step; `held`: still down, or the jump
+/// becomes a hop. `down`: through one-way floors. Move the boxes first, then the walker.
+pub fn FlatWalker.step(mut w: FlatWalker, along: f32, pressed: bool, held: bool, down: bool, map: FlatMap, boxes: [FlatBox] = []) {
+    let half = w.wide * 0.5
+    w.bumped = false
+    // carried by the box it stands on, which itself goes through nobody
+    if w.grounded && w.stands_on is .Some(i) && i < boxes.len() {
+        let by = boxes[i].at.minus(w.ground_at)
+        if by.is_finite() && by != (Vec3 {}) {
+            w.at.x = flat_go_x(map, boxes, .Some(i), w.at.x, half, w.at.y, w.high, by.x).to
+            w.at.y = flat_go_y(map, boxes, .Some(i), w.at.x, half, w.at.y, w.high, by.y, false).to
+        }
+    }
+    let go = w.steer.step(vec3(along, 0.0, 0.0), pressed, held, w.grounded)
+    // Steer pulls as hard rising as falling. Only in a step that begins falling it pulls harder, so the top of a jump stays.
+    let pull = w.steer.gravity * STEP
+    let now = w.steer.velocity.y
+    if (now <= -w.steer.fall_most || now + pull <= 0.0) && w.falls > 1.0 {
+        let more = (now - (w.falls - 1.0) * pull).max(-w.steer.fall_most)
+        go.y += (more - now) * 0.5 * STEP
+        w.steer.velocity.y = more
+    }
+    // no place at all is told of by the picture and the numbers; standing still would hide it
+    if !go.is_finite() || !w.at.is_finite() {
+        w.at = w.at.plus(go)
+        w.grounded = false
+        w.stands_on = .None
+        return
+    }
+    let x = flat_go_x(map, boxes, .None, w.at.x, half, w.at.y, w.high, go.x)
+    w.at.x = x.to
+    if x.met {
+        w.bumped = true
+        w.steer.velocity.x = 0.0
+    }
+    let y = flat_go_y(map, boxes, .None, w.at.x, half, w.at.y, w.high, go.y, down)
+    if y.met && go.y > 0.0 {
+        // a head that only brushes a corner goes past it
+        let most = w.wide / 8.0 + FLAT_ROUNDING
+        let (left, right) = (w.at.x - half, w.at.x + half)
+        let to: Option<f32> = if y.hi - left <= most && y.lo <= left + FLAT_ROUNDING { .Some(y.hi + half) } else if right - y.lo <= most && y.hi >= right - FLAT_ROUNDING { .Some(y.lo - half) } else { .None }
+        if to is .Some(aside) {
+            if !flat_go_x(map, boxes, .None, w.at.x, half, w.at.y, w.high, aside - w.at.x).met {
+                let again = flat_go_y(map, boxes, .None, aside, half, w.at.y, w.high, go.y, down)
+                if !again.met || again.to > y.to {
+                    w.at.x = aside
+                    y = again
+                }
+            }
+        }
+    }
+    w.at.y = y.to
+    w.grounded = y.met && go.y < 0.0
+    if y.met && go.y > 0.0 {
+        w.bumped = true
+        w.steer.velocity.y = w.steer.velocity.y.min(0.0)
+    }
+    if w.grounded { w.steer.velocity.y = 0.0 }
+    w.stands_on = if w.grounded { y.on } else { .None }
+    if w.stands_on is .Some(i) { w.ground_at = boxes[i].at }
+}

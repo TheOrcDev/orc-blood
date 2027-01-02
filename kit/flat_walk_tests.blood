@@ -1,0 +1,293 @@
+/// Running and jumping in a flat map: one test for each line of "Running and jumping" in #545.
+namespace kit
+
+priv fn walk_tiles() -> Vec<FlatTile> { [flat_ground("#", 0), flat_tile("=", 16, .OneWay), flat_place("o")] }
+
+/// So many steps with the same keys.
+priv fn FlatWalker.run(mut w: FlatWalker, steps: u64, along: f32, m: FlatMap) { for _ in 0..steps { w.step(along, false, false, false, m) } }
+
+/// Whether the body lies in a full square by more than a millimetre.
+priv fn flat_inside(w: FlatWalker, m: FlatMap) -> bool {
+    let e: f32 = 0.001
+    let (lo, hi) = (w.at.x - w.wide * 0.5 + e, w.at.x + w.wide * 0.5 - e)
+    let (low, top) = (w.at.y + e, w.at.y + w.high - e)
+    for row in 0..m.rows() {
+        for col in 0..m.cols() {
+            if m.solid(col, row) != .Full { continue }
+            let c = m.middle(col, row)
+            let h = m.size * 0.5
+            if lo < c.x + h && hi > c.x - h && low < c.y + h && top > c.y - h { return true }
+        }
+    }
+    false
+}
+
+priv const WALK_ROOM: str = r#"
+#..........#
+#..........#
+#..........#
+#.o......#.#
+############
+"#
+
+test "flat_walk: it runs along x, stops at a full square with its side on it, and falls along y" {
+    let m = flat_map(WALK_ROOM, 1.0, walk_tiles())
+    m.corner = vec3(-3.0, 2.0, 0.0)
+    let w = flat_walker(m.place("o") ?? Vec3 {})
+    assert w.at == vec3(-0.5, 3.0, 0.0)
+    w.step(0.0, false, false, false, m)
+    assert w.on_ground() && w.at == vec3(-0.5, 3.0, 0.0) && !w.bumped
+    w.run(120, 1.0, m)
+    // the wall of one square at x 6 to 7, right of 0 at -3
+    assert w.at.x == 6.0 - 0.3 && w.at.y == 3.0 && w.on_ground()
+    assert w.bumped && w.steer.velocity.x == 0.0
+    w.run(120, -1.0, m)
+    assert w.at.x == -2.0 + 0.3 && w.bumped
+    // off a ledge: x stops at the wall, and it still falls
+    let high = flat_map("#....\n#...#\n#o..#\n##..#\n#...#\n#####", 1.0, walk_tiles())
+    let f = flat_walker(high.place("o") ?? Vec3 {})
+    f.run(10, 0.0, high)
+    let was = f.at.y
+    f.run(60, 1.0, high)
+    assert f.at.x == 4.0 - 0.3 && f.at.y == 1.0 && f.on_ground() && was == 3.0
+}
+
+test "flat_walk: faster than a square in one step it still stops at the first full square" {
+    let m = flat_map("o.....#.#...\n############", 1.0, walk_tiles())
+    let w = flat_walker(m.place("o") ?? Vec3 {})
+    w.steer.speed = 400.0
+    w.steer.grip = 100000.0
+    w.step(0.0, false, false, false, m)
+    assert w.on_ground()
+    w.step(1.0, false, false, false, m)
+    assert w.at.x == 6.0 - 0.3 && w.bumped
+    // a thin floor, falling at 400 metres a second
+    let deep = flat_map("o\n.\n.\n.\n.\n.\n.\n.\n#\n.\n.", 1.0, walk_tiles())
+    let d = flat_walker(deep.place("o") ?? Vec3 {})
+    d.steer.gravity = 80000.0
+    d.steer.fall_most = 400.0
+    d.run(3, 0.0, deep)
+    assert d.at.y == 3.0 && d.on_ground()
+    // and a one-way floor in the same way
+    let through = flat_map("o\n.\n.\n.\n.\n.\n.\n.\n=\n.\n.", 1.0, walk_tiles())
+    let t = flat_walker(through.place("o") ?? Vec3 {})
+    t.steer.gravity = 80000.0
+    t.steer.fall_most = 400.0
+    t.run(3, 0.0, through)
+    assert t.at.y == 3.0 && t.on_ground()
+}
+
+priv const WALK_SHELF: str = r#"
+.....#
+.....#
+..==.#
+.....#
+.o...#
+######
+"#
+
+test "flat_walk: a one-way floor holds who falls onto it from above, and nobody from below or the side; down lets through" {
+    let m = flat_map(WALK_SHELF, 1.0, walk_tiles())
+    let w = flat_walker(m.place("o") ?? Vec3 {}, 0.6, 0.8)
+    w.steer.jump_high = 3.6
+    w.run(2, 0.0, m)
+    // up through it from below, at 2.5 to 4.5 metres
+    w.at.x = 3.0
+    w.step(0.0, true, true, false, m)
+    let top: f32 = 0.0
+    for _ in 0..120u32 {
+        w.step(0.0, false, true, false, m)
+        top = top.max(w.at.y)
+        if w.on_ground() { break }
+    }
+    assert top > 4.5 && w.on_ground() && w.at.y == 4.0 && !w.bumped
+    // stands on it, and walks off its side without being held
+    w.run(60, 1.0, m)
+    assert w.at.y == 1.0 && w.on_ground()
+    // from the side it goes through: a box as high as the floor walks beneath and into it
+    let low = flat_map("......\n.o==..\n######", 1.0, walk_tiles())
+    let s = flat_walker(low.place("o") ?? Vec3 {}, 0.6, 1.6)
+    s.run(40, 1.0, low)
+    assert s.at.x > 4.5 && s.at.y == 1.0 && s.on_ground() && !s.bumped
+    // with down it falls through, and stands on the ground below
+    let d = flat_walker(vec3(3.0, 4.0, 0.0), 0.6, 0.8)
+    d.run(5, 0.0, m)
+    assert d.at.y == 4.0 && d.on_ground()
+    d.step(0.0, false, false, true, m)
+    assert !d.on_ground() && d.at.y < 4.0
+    for _ in 0..120u32 { d.step(0.0, false, false, false, m) }
+    assert d.at.y == 1.0 && d.on_ground()
+    // feet that were below its upper edge in the step before aren't held, though falling
+    let inside = flat_walker(vec3(3.0, 3.9, 0.0), 0.6, 0.8)
+    inside.step(0.0, false, false, false, m)
+    assert !inside.on_ground() && inside.at.y < 3.9
+}
+
+/// The highest the feet come in a jump, above where they were when it began.
+priv fn FlatWalker.jump_top(mut w: FlatWalker, m: FlatMap, late: u64) -> f32 {
+    for _ in 0..late { w.step(1.0, false, false, false, m) }
+    let from = w.at.y
+    w.step(1.0, true, true, false, m)
+    assert w.steer.jumped
+    let top = w.at.y
+    for _ in 0..240u32 {
+        w.step(1.0, false, true, false, m)
+        top = top.max(w.at.y)
+        if w.on_ground() { break }
+    }
+    top - from
+}
+
+test "flat_walk: falling pulls harder than rising, and a jump reaches jump_high to a hundredth, also in the late steps" {
+    let m = flat_map("o...........................\n######......................", 1.0, walk_tiles())
+    m.corner = vec3(0.0, 100.0, 0.0)
+    for falls in [1.0f32, 1.5, 2.5] {
+        for high in [1.3f32, 0.7, 3.0] {
+            let w = flat_walker(m.place("o") ?? Vec3 {})
+            w.falls = falls
+            w.steer.jump_high = high
+            w.run(2, 0.0, m)
+            let ground = w.jump_top(m, 0)
+            assert (ground - high).abs() < 0.01
+            // at the edge of the ground at x 6: it walks off in the first step, and jumps `late` steps after it came off
+            for late in 0..=w.steer.late_steps.to_u64() {
+                let t = flat_walker(vec3(6.0 + 0.3 - 0.01, 101.0, 0.0))
+                t.falls = falls
+                t.steer.jump_high = high
+                t.step(0.0, false, false, false, m)
+                assert t.on_ground()
+                let off = t
+                off.step(1.0, false, false, false, m)
+                assert !off.on_ground()
+                assert (t.jump_top(m, late) - high).abs() < 0.01
+            }
+        }
+    }
+    // the same fall takes longer with falls at 1
+    let even = flat_walker(vec3(20.0, 110.0, 0.0))
+    even.falls = 1.0
+    let hard = flat_walker(vec3(20.0, 110.0, 0.0))
+    even.run(30, 0.0, m)
+    hard.run(30, 0.0, m)
+    assert hard.at.y < even.at.y
+    let g = even.steer.gravity
+    // 30 steps, so the mean speed of step n is (n + 0.5) steps of gravity: 450 of them
+    assert (110.0 - even.at.y - 450.0 * g * STEP * STEP).abs() < 0.001
+}
+
+test "flat_walk: a head that brushes a corner by an eighth of the body's width goes past it, and by more it doesn't" {
+    // a ceiling of squares from x 0 to 2, with room to its right
+    let m = flat_map("##......\n........\n........\n........\n........\n########", 1.0, walk_tiles())
+    for (x, past) in [(2.3f32 - 0.07, true), (2.3f32 - 0.074, true), (2.3f32 - 0.1, false), (2.3f32 - 0.3, false)] {
+        let w = flat_walker(vec3(x, 1.0, 0.0), 0.6, 1.6)
+        w.steer.jump_high = 3.5
+        w.run(2, 0.0, m)
+        w.step(0.0, true, true, false, m)
+        let top: f32 = 0.0
+        for _ in 0..40u32 {
+            w.step(0.0, false, true, false, m)
+            top = top.max(w.at.y)
+        }
+        if past {
+            assert top > 3.5 && w.at.x == 2.0f32 + 0.3 && !flat_inside(w, m)
+        } else {
+            assert top <= 5.0 - 1.6 && w.at.x == x
+        }
+    }
+    // the same from the other side
+    let r = flat_map("......##\n........\n........\n........\n........\n########", 1.0, walk_tiles())
+    let w = flat_walker(vec3(6.0 - 0.3 + 0.07, 1.0, 0.0), 0.6, 1.6)
+    w.steer.jump_high = 3.5
+    w.run(2, 0.0, r)
+    w.step(0.0, true, true, false, r)
+    for _ in 0..20u32 { w.step(0.0, false, true, false, r) }
+    assert w.at.x == 6.0f32 - 0.3 && w.at.y > 3.4
+}
+
+test "flat_walk: who stands on a box that moves is carried along, up, down and aside" {
+    let m = flat_map("..........\n..........\n..........\n..........\n..........\n##########", 1.0, walk_tiles())
+    let lift = FlatBox { at: vec3(5.0, 1.0, 0.0), wide: 2.0, high: 0.5 }
+    let w = flat_walker(vec3(5.2, 1.5, 0.0))
+    w.step(0.0, false, false, false, m, [lift])
+    assert w.on_ground() && w.stands_on == .Some(0) && w.at.y == 1.5
+    for n in 0..60u32 {
+        lift.at = vec3(5.0 + n.to_f32() * 0.02, 1.0 + n.to_f32() * 0.03, 0.0)
+        w.step(0.0, false, false, false, m, [lift])
+        assert w.stands_on == .Some(0)
+    }
+    assert (w.at.x - 5.2 - 59.0 * 0.02).abs() < 0.0001 && (w.at.y - lift.at.y - 0.5).abs() < 0.0001
+    for n in 0..30u32 {
+        lift.at.y -= 0.05
+        w.step(0.0, false, false, false, m, [lift])
+        assert w.stands_on == .Some(0) && (w.at.y - lift.at.y - 0.5).abs() < 0.0001
+    }
+    // a box full at its sides, too
+    let wall = FlatBox { at: vec3(8.0, 1.0, 0.0), wide: 1.0, high: 3.0 }
+    let s2 = flat_walker(vec3(2.0, 1.0, 0.0))
+    for _ in 0..120u32 { s2.step(1.0, false, false, false, m, [wall]) }
+    assert s2.at.x == 7.5 - 0.3 && s2.bumped
+    // and a one-way box holds from above only
+    let shelf = FlatBox { at: vec3(3.0, 2.0, 0.0), wide: 2.0, high: 0.2, solid: .OneWay }
+    let under = flat_walker(vec3(3.0, 1.0, 0.0))
+    for _ in 0..30u32 { under.step(1.0, false, false, false, m, [shelf]) }
+    assert under.at.y == 1.0 && !under.bumped
+    let over = flat_walker(vec3(3.0, 2.5, 0.0))
+    for _ in 0..30u32 { over.step(0.0, false, false, false, m, [shelf]) }
+    assert over.at.y == 2.0f32 + 0.2 && over.stands_on == .Some(0)
+}
+
+priv const WALK_HILLS: str = r#"
+####################################
+#..................................#
+#.........==......===.......#......#
+#...###.............####....#..=...#
+#.o.....====...............###.....#
+####....#####.....======....#......#
+#..........#....#######.......###..#
+#######....##..............#########
+#..................................#
+####################################
+"#
+
+/// Keys from `kit.dice`, held for a while each.
+priv fn walk_keys(seed: u64, steps: u64, m: FlatMap) -> Vec<FlatWalker> {
+    let r = dice(seed, "walk keys")
+    let w = flat_walker(m.place("o") ?? Vec3 {})
+    let out: Vec<FlatWalker> = []
+    let (along, jump, down) = (0.0f32, false, false)
+    for n in 0..steps {
+        if r.below(12) == 0 { along = [-1.0f32, -0.4, 0.0, 0.7, 1.0][r.below(5)] }
+        let was = jump
+        if r.below(9) == 0 { jump = !jump }
+        if r.below(20) == 0 { down = !down }
+        if n % 997 == 0 { w.steer.speed = r.range_f32(2.0, 40.0) }
+        w.step(along, jump && !was, jump, down, m)
+        out.push(w)
+    }
+    out
+}
+
+test "flat_walk: ten thousand steps with keys from kit.dice never end inside a full square" {
+    let m = flat_map(WALK_HILLS, 0.75, walk_tiles())
+    m.corner = vec3(-13.0, -2.0, 0.0)
+    for seed in [1u64, 2, 3] {
+        let all = walk_keys(seed, 10000, m)
+        for w in all { assert !flat_inside(w, m) && w.at.is_finite() }
+    }
+}
+
+test "flat_walk: same start, same keys, same places to the bit" {
+    let m = flat_map(WALK_HILLS, 1.0, walk_tiles())
+    let a = walk_keys(7, 3000, m)
+    let b = walk_keys(7, 3000, m)
+    assert a == b
+    let c = walk_keys(8, 3000, m)
+    assert a != c
+}
+
+test "flat_walk: no number is told by the place, not hidden by standing still" {
+    let m = flat_map(WALK_ROOM, 1.0, walk_tiles())
+    let w = flat_walker(m.place("o") ?? Vec3 {})
+    w.step(std.f32.NAN, false, false, false, m)
+    assert !w.at.is_finite() && !w.on_ground()
+}
