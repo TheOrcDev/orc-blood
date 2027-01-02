@@ -15,7 +15,9 @@ const MOVED = 0.03;
 /** And it hangs below the hand: so far aside and so far down at most, in metres. A foot is no hand: so high over the lowest point of the figure is that, as a share. */
 const ASIDE = 0.3, DOWN = 1.5, HIGH = 0.25;
 /** What moves along with a joint and is as long as its figure, and so broad as a share of that, is what the figure rides on. Then nothing by that joint is held. */
-const BROAD = 0.5;
+const BROAD = 0.35;
+/** By a foot nobody holds anything but what is worn there: a shoe is no longer than that share of them. A board, a sledge or a small boat is. */
+const SHOE = 0.3;
 /** So many places by a joint are kept of each thing. */
 const KEPT = 24;
 
@@ -58,7 +60,7 @@ export function restsOf(bytes) {
 }
 
 /** Whether what moved along with this frame since that look is large: a deck with its crates, a car of many parts. */
-function rides(reader, now, was, frame, before, tall) {
+function rides(reader, now, was, frame, before, tall, low) {
   const back = undone(frame), go = back && times(before, back), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   if (!go) return true;
   for (const [mesh, all] of now.placed) {
@@ -72,7 +74,7 @@ function rides(reader, now, was, frame, before, tall) {
     }
   }
   const [long, broad] = hi.map((x, k) => x - lo[k]).sort((a, b) => b - a);
-  return long >= tall && broad >= tall * BROAD;
+  return low ? long >= tall * SHOE : long >= tall && broad >= tall * BROAD;
 }
 
 /** Who holds what in this picture: Map from the `k` of a thing to the `k` of the figure. `things` are those of picture(), `eye` is where the camera is in the
@@ -103,14 +105,14 @@ export function held(reader, things, kept, { eye = [0, 0, 0], restsOf = () => nu
       const key = `${one.draw.corners} ${one.draw.from} ${f.skin}`, mine = kept.get(key) ?? [], tall = f.hi[1] - f.lo[1];
       kept.set(key, mine);
       // what it was proved by, or what speaks against it, at one joint
-      const known = (was, here, moved, frame) => {
+      const known = (was, here, moved, frame, low) => {
         let proved = false;
         for (const w of was) {
           if (Math.abs(w.far - here.far) > SAME || !here.fits(w)) continue;
           here.known = true;
           if (w.proved) return true;
           if (!moved(w)) continue;
-          if (rides(reader, now, w.look, frame, w.frame, tall)) return false;
+          if (rides(reader, now, w.look, frame, w.frame, tall, low)) return false;
           w.proved = proved = true;
         }
         return proved;
@@ -120,7 +122,7 @@ export function held(reader, things, kept, { eye = [0, 0, 0], restsOf = () => nu
         const joint = f.joints[j], { turns, hangs } = mine[j] ??= { turns: [], hangs: [] }, far = apart(at, joint.from);
         // it turns as the joint does
         const a = { far, fits: (w) => same(times(joint.m, w.place), r, long) };
-        if (known(turns, a, (w) => tilted(w.up, joint.up) && tilted(w.bent, joint.bent), joint.m)) by.add(f.k);
+        if (known(turns, a, (w) => tilted(w.up, joint.up) && tilted(w.bent, joint.bent), joint.m, (joint.at ?? at)[1] < f.lo[1] + tall * HIGH)) by.add(f.k);
         if (!a.known && joint.back) keep(turns, { far, place: times(joint.back, r), up: joint.up, bent: joint.bent, look: now, frame: joint.m, proved: false });
         // it stays upright below it
         if (!joint.at || !f.joints[0].at || !f.stands) continue;

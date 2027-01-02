@@ -13,7 +13,7 @@ import { readWords } from '../web/words.js';
 import { asProblem, isGameError, newGame, reader as filesOf } from './project.mjs';
 import { inOneLine } from './say.mjs';
 import { holesOf } from './leaves.mjs';
-import { lightOf, standsOut } from './light.mjs';
+import { lightOf, paintOf, standsOut, wouldStandOut } from './light.mjs';
 import { held, restsOf } from './held.mjs';
 import { Reader, hidden, measures, people, picture, rests } from './seen.mjs';
 
@@ -178,7 +178,7 @@ export class Session {
     }
     // a small thing counts, too, when the game says that one stands before it
     const counts = (t) => t.points >= KNOWN || (t.points > 0 && !!t.told && (!!t.told.meant || t.told.can.some((c) => c.near)));
-    const named = groups.filter((t) => !t.plain), large = named.filter(counts), stands = standsOut(this.reader, pic, lightOf(this.reader), large, nameOf, (name) => this.holesOf(name), passing), fresh = [], faint = [], dim = [];
+    const named = groups.filter((t) => !t.plain), large = named.filter(counts), light = lightOf(this.reader), stands = standsOut(this.reader, pic, light, large, nameOf, (name) => this.holesOf(name), passing), fresh = [], faint = [], dim = [];
     // What is there and large enough may still be too dark, or too like what is behind it. Only what stands out is in sight; of the rest, one may or may not make it out.
     const now = large.filter((t, i) => {
       t.stands = stands[i];
@@ -191,12 +191,12 @@ export class Session {
       // a name that the game gave is there once, so what moves is known again
       const key = t.told ? t.name : `${t.name} ${t.at.map((x) => Math.round(x)).join(' ')}`, was = t.told || this.seen.has(key) ? null : sameAs(this.seen, t, rest, this.last, g.steps, sees);
       if (was) this.seen.delete(was); else if (!this.seen.has(key)) fresh.push(t);
-      this.seen.set(key, { name: t.name, at: t.at, step: g.steps, told: !!t.told, by: t.by?.file });
+      this.seen.set(key, { name: t.name, at: t.at, step: g.steps, told: !!t.told, by: t.by?.file, paint: t.told || t.stands !== 'seen' ? null : paintOf(this.reader, pic, t) });
     }
     // what somebody holds now lies no longer where it was
     const carried = now.filter((t) => t.by && !t.told);
     for (const t of carried) this.borne.add(t.name);
-    for (const [key, o] of this.seen) if (!o.told && o.step !== g.steps && this.borne.has(o.name) && moved(o, carried.filter((t) => t.name === o.name), g.steps, pic, named)) this.seen.delete(key);
+    for (const [key, o] of this.seen) if (!o.told && o.step !== g.steps && this.borne.has(o.name) && moved(o, carried.filter((t) => t.name === o.name), g.steps, pic, named, (p, place) => wouldStandOut(this.reader, pic, light, p, place, o.paint))) this.seen.delete(key);
     this.last = g.steps;
     // What can't be read. It may stand behind a wall, so the player gets no names of it.
     const drawn = new Set(actors.map((a) => a.file)), passed = [...this.reader.passed].map(([b, how]) => ({ name: nameOf(b), glass: how === 'glass' })).filter((x) => !drawn.has(x.name));
@@ -343,14 +343,15 @@ export function apart(parts, s) {
   return left;
 }
 /** Whether the place `o` in `seen` is an old one of something that was seen in a hand. `its`: what has its name and is in a hand now. Either one of them was in the same one's hand
- *  then, no farther off than they can have gone; or one sees that nothing of its name is there any more. What is out of view or behind something stays. */
-export function moved(o, its, step, pic, named) {
+ *  then, no farther off than they can have gone; or one sees that nothing of its name is there any more. What is out of view or behind something stays, and so does what one couldn't make out there
+ *  (`clear`: whether one could), for else its going would be told in the dark. */
+export function moved(o, its, step, pic, named, clear) {
   const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
   if (o.by && its.some((t) => t.by.file === o.by && flat(o.at, t.at) < 0.8 + 8 * (step - o.step) / STEPS)) return true;
   if (named.some((x) => !x.by && x.name === o.name && flat(x.at, o.at) < 0.8)) return false;
   const { v } = pic, d = o.at.map((x, i) => x + (i === 1 ? 0.05 : 0) - pic.camera.eye[i]), [x, y, z] = [v.right, v.up, v.ahead].map((a) => a[0] * d[0] + a[1] * d[1] + a[2] * d[2]);
   const i = Math.floor(v.wide / 2 + x / z * v.fx), j = Math.floor(v.high / 2 - y / z * v.fx);
-  return z > 0.1 && i >= 0 && j >= 0 && i < v.wide && j < v.high && pic.near[j * v.wide + i] < 1 / Math.max(0.05, z - 0.1);
+  return z > 0.1 && i >= 0 && j >= 0 && i < v.wide && j < v.high && pic.near[j * v.wide + i] < 1 / Math.max(0.05, z - 0.1) && clear(j * v.wide + i, d);
 }
 /** Under which key of `seen` this one was at the look before, when it says nothing of itself and has moved since: one of its name that was in sight then,
  *  no farther off than it can have gone, and whose place is in view now and empty. Null when it is a new one. */

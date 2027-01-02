@@ -275,6 +275,21 @@ test('what rides along with somebody isn\'t held by them', () => {
     one.look(ride(at([0, 0, 0]), hip, hand, [crate], big));
     assert.deepEqual(one.look(ride(way, sways, hand, [crate], big)), []);
   }
+  // somebody on something small that leans: a board, a sledge, a canoe that lies askew, a step that tips; what they stand on comes first
+  const sized = (m, by) => m.map((n, i) => (i % 4 === 3 ? n : n * by[i % 4]));
+  for (const [size, off = 0] of [[[0.2, 0.05, 0.8]], [[0.5, 0.1, 1.2]], [[1.2, 0.2, 1.2]], [[0.55, 0.08, 2.2]], [[0.75, 0.4, 4.5]], [[0.75, 0.4, 4.5], 0.7], [[1, 0.15, 0.3]]]) {
+    const one = grip(), { times } = one, said = [0, 4, 8, 2].map((deg, n) => {
+      const all = times(at([n * 0.5, 0.1 * n, 0], [0, 0, off]), at([0, 0, 0], [deg * Math.PI / 180])), on = (m) => times(all, m);
+      return one.look({ stands: [all[3], all[7], all[11]], joints: [on(at([0.03 * n, 1, 0], [-deg * Math.PI / 180, 0.05 * n])), on(at([0.4, 1, 0.1 * n], [0.3 * n])), on(at([0.1, 0.1, 0]))], things: [sized(on(at([0, -size[1] / 2, 0])), size), on(at([0.2, 0.05, 0.1], [], 0.1))] });
+    });
+    assert.deepEqual(said, [[], [], [], []], `${size} ${off}`);
+  }
+  // the same canoe with a hand that rests on its side
+  const boat = grip(), lean = (deg, n) => { const all = at([n, 0, 0], [deg * Math.PI / 180]), on = (m) => boat.times(all, m); return boat.look({ stands: [n, 0, 0], joints: [on(at([0.03 * n, 1, 0], [0, 0.1 * n])), on(at([0.4, 0.6, 0])), on(at([0.1, 0.1, 0]))], things: [sized(on(at([0, 0.2, 0])), [0.75, 0.4, 4.5]), on(at([0.4, 0.5, 0.1], [], 0.1))] }); };
+  assert.deepEqual([lean(0, 0), lean(5, 1)], [[], []]);
+  // a shoe is worn, though
+  const shod = grip(), steps = (a, n) => { const foot = at([0.1, 0.1, 0.2 * n], [a]); return shod.look({ joints: [hip, hand, foot], things: [sized(shod.times(foot, at([0, -0.05, 0.05])), [0.1, 0.1, 0.32])] }); };
+  assert.deepEqual([steps(0, 0), steps(0.5, 1)], [[], [[8, 3]]]);
   // but what somebody on that deck has in a hand that moves is held
   const one = grip(), sword = (h) => one.times(h, at([0, 0, -0.3])), moved = at([0.3, 1.2, 0.2], [0.6]);
   one.look(ride(at([0, 0, 0]), hip, hand, [sword(hand)], true));
@@ -321,14 +336,16 @@ test('where the joints of a figure are at rest is read from its file', () => {
 test('an old place of what is in a hand now is no longer told, and any other stays', () => {
   const eye = [0, 1, 0], v = view({ ahead: [0, 0, -1], up: [0, 1, 0], lens: 50 }, 32, 18), pic = (near) => ({ v, camera: { eye }, near: new Float32Array(32 * 18).fill(1 / near) }), ann = { file: 'ann.glb' }, sword = (at, by) => ({ name: 'sword', at, by });
   const old = { name: 'sword', at: [0, 1, -4], step: 0 }, here = [sword([1, 1, -3], ann)];
-  assert.equal(moved(old, here, 60, pic(9), here), true, 'one sees through the place');
-  assert.equal(moved(old, here, 60, pic(2), here), false, 'something stands before it');
-  assert.equal(moved({ ...old, at: [0, 1, 4] }, here, 60, pic(9), here), false, 'it is out of view');
-  assert.equal(moved(old, here, 60, pic(9), [...here, sword([0.1, 1, -4])]), false, 'another one lies there');
+  assert.equal(moved(old, here, 60, pic(9), here, () => true), true, 'one sees through the place');
+  assert.equal(moved(old, here, 60, pic(2), here, () => true), false, 'something stands before it');
+  assert.equal(moved({ ...old, at: [0, 1, 4] }, here, 60, pic(9), here, () => true), false, 'it is out of view');
+  assert.equal(moved(old, here, 60, pic(9), [...here, sword([0.1, 1, -4])], () => true), false, 'another one lies there');
   // in the same hand then: wherever that was, unless nobody gets so far
-  assert.equal(moved({ ...old, at: [0, 1, 4], by: 'ann.glb' }, here, 60, pic(9), here), true);
-  assert.equal(moved({ ...old, at: [0, 1, 40], by: 'ann.glb' }, here, 60, pic(9), here), false);
-  assert.equal(moved({ ...old, at: [0, 1, 4], by: 'bob.glb' }, here, 60, pic(9), here), false);
+  assert.equal(moved({ ...old, at: [0, 1, 4], by: 'ann.glb' }, here, 60, pic(9), here, () => true), true);
+  assert.equal(moved({ ...old, at: [0, 1, 40], by: 'ann.glb' }, here, 60, pic(9), here, () => true), false);
+  assert.equal(moved({ ...old, at: [0, 1, 4], by: 'bob.glb' }, here, 60, pic(9), here, () => true), false);
+  // in the dark it stays, whether it is there or not
+  for (const all of [here, [...here, sword([0.1, 1, -4])]]) assert.equal(moved(old, here, 60, pic(9), all, () => false), false);
 });
 test('who holds something is named only when one sees them, and what is held needs nothing under it', async () => {
   const s = new Session(room, module, { seed: 1 });

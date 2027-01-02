@@ -11,7 +11,7 @@ import { kitGame } from './kit-game.mjs';
 
 const REPO = path.join(import.meta.dirname, '../..'), at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-held-'));
 after(() => throwAway(at));
-const GAME = `/// Who holds what, known beforehand at every step: three scenes, one for each seed.
+const GAME = `/// Who holds what, known beforehand at every step: a scene for each seed.
 namespace game
 
 const SWORD: u32 = 0
@@ -44,6 +44,7 @@ impl kit.Game for Play {
     fn step(mut g: Self, _i: kit.Input, mut _s: kit.Sound) {
         g.t += 1
         let t = g.t
+        if g.seed >= 4 { g.ann.play("Wave") ; g.ann.step(kit.Vec3 {}, kit.vec3(0.0, 0.0, 1.0)) }
         if g.seed == 1 {
             g.ann.play(if walks(t) { "Walk" } else if t >= 120 && t < 180 { "Wave" } else { "Stand" })
             g.ann.step(kit.vec3(goes(t), 0.0, 0.0), if t >= 540 { kit.vec3(-1.0, 0.0, 0.0) } else { kit.vec3(1.0, 0.0, 0.0) })
@@ -70,6 +71,8 @@ impl kit.Game for Play {
         let t = g.t
         p.camera = kit.camera(kit.vec3(0.0, 2.2, 6.5), kit.vec3(0.0, 0.9, 0.0), 50.0)
         p.sun = kit.vec3(0.4, 0.8, 0.6)
+        // in 4 and 5 the light goes out, in 6 and 7 it stays; in 5 and 7 the sword on the table is taken away then
+        if (g.seed == 4 || g.seed == 5) && t > 100 { p.sun_color = kit.rgb(0) ; p.sky = kit.rgb(0) }
         p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.5, 0.0), size: kit.vec3(14.0, 1.0, 10.0), color: kit.rgb(0x9AA58C) })
         let sword = kit.Thing { shape: .Model(SWORD), at: kit.vec3(0.0, 0.0, -0.35), size: kit.vec3(0.07, 0.07, 1.0), turn: kit.turn_about(kit.UP, kit.degrees(90.0)) }
         let lantern = kit.Thing { shape: .Model(LANTERN), at: kit.vec3(0.0, -0.45, 0.0), size: kit.vec3(0.18, 0.18, 0.18) }
@@ -97,6 +100,12 @@ impl kit.Game for Play {
             p.add(kit.Thing { at: at.plus(all.apply(kit.vec3(0.3, 0.23, 0.1))), turn: all, ..crate })
             p.add(kit.Thing { at: at.plus(all.apply(kit.vec3(-0.35, 0.17, 0.1))), turn: all, ..lantern })
             p.add(kit.Thing { at: at.plus(all.apply(kit.vec3(1.2, 1.0, 0.2))), turn: all, ..lantern })
+        }
+        if g.seed >= 4 {
+            p.actor(g.ann)
+            p.held(g.ann, "hand.R", sword)
+            p.add(kit.Thing { shape: .Box, at: OTHER.minus(kit.vec3(0.0, 0.44, 0.0)), size: kit.vec3(1.0, 0.72, 0.5), color: kit.rgb(0x7A5A3C) })
+            if t < 110 || g.seed == 4 || g.seed == 6 { p.add(kit.Thing { at: OTHER, ..sword }) }
         }
         // a ring under Ann's feet and a mark over their head go with them
         {
@@ -166,4 +175,18 @@ test('on a lift that turns nobody holds the crate at their foot or the lantern u
   let many = 0;
   await seen(3, 30, 480, (step, g) => { many += /^(crate|lantern)$/.test(g.name); assert.equal(g.by, undefined, `${g.name} at ${step}`); });
   assert.ok(many > 30, `${many}`);
+});
+test('a sword that is taken away in the dark is told like one that still lies there, and in the light it is gone', async () => {
+  const told = {};
+  for (const seed of [4, 5, 6, 7]) {
+    told[seed] = [];
+    const s = await seen(seed, 30, 240, (step, g, s) => { if (told[seed].at(-1)?.[0] !== step) told[seed].push([step, [...s.seen.values()].filter((o) => o.name === 'sword' && !o.by).map((o) => o.step), gather(s), inWords(gather(s))]); });
+    assert.ok(s.borne.has('sword'), `${seed}: the one in the hand was seen`);
+  }
+  const places = (seed, from) => told[seed].filter(([step]) => step >= from).map(([, all]) => all.length);
+  // the picture is dark, and it was seen before that
+  assert.deepEqual(places(4, 0).slice(0, 3), [1, 1, 1]);
+  assert.deepEqual(told[5], told[4], 'to the letter the same in the dark');
+  assert.ok(places(4, 120).every((n) => n === 1), 'and the old place stays');
+  assert.ok(places(6, 120).every((n) => n === 1) && places(7, 120).every((n) => n === 0), `${places(6, 120)} ${places(7, 120)}`);
 });
