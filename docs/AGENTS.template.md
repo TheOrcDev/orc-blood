@@ -27,6 +27,7 @@ orc make NAME [--draft]                  # models/NAME.blood, a shape as formula
 orc move NAME --onto FILE.glb            # models/NAME.blood onto an existing FILE.glb, rigged or still -> assets/NAME.glb, never overwrites FILE.glb; never on a stranger's game
 orc model FILE.glb [--json]              # is this model or figure fit: its measures, clips, joints; a sheet from eight sides and one of its clips -> .orc/see/
 orc sheet strider.glb --clip Walk --count 8       # a clip of a 3D figure drawn flat into assets/strider-walk.png, and the line kit.sheet(...).clip(...) for the game
+orc sheet --mend painted.png --like assets/strider-walk.png --cells 128x160  # a sheet painted over that one, put back cell by cell, its ground cleared -> painted-mended.png
 orc sheet --check assets/orc.png --cells 128x160   # is a sheet of pictures for a flat game fit: each finding names its cell and what to do
 orc sheet --ground assets/tiles.png --cells 64x64  # a guide to the 16 squares of kit.flat_ground where there is none; else: do they fit at every edge
 orc speed win --at 5s --at 40s           # real graphics card speed and processor share (ask the person first; never on a stranger's game)

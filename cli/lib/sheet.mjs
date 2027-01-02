@@ -1,6 +1,6 @@
 // orc sheet: the pictures of a flat game, one PNG cut into cells of one size. --check judges a sheet that somebody drew or
 // painted over, before a game is built round it: each finding names its cell and says what to do. Drawing a figure is in
-// sheet_figure.mjs, --ground in sheet_ground.mjs.
+// sheet_figure.mjs, --mend in sheet_mend.mjs, --ground in sheet_ground.mjs.
 import fs from 'node:fs';
 import path from 'node:path';
 import { dotsOf } from './png.mjs';
@@ -14,6 +14,12 @@ export const help = `orc sheet FIGURE.glb --clip NAME [--count 8] [--cells 128x1
   points a metre is and how many steps each cell stands, in the line for the game: kit.sheet(...).clip(...). It writes
   over no file: that may be painted over. Needs what orc model needs: orc doctor --install.
   In a game the file goes to assets/, as FIGURE-CLIP.png; elsewhere into the folder orc runs in.
+orc sheet --mend PAINTED.png --like FIRST.png --cells WxH [--out FILE.png] [--json]
+  Puts a sheet right that was painted over one of orc sheet, by hand or with any program: lays it back over FIRST, also
+  when it grew or moved as a whole, clears its ground, also one that the painting filled, and sets each cell back where
+  FIRST has it, the feet on their row. A cell that can't be put right is refused with its number: one that covers less
+  than half of the figure in FIRST, also moved by up to 6 points, one that goes over its edge, or one whose colours jump
+  from the cell before. Then nothing is written. Else it goes to PAINTED-mended.png, or --out.
 orc sheet --check FILE.png --cells WxH [--json]
   Judges a sheet of a flat game: a PNG cut into cells of W by H points. Cells are counted from 0 at the top left, row by
   row, as kit.FlatSprite.cell counts them. For each cell it says what is wrong and what to do:
@@ -193,9 +199,18 @@ async function check(file, cells) {
 }
 
 export async function sheet(argv) {
-  const { named, plain } = options(argv, { check: true, ground: true, cells: true, from: true, clip: true, count: true, side: true, out: true });
-  const modes = ['check', 'ground'].filter((k) => named[k] !== undefined);
+  const { named, plain } = options(argv, { check: true, ground: true, mend: true, like: true, cells: true, from: true, clip: true, count: true, side: true, out: true });
+  const modes = ['check', 'ground', 'mend'].filter((k) => named[k] !== undefined);
   if (modes.length > 1) throw stopped(`--${modes[0]} and --${modes[1]} don't go together`, 'One of them at a time. More: orc help sheet', 'orc sheet');
+  if (named.like !== undefined && named.mend === undefined) throw stopped('--like goes only with --mend', 'It names the sheet that orc sheet drew, which the painting was made over.', 'orc sheet');
+  if (named.mend !== undefined) {
+    if (plain.length) throw stopped(`orc sheet doesn't know what ${plain[0]} is for`, 'orc sheet --mend PAINTED.png --like FIRST.png --cells 128x160', 'orc sheet');
+    if (named.like === undefined) throw stopped('--mend needs --like', 'Name the sheet that orc sheet drew and that was painted over: orc sheet --mend painted.png --like strider-walk.png --cells 128x160', 'orc sheet');
+    if (!named.cells) throw stopped('--mend needs --cells', 'Say how big one cell of the first sheet is: --cells 128x160, as orc sheet drew it.', 'orc sheet');
+    for (const k of ['from', 'clip', 'count', 'side']) if (named[k] !== undefined) throw stopped(`--${k} doesn't go with --mend`, 'Leave it out.', 'orc sheet');
+    const { mendFile } = await import('./sheet_mend.mjs');
+    return mendFile(named.mend, named.like, cellsOf(named.cells), named.out);
+  }
   const drawing = ['clip', 'count', 'side', 'out'].filter((k) => named[k] !== undefined);
   if (plain.length > 1) throw stopped(`orc sheet draws one figure at a time, and here are ${plain.length} files`, 'One after the other: orc sheet figure.glb --clip Walk', 'orc sheet');
   if (plain.length && (named.check !== undefined || named.ground !== undefined)) throw stopped(`orc sheet doesn't know what ${plain[0]} is for`, 'Name the file after --check or --ground: orc sheet --check orc.png --cells 128x160', 'orc sheet');
@@ -220,5 +235,5 @@ export async function sheet(argv) {
     if (!named.cells) throw stopped('--check needs --cells', 'Say how big one cell is, wide x high in points: orc sheet --check orc.png --cells 128x160', 'orc sheet');
     return check(named.check, cellsOf(named.cells));
   }
-  throw stopped('orc sheet needs something to do', 'To draw a figure: orc sheet figure.glb --clip Walk. To judge a sheet: orc sheet --check orc.png --cells 128x160. For ground: orc sheet --ground tiles.png --cells 64x64. More: orc help sheet', 'orc sheet');
+  throw stopped('orc sheet needs something to do', 'To draw a figure: orc sheet figure.glb --clip Walk. To put a painted one right: orc sheet --mend painted.png --like first.png --cells 128x160. To judge a sheet: orc sheet --check orc.png --cells 128x160. For ground: orc sheet --ground tiles.png --cells 64x64. More: orc help sheet', 'orc sheet');
 }
