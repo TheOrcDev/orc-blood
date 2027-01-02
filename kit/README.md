@@ -1603,9 +1603,9 @@ fn senses(g: Self, mut s: kit.Senses) {
 }
 ```
 
-Then `orc sense walk --do "open cellar door"` walks there, turns to it, presses the key of `USE` and says what changed.
+Then `orc sense walk --do "open cellar door"` walks there, turns to it, presses the key of `USE` and says what changed. In a game that doesn't look with the mouse it only does what is in reach already: go there with the keys first.
 
-- `s.me(feet, yaw)` says where the player stands and looks. Without it the camera counts, so a game whose camera goes round the hero needs it, or `go` measures from the camera.
+- `s.me(feet, yaw)` says where the player stands and looks. Without it the camera counts, so a game whose camera isn't the hero's eyes needs it, or the way and what is in reach are measured from the camera.
 - **Never say more than the player could know.** A locked door is "closed" until somebody has tried it. What they aren't to know gets `.hidden()`: only `orc sense --all` tells it, for tests. A secret drawn with the same model file as others is called like them, so nothing marks it.
 - `at` is the foot of the thing, where it is drawn. Each name is there once: "left lever", "right lever".
 - The verb is one word, and the last number is from how near it works, in metres: over the floor, and up or down only what is missing between feet and eyes, foot and top. So a bell on a gallery is out of reach. Use the same rule in `step`, best in one function that both ask, or the text says what isn't so.

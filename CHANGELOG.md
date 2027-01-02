@@ -15,6 +15,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `orc new my-game --from talk` begins with a person to talk to: an orchard, and Maren the beekeeper, with a name, a mood, two things she knows, ready questions with written answers and a line to type into. It plays at once and offline. `PERSON.md` in it says how to put somebody else there.
 - `orc check` says so when a kept play shows nothing of the game for two seconds or more while somebody plays, such as with a camera below the ground, and where the camera stands then. `orc see` says it of its pictures. It is a remark and never a fault: games with only words and flat shapes, menus and ends get none.
 - `orc check` has a hint when a picture shows `harm` otherwise than it will have been meant: something that a figure holds has `harm` and the game doesn't say `harms`, or more than 4,095 parts have it. Both are drawn whole, as before, and the game still passes.
 - `orc sense` no longer names what is too dark to make out, or looks just like what is behind it. It works out sun, shade, lamps and haze from the game's own drawing and then says "in sight", "not sure" or only "too dark to make out" with the place. Night vision counts as light, and with the heat view nothing is judged by light. What fire, signs and monitors light up it can't tell. `--json` has `dim` and `manySure` for it. An answer takes up to a quarter of a second longer, and a minute of play one to two seconds.
@@ -29,6 +30,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- `orc sense --do "talk Maren"` also works in a game that doesn't look with the mouse, when the thing is in reach. Going there by name still needs such a game.
 - Painted light switched on in the middle of a game no longer makes the picture stand still while the card takes in its shaders: the page begins one of their pipelines in each picture instead of all in one. So the new light comes up to about 24 pictures later than before, and until then the old one stays. Shaders for burnt, wet and frozen things that are asked for in the middle of a game come the same way. What a game asks for with its first picture is begun behind the loading page, as before.
 - Frost on metal keeps its white while one comes close. At 0.9 to 0.6 m it faded for a moment and came back glittery. From two and a half metres its white patches are smaller. Pictures of frosted metal kept for `--compare` have to be made again.
 - `kit.Missile`: one that has hit stands still in the picture when the game goes on stepping it. Before, `seen_at` and `seen_turn` went to and fro between its last two places.
