@@ -10,6 +10,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- **Smoke takes light from fires and from the moon:** say `fn lit_smoke() -> bool { true }` in `impl kit.Game`. Smoke near a lamp gets its colour, most on the side towards it, and glows where it is thin before the sun or the moon. Without the word smoke looks as before, and the game carries nothing of it.
 - `kit.Companion` walks somebody along with the hero: beside them, out of the player's view, and round corners by the hero's own way, without a map. `kit.companion()`, then `g.friend.step(g.dog.at, g.hero.at, g.eye.seen(1.0), g.level)` gives the way for its walker, and `g.friend.lost()` says when it can't come after.
 
 ## 0.14.0 (2027-01-02)
