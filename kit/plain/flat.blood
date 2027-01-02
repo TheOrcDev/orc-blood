@@ -20,7 +20,7 @@ priv const FLAT_SPRITE_BYTES: u64 = 80
 
 /// A sheet whose picture is there, as the sprites need it.
 @derive(Copy)
-struct FlatCut { cell_wide: u32, cell_high: u32, across: u32, cells: u64, per_metre: f32, foot_x: f32, foot_y: f32 }
+struct FlatCut { cell_wide: u32, cell_high: u32, across: u32, cells: u64, per_metre: f32, foot_x: f32, foot_y: f32, sharp: bool }
 
 struct FlatStage<G> {
     run: kit.Run<G>
@@ -28,6 +28,9 @@ struct FlatStage<G> {
     /// The first thing that went wrong in painting.
     wrong: str = ""
     aspect: f32 = 1.7777778
+    /// The window of the last picture, for the camera that the tools ask for.
+    wide: u32 = 1280
+    high: u32 = 720
     has_drawn: bool = false
     drawn_camera: kit.Camera = kit.Camera { at: kit.UP }
     drawn_labels: Vec<kit.Label> = []
@@ -64,7 +67,7 @@ fn FlatStage.begin<G>(mut s: FlatStage<G>) {
     s.out.shader(FLAT_SHADER, FLAT_WGSL)
     let slot = render.VertexSlot { stride: FLAT_SPRITE_BYTES.to_u32(), per_instance: true, attrs: [(0, 0, .F32x4), (1, 16, .F32x4), (2, 32, .F32x4), (3, 48, .F32x4), (4, 64, .F32x4)] }
     s.out.pipeline(FLAT_PIPELINE, render.Pipeline { shader: FLAT_SHADER, layouts: [FLAT_LAYOUT], slots: [slot], targets: [.Screen], depth_write: false, cull: 0, blend: 1 })
-    s.out.buffer(FLAT_VIEW, 16, render.UNIFORM)
+    s.out.buffer(FLAT_VIEW, 32, render.UNIFORM)
     s.out.buffer(FLAT_SPRITES, FLAT_MOST * FLAT_SPRITE_BYTES, render.VERTEX)
     s.out.texture(FLAT_NONE, 1, 1, 1, 1, .Rgba8, render.SAMPLED)
     s.out.write_texture(FLAT_NONE, 0, 0, 1, 1, 4, [0u8, 0, 0, 0])
@@ -109,12 +112,13 @@ fn FlatStage.job_done<G>(mut s: FlatStage<G>, result: [u8]) {
     }
     let (cw, ch) = sheet.cell_size()
     let (fx, fy) = sheet.foot()
-    s.cuts[k] = .Some(FlatCut { cell_wide: cw, cell_high: ch, across: head.width / cw, cells: (head.width / cw).to_u64() * (head.height / ch).to_u64(), per_metre: sheet.per_metre(), foot_x: fx, foot_y: fy })
+    s.cuts[k] = .Some(FlatCut { cell_wide: cw, cell_high: ch, across: head.width / cw, cells: (head.width / cw).to_u64() * (head.height / ch).to_u64(), per_metre: sheet.per_metre(), foot_x: fx, foot_y: fy, sharp: sheet.sharp() })
     s.group()
 }
 
-/// The numbers of one sprite for flat.wgsl, or nothing when it is out of sight or its sheet isn't there.
-fn FlatStage.sprite<G>(mut s: FlatStage<G>, sp: kit.FlatSprite, camera: kit.FlatCamera) -> Option<[f32; 20]> {
+/// The numbers of one sprite for flat.wgsl, or nothing when it is out of sight or its sheet isn't there. Its edges fall onto whole drawn
+/// points, counted from the camera's, which is whole too: so a figure and the ground it stands on move by a point at the same moment.
+fn FlatStage.sprite<G>(mut s: FlatStage<G>, sp: kit.FlatSprite, v: kit.FlatView) -> Option<[f32; 20]> {
     let k = sp.sheet.to_u64()
     if k >= s.cuts.len() { return .None }
     let .Some(c) = s.cuts[k] else { return .None }
@@ -123,13 +127,19 @@ fn FlatStage.sprite<G>(mut s: FlatStage<G>, sp: kit.FlatSprite, camera: kit.Flat
         s.says("A flat sprite asks for cell ${sp.cell} of the sheet assets/${s.sheets[k].file()}, which has ${c.cells} cells, $across across and ${c.cells / across.to_u64()} down. The first is 0, at the top left.")
         return .None
     }
-    let m = sp.size / c.per_metre
-    let (x, y) = (sp.at.x - camera.at.x, sp.at.y - camera.at.y)
+    // drawn points to one of the sheet
+    let m = sp.size / (c.per_metre * v.grid)
+    if !(m.abs() > 0.0) { return .None }
+    let (x, y) = v.points(sp.at)
+    let left = (if sp.flip { cw.to_f32() - fx } else { fx }) * m.abs()
+    let below = (ch.to_f32() - fy) * m.abs()
+    let (x, y) = ((x - left).round() + left, (y - below).round() + below)
     // as far as the cell reaches from its foot
     let (rx, ry) = (fx.max(cw.to_f32() - fx), fy.max(ch.to_f32() - fy))
     let reach = (rx * rx + ry * ry).sqrt() * m.abs()
-    let half = camera.high * 0.5
-    if x.abs() - reach > half * s.aspect || y.abs() - reach > half { return .None }
+    let n = v.size.to_f32()
+    let (to_left, to_right, to_top, to_bottom) = (v.mid_x.to_f32() / n, (v.wide - v.mid_x).to_f32() / n, v.mid_y.to_f32() / n, (v.high - v.mid_y).to_f32() / n)
+    if x + reach < -to_left || x - reach > to_right || y + reach < -to_bottom || y - reach > to_top { return .None }
     let t = sp.tint
     let cell_x = (sp.cell % across) * cw
     let cell_y = (sp.cell / across) * ch
@@ -138,15 +148,20 @@ fn FlatStage.sprite<G>(mut s: FlatStage<G>, sp: kit.FlatSprite, camera: kit.Flat
         fx, fy, sp.turn.cos(), sp.turn.sin(),
         cell_x.to_f32(), cell_y.to_f32(), cw.to_f32(), ch.to_f32(),
         t.r.to_f32() / 255.0, t.g.to_f32() / 255.0, t.b.to_f32() / 255.0, t.a.to_f32() / 255.0 * sp.fade.clamp(0.0, 1.0),
-        sp.flash.clamp(0.0, 1.0), k.to_f32(), 0.0, 0.0,
+        sp.flash.clamp(0.0, 1.0), k.to_f32(), if c.sharp { 1.0 } else { 0.0 }, 0.0,
     ])
 }
 
 fn FlatStage.draw<G: kit.Game>(mut s: FlatStage<G>, width: u32, height: u32, between: f32) {
-    if width > 0 && height > 0 { s.aspect = width.to_f32() / height.to_f32() }
+    if width > 0 && height > 0 {
+        s.aspect = width.to_f32() / height.to_f32()
+        s.wide = width
+        s.high = height
+    }
     let p = s.run.picture(between)
+    let v = p.flat.camera.seen_in(s.wide, s.high)
     s.has_drawn = true
-    s.drawn_camera = p.camera
+    s.drawn_camera = v.camera.as_camera()
     s.drawn_labels = p.labels.clone()
     s.drawn_bars = p.bars.clone()
     s.drawn_arrows = p.arrows.clone()
@@ -160,15 +175,14 @@ fn FlatStage.draw<G: kit.Game>(mut s: FlatStage<G>, width: u32, height: u32, bet
     for l in layers {
         for sp in p.flat.sprites {
             if sp.layer != l { continue }
-            let .Some(floats) = s.sprite(sp, p.flat.camera) else { continue }
+            let .Some(floats) = s.sprite(sp, v) else { continue }
             if n == FLAT_MOST { s.says("The flat picture has more than $FLAT_MOST sprites in sight, and a flat game draws at most that many. Leave out those that aren't seen, or draw fewer.") ; break }
             for v in floats { b.push_u32_le(v.to_bits()) }
             n += 1
         }
     }
-    let half = p.flat.camera.high * 0.5
     let view = std.bytes.Bytes.new()
-    for v in [half * s.aspect, half, 0.0, 0.0] { view.push_u32_le(v.to_bits()) }
+    for f in [v.wide.to_f32(), v.high.to_f32(), v.size.to_f32(), 0.0, v.mid_x.to_f32(), v.mid_y.to_f32(), 0.0, 0.0] { view.push_u32_le(f.to_bits()) }
     s.out.write_buffer(FLAT_VIEW, 0, view.view_of())
     if n > 0 { s.out.write_buffer(FLAT_SPRITES, 0, b.view_of()) }
     s.out.pass(0, [render.ColorTarget { texture: 0, clear: .Some(flat_color(p.flat.back)) }], .None)
@@ -277,6 +291,8 @@ fn flat_problem<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
 fn flat_camera<G: kit.Game + std.Storable>(h: u64, mut out: [f32]) -> u32 {
     let s = std.hot.box_take<FlatStage<G>>(h)
     let c = s.run.eye()
+    // the game's own, as the window shows it, unless a free camera looks
+    if c == s.run.own_camera() { c = s.run.picture(1.0).flat.camera.seen_in(s.wide, s.high).camera.as_camera() }
     std.hot.box_put(h, move s)
     give_floats(mut out, eleven(c))
 }

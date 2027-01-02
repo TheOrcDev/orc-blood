@@ -1,16 +1,16 @@
 /// The painter of flat games: its sheets come, are cut, and their sprites are drawn in one go.
 namespace plain
 
-struct FlatTry { sprites: Vec<kit.FlatSprite>, high: f32 }
+struct FlatTry { sprites: Vec<kit.FlatSprite>, high: f32, at: kit.Vec3, rows: u32 }
 impl kit.Game for FlatTry {
     fn about() -> kit.About { kit.about("flat try") }
     fn meshes(level: u32) -> Vec<kit.Mesh> { [] }
     fn flat() -> bool { true }
-    fn sheets() -> Vec<kit.Sheet> { [kit.sheet("hero.png", 4, 2, 2.0).clip("walk", 1, [5, 5]), kit.sheet("tiles.png", 2, 2, 2.0).foot_at(0.0, 0.0)] }
-    fn start(seed: u64, level: u32) -> Self { FlatTry { sprites: [], high: 4.0 } }
+    fn sheets() -> Vec<kit.Sheet> { [kit.sheet("hero.png", 4, 2, 2.0).clip("walk", 1, [5, 5]).pixels(), kit.sheet("tiles.png", 2, 2, 2.0).foot_at(0.0, 0.0)] }
+    fn start(seed: u64, level: u32) -> Self { FlatTry { sprites: [], high: 4.0, at: kit.vec3(1.0, 1.0, 0.0), rows: 0 } }
     fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {}
     fn draw(g: Self, mut p: kit.Picture) {
-        p.flat.camera = kit.FlatCamera { at: kit.vec3(1.0, 1.0, 0.0), high: g.high }
+        p.flat.camera = kit.FlatCamera { at: g.at, high: g.high, rows: g.rows }
         for sp in g.sprites { p.flat.add(sp) }
     }
     fn state(g: Self) -> kit.State { .Playing }
@@ -126,17 +126,19 @@ test "each sprite goes to the card with its cell, foot, size, turn, tint and she
     assert s.wrong.is_empty() && f.len() == 40
     let d = draws(all)
     assert d.len() == 1 && d[0][0] == 6 && d[0][1] == 2
-    // from the camera's middle; size 2 at 2 points a metre is a metre a point, to the left when flipped
-    assert f[0] == 1.0 && f[1] == -0.5 && f[2] == -1.0 && f[3] == 1.0
+    // in drawn points from the camera's middle, 50 a metre in a window 200 high that shows 4 metres; size 2 at 2 points a metre is a metre a
+    // point, to the left when flipped
+    assert f[0] == 50.0 && f[1] == -25.0 && f[2] == -50.0 && f[3] == 50.0
     assert f[4] == 2.0 && f[5] == 2.0 && f[6] == 1.0 && f[7] == 0.0
     // cell 5 of 4 across: the second row, the second cell
     assert f[8] == 4.0 && f[9] == 2.0 && f[10] == 4.0 && f[11] == 2.0
-    assert f[12] == 1.0 && f[13] == 0.0 && (f[14] - 0.2).abs() < 0.0001 && f[15] == 0.5 && f[16] == 0.25 && f[17] == 0.0
+    assert f[12] == 1.0 && f[13] == 0.0 && (f[14] - 0.2).abs() < 0.0001 && f[15] == 0.5 && f[16] == 0.25 && f[17] == 0.0 && f[18] == 1.0
     // the tile: at its top left, turned a quarter, in the lower right of its sheet
-    assert f[20] == 0.0 && f[21] == 0.0 && f[24] == 0.0 && f[25] == 0.0 && (f[26] - 0.0).abs() < 0.0001 && f[27] == 1.0
-    assert f[28] == 2.0 && f[29] == 2.0 && f[37] == 1.0
+    assert f[20] == 0.0 && f[21] == 0.0 && f[22] == 25.0 && f[24] == 0.0 && f[25] == 0.0 && (f[26] - 0.0).abs() < 0.0001 && f[27] == 1.0
+    assert f[28] == 2.0 && f[29] == 2.0 && f[37] == 1.0 && f[38] == 0.0
+    // the window, a window point to a drawn one, and where the camera's middle lies
     let view = [c.words.clone() for c in all if c.code == OP_WRITE_BUFFER && c.words[0] == FLAT_VIEW]
-    assert view.len() == 1 && std.f32.from_bits(view[0][3]) == 4.0 && std.f32.from_bits(view[0][4]) == 2.0
+    assert view.len() == 1 && [std.f32.from_bits(view[0][k]) for k in 3..11u64] == [400.0f32, 200.0, 1.0, 0.0, 200.0, 100.0, 0.0, 0.0].to_vec()
 }
 test "layers are drawn from the back, and in a layer who was added later is in front" {
     let s = flat_try()
@@ -150,7 +152,7 @@ test "what is out of sight is left out, and nothing is drawn without sprites" {
     // the view goes from -3 to 5 and from -1 to 3; a cell is 2 by 1 metres over the middle of its lower edge
     s.run.game.sprites = [kit.FlatSprite { at: kit.vec3(5.9, 1.0, 0.0) }, kit.FlatSprite { at: kit.vec3(6.5, 1.0, 0.0) }, kit.FlatSprite { at: kit.vec3(1.0, -1.9, 0.0) }, kit.FlatSprite { at: kit.vec3(1.0, -3.5, 0.0) }]
     let (all, f) = s.drawn(400, 200)
-    assert f.len() == 40 && (f[0] - 4.9).abs() < 0.0001 && (f[21] + 2.9).abs() < 0.0001 && draws(all)[0][1] == 2
+    assert f.len() == 40 && f[0] == 245.0 && f[21] == -145.0 && draws(all)[0][1] == 2
     s.run.game.sprites = []
     let (none, g) = s.drawn(400, 200)
     assert g.is_empty() && draws(none).is_empty() && of(none, OP_PASS).len() == 1
@@ -187,4 +189,45 @@ test "more sheets than flat.wgsl reads are told, and more sprites in sight than 
     t.run.game.sprites = [kit.FlatSprite {} for _ in 0..(FLAT_MOST + 1)]
     let (all, f) = t.drawn(400, 200)
     assert t.wrong.contains("more than 16384 sprites in sight") && f.len() == FLAT_MOST * 20 && draws(all)[0][1].to_u64() == FLAT_MOST
+}
+test "a sprite's edges and the camera's middle fall onto whole drawn points, and the size of a drawn point comes with rows" {
+    let s = flat_try()
+    s.run.game.at = kit.vec3(1.013, 0.994, 0.0)
+    s.run.game.sprites = [kit.FlatSprite { at: kit.vec3(1.337, 1.251, 0.0) }, kit.FlatSprite { sheet: 1, at: kit.vec3(0.0, 0.0, 0.0), flip: true }]
+    let (_, f) = s.drawn(400, 200)
+    // the camera lies at 50.65 and 49.7 drawn points and goes onto 51 and 50; the hero's left edge is 50 drawn points left of its foot
+    assert f[0] - 50.0 == (66.85f32 - 51.0 - 50.0).round() && f[1] == (62.55f32 - 50.0).round()
+    // the tile's foot is its top left: flipped, its left edge lies a cell to the left of it
+    assert f[20] == -51.0 && f[21] == -50.0
+    // 40 rows in a window 200 high: 5 by 5 window points a drawn point, a tenth of a metre each
+    s.run.game.rows = 40
+    let (all, g) = s.drawn(400, 200)
+    let view = [c.words.clone() for c in all if c.code == OP_WRITE_BUFFER && c.words[0] == FLAT_VIEW]
+    assert std.f32.from_bits(view[0][5]) == 5.0 && g[3] == 5.0 && g[0] - 10.0 == (13.37f32 - 10.0 - 10.0).round()
+}
+test "in a slow walk the figure never goes back against the ground, and not by more than a drawn point a step" {
+    let s = flat_try()
+    let steps: Vec<f32> = []
+    for rows in [0u32, 40] {
+        s.run.game.rows = rows
+        let was: Option<f32> = .None
+        let moved = 0.0f32
+        for k in 0..600u32 {
+            // 18 centimetres a second, and a camera ahead of it, between its drawn points, that goes half as fast again
+            let hero = kit.vec3(0.3 + k.to_f32() * 0.003, 0.5, 0.0)
+            s.run.game.at = hero.plus(kit.vec3(1.37 + hero.x * 0.5, 0.613, 0.0))
+            s.run.game.sprites = [kit.FlatSprite { at: hero }, kit.FlatSprite { sheet: 1, at: kit.vec3(0.0, 0.0, 0.0) }]
+            let (_, f) = s.drawn(400, 200)
+            // the hero's left edge from the tile's, and its lower edge from the tile's upper one
+            let (ahead, up) = (f[0] - 2.0 * f[3] - f[20], f[1] - f[21])
+            if was is .Some(w) {
+                steps.push(ahead - w)
+                moved += ahead - w
+            }
+            assert up == (if rows == 0 { 25.0 } else { 5.0 })
+            was = .Some(ahead)
+        }
+        assert moved == (if rows == 0 { 90.0 } else { 18.0 })
+    }
+    assert [d for d in steps if d != 0.0 && d != 1.0].is_empty()
 }
