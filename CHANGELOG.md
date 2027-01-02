@@ -14,7 +14,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
-- No white lines any more in dark hollows beside something that glows, such as under the jaw of a stone giant with burning signs: what a lamp mirrors in a surface goes dark in a hollow, as its plain light and the sky's do already. Shiny things in a corner under a lamp shine a little less.
+- The bright white lines in dark hollows beside something that glows , such as under the jaw of a stone giant with burning signs, are gone; from close by a faint rest can stay. What a lamp mirrors in a surface goes dark in a hollow, as its plain light and the sky's do already. Shiny things in a corner under a lamp shine a little less.
 
 ## 0.14.0 (2027-01-02)
 
