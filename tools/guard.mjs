@@ -178,6 +178,13 @@ function lookOnce(where, given, isText, allowed, list, free, inText = []) {
   return fine;
 }
 // Readable pieces only: between them random bytes would look like short words.
+/** Does anything stand in these bytes that is looked for everywhere, but for a word under five letters, in any way they can be read? */
+function speaks(bytes) {
+  const ways = [bytes.toString('latin1'), bytes.toString('utf8')];
+  for (const from of [0, 1]) { const half = Buffer.from(bytes.subarray(from, from + (bytes.length - from & ~1))); ways.push(half.toString('utf16le'), half.swap16().toString('utf16le')); }
+  return ways.flatMap((t) => [t, pieces(t)]).flatMap((t) => [t, asShown(t)]).map(same).some((t) => PATTERNS.some(([, re, fine]) => [...t.matchAll(re)].some((m) => !fine?.(m[0])))
+    || everywhere.some(([, re, short]) => !short && t.search(re) >= 0));
+}
 const pieces = (s) => (s.match(/[\p{L}\p{M}\p{N}\p{P}\p{S} ]{4,}/gu) ?? []).join('\n');
 const word = (where, n) => say(where, `private word, line ${n} of the list`, 'Say it another way');
 function lookAmong(where, s) {
@@ -552,8 +559,8 @@ function modelOf(b) {
       if (!j.bufferViews.every((_, i) => { if (i === a.bufferView) return true; const v = viewOf(i); return v.to <= own.from || v.from >= own.to; })) continue;
       let ok = true;
       for (let i = p.from; ok && i < p.to; i += 16) { const v = [0, 4, 8, 12].map((k) => b.readFloatLE(i + k)); ok = v.every((x) => x === 0 || Math.abs(x) >= 1e-30) && Math.abs(Math.hypot(...v) - 1) < 0.01; }
-      // The shortest address fits into turns, and chance writes none there. So none may stand in them, nor reach into them from beside them.
-      if (/[A-Za-z0-9._%+-]@(?:[A-Za-z0-9-]{1,63}\.){1,8}[A-Za-z]{2}/.test(b.toString('latin1', Math.max(0, p.from - 600), p.to + 600))) continue;
+      // The shortest address fits into turns, and chance hardly writes one there. So nothing of that kind may stand in them, nor reach into them from beside them.
+      if (speaks(b.subarray(Math.max(0, p.from - 600), p.to + 600))) continue;
       // Not the first and the last eight bytes: a short word may begin before them or end behind them.
       if (ok && p.to - p.from > 16) numbers.push([p.from + 8, p.to - 8]);
     } catch { /* read like everything else */ }

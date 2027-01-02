@@ -610,6 +610,12 @@ try {
       // Addresses so short that they are turns, too: the fourth number makes each as long as 1.
       found('the shortest address, in how a bone turns', 'a.glb', glb(turn({ put: Buffer.alloc(4), rest: false, raw: (b) => { b.write(`${['j', 'm.com'].join('@')}>`, 64, 'latin1'); b.writeFloatLE(0, 72); b.writeFloatLE(Math.sqrt(1 - b.readFloatLE(68) ** 2), 76); } })), 'a mail address');
       { const all = ['j', '1-1-1-1-1-1.com'].join('@'), t = turn({ put: Buffer.alloc(4), rest: false, raw: (b) => { b.writeFloatLE(1, STEPS * 16 - 16); b.write(all.slice(0, 12), STEPS * 16 - 12, 'latin1'); } }); t.extra.write(all.slice(12), STEPS * 16, 'latin1'); found('and one that begins in them and ends behind', 'a.glb', glb(t), 'a mail address'); }
+      // The same where a page or a program would read one: the piece is given as bytes of three numbers, and the fourth makes them as long as 1.
+      for (const [what, text] of [['with its sign as a number', ['j', 'm.com>'].join('&#64;')], ['with its dot as a number', ['j', '0&#46;de>?'].join('@')], ['with a letter beyond English', ['00\u00f6', 'm0.com>'].join('@')],]) {
+        const put = Buffer.from(text), three = [0, 4, 8].map((i) => put.readFloatLE(i));
+        want(`the shortest address ${what} fits into turns`, { status: put.length === 12 && three.every((x) => Math.abs(x) >= 1e-30 && Math.abs(x) < 1) ? 0 : 1, stdout: three.join(' '), stderr: '' }, 0);
+        found(`the shortest address ${what}, in how a bone turns`, 'a.glb', glb(turn({ put: Buffer.alloc(4), rest: false, raw: (b) => { put.copy(b, 64); b.writeFloatLE(Math.sqrt(1 - Math.hypot(...three) ** 2), 76); } })), 'a mail address');
+      }
       passes('and with an extension that names others', 'a.glb', glb(turn({ also: (j) => { j.extensions = { SOME_own: { numbers: 77 } }; } })));
       found('a joined phrase in how a bone turns', 'a.glb', glb(turn({ put: Buffer.from('Wq4K', 'latin1'), rest: false })), 'line 8 of the list');
       found('a short word behind it', 'a.glb', glb((() => { const t = turn(); return { ...t, extra: Buffer.concat([t.extra, short]) }; })()));
