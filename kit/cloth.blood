@@ -45,16 +45,17 @@ priv fn Net.pull(mut n: Net, a: u64, b: u64, rest: f32) {
 
 priv fn calm_vector(v: Vec3) -> Vec3 { if v.is_finite() { v } else { Vec3 {} } }
 
-priv fn Net.advance(mut n: Net, wind: Vec3, normals: [Vec3], gravity: f32, damping: f32, passes: u32, solids: [Solid]) {
+priv fn against_gravity(gravity: f32) -> Vec3 { UP.times(if gravity.is_finite() { gravity } else { 0.0 }) }
+
+priv fn Net.advance(mut n: Net, wind: Vec3, normals: [Vec3], up: Vec3, damping: f32, passes: u32, solids: [Solid]) {
     let air = calm_vector(wind)
-    let fall = if gravity.is_finite() { gravity } else { 0.0 }
     let keep = if damping.is_finite() { damping.clamp(0.5, 1.0) } else { 0.99 }
     for i in 0..n.pos.len() {
         if n.pinned[i] { continue }
         let at = n.pos[i]
         let flow = if normals.is_empty() { air } else { normals[i].times(air.dot(normals[i])) }
         let speed = at.minus(n.prev[i]).times(keep)
-        let delta = speed.plus(flow.minus(UP.times(fall)).times(STEP * STEP))
+        let delta = speed.plus(flow.minus(up).times(STEP * STEP))
         n.prev[i] = at
         n.pos[i] = at.plus(calm_vector(delta).at_most(2.0))
     }
@@ -117,7 +118,13 @@ pub fn Rope.impulse(mut r: Rope, index: u64, delta: Vec3) {
     r.net.prev[index] = r.net.prev[index].minus(calm_vector(delta).times(STEP))
 }
 pub fn Rope.step(mut r: Rope, wind: Vec3, solids: [Solid]) {
-    r.net.advance(wind, [], r.gravity, r.damping, std.num.min(16u32, std.num.max(1u32, r.iterations)), solids)
+    r.net.advance(wind, [], against_gravity(r.gravity), r.damping, std.num.min(16u32, std.num.max(1u32, r.iterations)), solids)
+}
+/// Extra acceleration along the deck, in local m/s². The pins stay put.
+pub fn Rope.step_slanted(mut r: Rope, wind: Vec3, solids: [Solid], slant: Vec3) {
+    let by = down_deck(slant)
+    if by == (Vec3 {}) { r.step(wind, solids) ; return }
+    r.net.advance(wind, [], against_gravity(r.gravity).minus(by), r.damping, std.num.min(16u32, std.num.max(1u32, r.iterations)), solids)
 }
 pub fn Rope.points(r: Rope) -> [Vec3] from { r } { r.net.pos.view_of() }
 
@@ -213,7 +220,15 @@ priv fn Cloth.normals(c: Cloth) -> Vec<Vec3> {
 
 pub fn Cloth.step(mut c: Cloth, wind: Vec3, solids: [Solid]) {
     let ns = if wind == (Vec3 {}) { [] } else { c.normals() }
-    c.net.advance(wind, ns, c.gravity, c.damping, std.num.min(12u32, std.num.max(1u32, c.iterations)), solids)
+    c.net.advance(wind, ns, against_gravity(c.gravity), c.damping, std.num.min(12u32, std.num.max(1u32, c.iterations)), solids)
+}
+/// Extra acceleration along the deck, in local m/s². Unlike wind, it pulls
+/// on every free point, even edge on.
+pub fn Cloth.step_slanted(mut c: Cloth, wind: Vec3, solids: [Solid], slant: Vec3) {
+    let by = down_deck(slant)
+    if by == (Vec3 {}) { c.step(wind, solids) ; return }
+    let ns = if wind == (Vec3 {}) { [] } else { c.normals() }
+    c.net.advance(wind, ns, against_gravity(c.gravity).minus(by), c.damping, std.num.min(12u32, std.num.max(1u32, c.iterations)), solids)
 }
 
 /// Both sides, with opposite winding and smooth normals.

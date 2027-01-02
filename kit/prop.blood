@@ -109,6 +109,29 @@ pub fn Prop.step(mut p: Prop, solids: [Solid]) -> PropHit { p.step_on(solids, Em
 
 /// Return the hardest blow this step. A grazing touch costs no bounce.
 pub fn Prop.step_on<G: Ground>(mut p: Prop, solids: [Solid], land: G) -> PropHit {
+    p.roll_on(solids, land, LevelDeck {})
+}
+
+/// As `step`, with extra acceleration along the floor in local m/s². The hand still wins.
+pub fn Prop.step_slanted(mut p: Prop, solids: [Solid], slant: Vec3) -> PropHit {
+    p.step_on_slanted(solids, EmptyGround {}, slant)
+}
+
+/// As `step_slanted`, also against hills. A resting ball wakes when the pull along
+/// what holds it exceeds `friction` times that surface's `grip`.
+pub fn Prop.step_on_slanted<G: Ground>(mut p: Prop, solids: [Solid], land: G, slant: Vec3) -> PropHit {
+    let by = down_deck(slant)
+    if by == (Vec3 {}) { return p.step_on(solids, land) }
+    p.roll_on(solids, land, Slant { by })
+}
+
+priv fn Prop.holds_on(p: Prop, h: Hit, by: Vec3) -> bool {
+    let pull = by.minus(UP.times(p.gravity))
+    h.normal.y > GROUND_NORMAL && pull.dot(h.normal) <= 0.0 &&
+        pull.on_plane(h.normal).length() <= p.friction * prop_number(h.surface.grip, 1.0).max(0.0)
+}
+
+priv fn Prop.roll_on<G: Ground, D: Deck>(mut p: Prop, solids: [Solid], land: G, deck: D) -> PropHit {
     p.prepare()
     p.prev_at = p.at
     p.prev_turn = p.turn
@@ -119,6 +142,14 @@ pub fn Prop.step_on<G: Ground>(mut p: Prop, solids: [Solid], land: G) -> PropHit
     p.pressed = Pressed {}
     let wet = p.wet
     p.wet = false
+    if D.tilts() && p.sleeping {
+        // A sweep stops a millimetre short of contact. Look just beyond it:
+        // the table can have another grip now, or be gone altogether.
+        if meet_land(land, p.at, p.radius, DOWN, 0.002, solids, .None) is .Some(h) {
+            if p.holds_on(h, deck.downhill()) { return hit }
+        }
+        p.sleeping = false
+    }
     if p.sleeping { return hit }
     // A rising floor can already overlap the ball before its first sweep.
     let s = Slid { middle: p.at, velocity: p.velocity, ground: .None, bumped: false }
@@ -138,6 +169,7 @@ pub fn Prop.step_on<G: Ground>(mut p: Prop, solids: [Solid], land: G) -> PropHit
             p.grip_steps = 0
         }
         p.velocity.y -= p.gravity * STEP
+        if D.tilts() { p.velocity = p.velocity.plus(deck.downhill().times(STEP)) }
     }
     let left = STEP
     let floor = false
@@ -174,7 +206,9 @@ pub fn Prop.step_on<G: Ground>(mut p: Prop, solids: [Solid], land: G) -> PropHit
         let rebound = (inward - 0.5 * p.gravity * STEP * h.normal.y.max(0.0)).max(0.0) * bounce
         p.velocity = rolling.plus(h.normal.times(rebound))
         p.spin = h.normal.cross(rolling).times(1.0 / p.radius)
-        floor = floor || h.normal.y > GROUND_NORMAL
+        // Just over the grip, the first several steps can be slower than
+        // the sleep speed. Let the ball gather speed without a fresh start.
+        floor = floor || (h.normal.y > GROUND_NORMAL && (!D.tilts() || p.holds_on(h, deck.downhill())))
     }
     p.turn = prop_turn(p.turn.then(turn_about(p.spin.unit(), p.spin.length() * STEP)))
     if floor && !held && p.velocity.length() < 0.12 && p.spin.length() < 0.25 {

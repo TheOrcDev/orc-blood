@@ -1,0 +1,11 @@
+# The lamp swings before either the cups or the stack move.
+wait 60
+expect lamp > -0.67
+expect cup = -1.15
+expect awake = 0
+expect top > 1.5
+wait 180
+expect cup > -0.60
+expect top < 1.3
+wait 210
+expect awake = 0
