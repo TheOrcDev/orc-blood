@@ -1,0 +1,157 @@
+/// Both walkers use one heightfield in metres and the same pace.
+namespace game
+
+struct Walker {
+    old: kit.Gait, now: kit.Gait
+    coat: kit.Color
+    arm: kit.Damp = kit.damp(0.0)
+    last_arm: f32 = 0.0
+    falls: u32 = 0
+}
+
+pub struct Play {
+    hills: Option<kit.Heightfield>
+    pair: Vec<Walker> = []
+    view: u32 = 0
+    small: bool = false
+    kneel: bool = false
+    wait: bool = false
+}
+
+fn hills() -> Option<kit.Heightfield> {
+    let heights: Vec<f32> = []
+    for row in 0..181u64 {
+        for col in 0..161u64 {
+            let x = col.to_f32() * 4.0 - 320.0
+            let z = row.to_f32() * 4.0 - 480.0
+            heights.push(4.2 * (z * 0.038).sin() + 2.5 * (x * 0.046).sin() + 0.38 * ((x + z) * 0.14).sin())
+        }
+    }
+    kit.heightfield(kit.vec3(-320.0, 0.0, -480.0), 4.0, 161, 181, heights, kit.Surface {})
+}
+
+fn piece(mut p: kit.Picture, group: kit.Pose, local: kit.Vec3, size: kit.Vec3, color: kit.Color, scale: f32) {
+    p.add(kit.Thing { shape: .Box, at: group.point(local.times(scale)), size: size.times(scale), turn: group.turn, color })
+}
+
+fn bone(mut p: kit.Picture, a: kit.Vec3, b: kit.Vec3, wide: f32, color: kit.Color) {
+    p.add(kit.Thing {
+        shape: .Box, at: a.mix(b, 0.5), size: kit.vec3(wide, a.far_from(b) + wide * 0.3, wide)
+        turn: kit.turn_from_to(kit.UP, b.minus(a)), color
+    })
+}
+
+fn Walker.draw(w: Walker, mut p: kit.Picture) {
+    let (k, l) = (p.between, w.now.leg_length())
+    let (dark, pale) = (kit.rgb(0x25394A), kit.rgb(0xF2DDB7))
+    let hips = w.old.hips.mix(w.now.hips, k)
+    let chest = w.old.chest.mix(w.now.chest, k)
+    for (a, b) in [(w.old.left, w.now.left), (w.old.right, w.now.right)] {
+        let knee = a.knee.mix(b.knee, k)
+        // Don't even re-normalise a planted turn.
+        let sole = if a.down && b.down { b.foot } else { a.foot.mix(b.foot, k) }
+        piece(mut p, sole, kit.UP.times(0.045), kit.vec3(0.12, 0.09, 0.24), dark, l)
+        bone(mut p, a.ankle.mix(b.ankle, k), knee, l * 0.10, w.coat)
+        bone(mut p, knee, a.hip.mix(b.hip, k), l * 0.12, dark)
+        p.box(knee, kit.vec3(0.135, 0.125, 0.135).times(l), pale)
+    }
+    piece(mut p, hips, kit.Vec3 {}, kit.vec3(0.405, 0.16, 0.24), w.coat, l)
+    bone(mut p, hips.at, chest.at, l * 0.21, dark)
+    piece(mut p, chest, kit.Vec3 {}, kit.vec3(0.44, 0.40, 0.28), w.coat, l)
+    piece(mut p, chest, kit.vec3(0.0, 0.305, -0.052), kit.vec3(0.245, 0.23, 0.235), pale, l)
+    piece(mut p, chest, kit.vec3(0.0, 0.305, -0.11), kit.vec3(0.25, 0.067, 0.132), dark, l)
+    let swing = w.last_arm + (w.arm.value - w.last_arm) * k
+    for side in [-1.0f32, 1.0] {
+        let arm = chest.child(kit.pose(kit.vec3(side * 0.28, 0.12, 0.0).times(l), kit.turn_about(kit.RIGHT, side * swing)))
+        piece(mut p, arm, kit.UP.times(-0.25), kit.vec3(0.11, 0.64, 0.135), dark, l)
+        piece(mut p, arm, kit.Vec3 {}, kit.vec3(0.15, 0.18, 0.21), pale, l)
+        piece(mut p, arm, kit.UP.times(-0.57), kit.vec3(0.135, 0.16, 0.16), w.coat, l)
+    }
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("The long stride").action("view", ["KeyV"]).action("size", ["KeyS"])
+            .action("kneel", ["KeyK"]).action("stop", ["Space"])
+    }
+    fn scenes() -> Vec<str> { ["side", "front", "small side", "small front"] }
+    fn scene(mut g: Self, name: str) {
+        g.view = if name == "side" || name == "small side" { 1 } else { 2 }
+        g.small = name == "small front" || name == "small side"
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> {
+        let .Some(h) = hills() else { return [] }
+        [h.mesh(kit.rgb(0x6B865F), kit.rgb(0xB5AD71))]
+    }
+    fn start(_seed: u64, _level: u32) -> Self {
+        let g = Play { hills: hills() }
+        let .Some(h) = g.hills else { return g }
+        for (height, coat) in [(120.0f32, kit.rgb(0xCE512D)), (2.0f32, kit.rgb(0x2299AD))] {
+            let z = if height < 3.0 { -22.0f32 } else { 0.0 }
+            let .Some(start) = h.sample(0.0, z) else { return g }
+            if kit.gait(start.at, 0.0, height, h) is .Some(now) {
+                g.pair.push(Walker { old: now, now, coat })
+            }
+        }
+        g
+    }
+    fn step(mut g: Self, i: kit.Input, mut _sound: kit.Sound) {
+        if i.pressed(0) { g.view = (g.view + 1) % 3 }
+        if i.pressed(1) { g.small = !g.small }
+        if i.pressed(2) { g.kneel = !g.kneel }
+        if i.pressed(3) { g.wait = !g.wait }
+        let .Some(h) = g.hills else { return }
+        for w in mut g.pair {
+            w.old = w.now
+            w.now.step(kit.AHEAD.times(320.0), if g.wait { 0.0 } else { 1.0 }, g.kneel, h)
+            if w.now.left.landed || w.now.right.landed { w.falls += 1 }
+            w.last_arm = w.arm.value
+            let stride = w.now.right.foot.at.z - w.now.left.foot.at.z
+            let l = w.now.leg_length()
+            let _ = w.arm.step(0.68 * stride / l, 0.12 * l.sqrt())
+        }
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        if g.pair.len() != 2 {
+            p.words.text(.Middle, 0.0, 0.0, 5.0, kit.rgb(0xFFD775), "Check the hills under both starting feet")
+            return
+        }
+        let focus = if g.small { 1u64 } else { 0 }
+        let w = g.pair[focus]
+        let l = w.now.leg_length()
+        let hips = w.old.hips.at.mix(w.now.hips.at, p.between)
+        let at = kit.vec3(0.0, hips.y, hips.z)
+        let eye = if g.view == 1 { kit.RIGHT } else if g.view == 2 { kit.AHEAD } else { kit.vec3(0.8, 0.0, -0.6) }
+        p.camera = kit.camera(at.plus(eye.times(l * 3.12)).minus(kit.UP.times(l * 0.23)), at, 43.0)
+        p.sun = kit.vec3(0.55, 0.72, -0.42)
+        p.shade = 0.62
+        p.vivid = 0.3
+        p.haze = if g.small { 90.0 } else { 900.0 }
+        p.add(kit.Thing { shape: .Own(0), at: kit.Vec3 {} })
+        for walker in g.pair { walker.draw(mut p) }
+        if g.hills is .Some(h) {
+            // The same two-metre wayposts show what the two scales mean.
+            for i in 0..41u32 {
+                let z = -8.0 * i.to_f32()
+                if h.sample(-3.5, z) is .Some(hit) {
+                    p.box(hit.at.plus(kit.UP), kit.vec3(0.22, 2.0, 0.22), kit.rgb(0x644932))
+                    p.box(hit.at.plus(kit.UP.times(1.8)), kit.vec3(0.28, 0.26, 0.28), kit.rgb(0xF0DDA9))
+                }
+            }
+        }
+        let title = if g.small { "2 m" } else { "120 m" }
+        p.words.text(.TopLeft, 3.0, 3.0, 5.0, kit.rgb(0xF8EDD1), title)
+        if w.now.blocked { p.words.text(.Middle, 0.0, 0.0, 5.0, kit.rgb(0xFFD775), "No landing in reach") }
+    }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.count("walkers", g.pair.len().to_i64())
+        if g.pair.len() == 2 {
+            n.count("large", g.pair[0].falls.to_i64())
+            n.count("small", g.pair[1].falls.to_i64())
+            n.place("hips", g.pair[0].now.hips.at)
+            n.flag("blocked", g.pair[0].now.blocked || g.pair[1].now.blocked)
+        }
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}

@@ -1,0 +1,219 @@
+namespace kit
+
+// Twenty rolling landscapes, then 20 degrees uphill, downhill and across
+// both ways. The game uses the rays; measure against the triangles directly.
+priv fn gait_hills(height: f32, seed: u64) -> Option<Heightfield> {
+    let values: Vec<f32> = []
+    let rng = dice(seed, "hills")
+    let (a, b) = (rng.range_f32(0.0, 6.28), rng.range_f32(0.0, 6.28))
+    for row in 0..41u64 {
+        for col in 0..21u64 {
+            let x = col.to_f32() * 0.1 - 1.0
+            let z = row.to_f32() * 0.1 - 3.0
+            let y = if seed < 20 {
+                0.045 * (z * 4.0 + a).sin() + 0.035 * (x * 4.0 + b).sin() + rng.range_f32(-0.002, 0.002)
+            } else {
+                0.36397022 * (if seed == 20 { -z } else if seed == 21 { z } else if seed == 22 { x } else { -x })
+            }
+            values.push(y * height)
+        }
+    }
+    heightfield(vec3(-height, 0.0, -3.0 * height), 0.1 * height, 21, 41, values, Surface {})
+}
+
+priv fn sound_knee(b: GaitLeg, ahead: Vec3, leg: f32) -> bool {
+    let mid = b.hip.mix(b.ankle, 0.5)
+    b.knee.minus(mid).dot(ahead) > 0.0 &&
+        (b.knee.far_from(b.hip) / leg - 0.5).abs() < 0.0001 &&
+        (b.knee.far_from(b.ankle) / leg - 0.5).abs() < 0.0001
+}
+
+priv fn clear_sole(foot: Pose, leg: f32, hills: Heightfield) -> bool {
+    // Include places between the planner's probes.
+    for x in [-0.06f32, -0.0225, 0.0, 0.0225, 0.06] {
+        for z in [-0.12f32, -0.0525, 0.0, 0.0525, 0.12] {
+            let p = foot.point(vec3(x * leg, 0.0, z * leg))
+            let .Some(h) = hills.sample(p.x, p.z) else { return false }
+            if p.y < h.at.y - 0.01 * leg { return false }
+        }
+    }
+    true
+}
+
+test "gait: 20 seeds and 20 degree grades at both scales, exact plants and forward knees" {
+    for height in [2.0f32, 120.0] {
+        for seed in 0..24u64 {
+            let .Some(hills) = gait_hills(height, seed) else { assert false ; return }
+            let .Some(g) = gait(Vec3 {}, 0.0, height, hills) else { assert false ; return }
+            let leg = g.leg_length()
+            let point = AHEAD.times(2.0 * height)
+            let pace = if seed % 2 == 0 { 1.0f32 } else { 2.0 }
+            let count = 0u32
+            for _ in 0..3000u32 {
+                let old = g
+                g.step(point, pace, false, hills)
+                assert !g.blocked
+                assert g.left.down || g.right.down
+                assert g.hips.at.is_finite() && g.chest.at.is_finite()
+                if old.next_contact() is .Some(n) && n > 0 { assert g.next_contact() == .Some(n - 1) }
+                for (was, now, stand) in [(old.left, g.left, old.right), (old.right, g.right, old.left)] {
+                    if was.down && now.down { assert was.foot == now.foot }
+                    if !now.down || now.landed { assert clear_sole(now.foot, leg, hills) }
+                    if was.down && !now.down {
+                        let span = stand.foot.at.minus(was.foot.at).level()
+                        assert old.hips.at.minus(was.foot.at).dot(span) > 0.8 * span.dot(span)
+                        assert old.chest.at.minus(was.foot.at).dot(span) > 0.65 * span.dot(span)
+                    }
+                    assert sound_knee(now, g.hips.turn.apply(AHEAD), leg)
+                    assert now.landed == (!was.down && now.down)
+                    if now.landed {
+                        let at = now.foot.at
+                        let .Some(h) = hills.sample(at.x, at.z) else { assert false ; return }
+                        // Right on a ridge sample and a ray may pick opposite
+                        // triangles. On a grade there is just one normal.
+                        let normal = now.foot.turn.apply(UP)
+                        assert normal.y >= 0.93968
+                        if seed >= 20 { assert normal.dot(h.normal) > 0.99999 }
+                        assert (at.y - h.at.y).abs() < 0.04 * leg
+                        assert g.next_contact() == .Some(0)
+                        count += 1
+                    }
+                }
+                if count == 6 { break }
+            }
+            // A blocked gait with both feet planted would otherwise pass.
+            assert count == 6 && g.at().level().far_from(point) < 0.001 * leg
+        }
+    }
+}
+
+test "gait: the same turns, interrupted steps and rests give the same whole gait" {
+    let .Some(hills) = gait_hills(2.0, 9) else { assert false ; return }
+    let .Some(a) = gait(Vec3 {}, 0.0, 2.0, hills) else { assert false ; return }
+    let .Some(b) = gait(Vec3 {}, 0.0, 2.0, hills) else { assert false ; return }
+    for k in 0..420u32 {
+        let target = if k < 120 { AHEAD.times(3.0) } else { RIGHT }
+        let kneel = k >= 140 && k < 240
+        a.step(target, 1.0, kneel, hills)
+        b.step(target, 1.0, kneel, hills)
+        assert !a.blocked && a == b
+    }
+}
+
+test "gait: the load crosses before lift, shoulders follow late, a giant takes eight seconds" {
+    let .Some(flat) = heightfield(vec3(-500.0, 0.0, -500.0), 1000.0, 2, 2, [0.0, 0.0, 0.0, 0.0], Surface {}) else { assert false ; return }
+    for (height, ticks) in [(2.0f32, 29u32), (120.0f32, 480u32)] {
+        let .Some(g) = gait(Vec3 {}, 0.0, height, flat) else { assert false ; return }
+        let to = AHEAD.times(300.0)
+        assert g.next_contact().is_none()
+        let lifted = false
+        let initial = g
+        for k in 1..(ticks + 1) {
+            let before = g
+            g.step(to, 1.0, false, flat)
+            assert g.next_contact() == .Some(ticks - k)
+            if k == ticks / 6 { assert g.hips.at.x > g.chest.at.x && g.chest.at.x > 0.0 }
+            if !g.left.down && !lifted {
+                lifted = true
+                assert before.left.down && before.left.foot == initial.left.foot
+                assert before.hips.at.x > g.right.foot.at.x * 0.7
+                assert before.chest.at.x > g.right.foot.at.x * 0.5
+                assert g.left.foot.at.y > 0.0
+            }
+            assert g.right.down && g.right.foot == initial.right.foot
+        }
+        assert lifted && g.left.landed
+        assert (g.left.foot.at.z + height / 3.0).abs() < 0.0001
+        let impact = g.chest.at.y
+        g.step(to, 0.5, false, flat)
+        assert g.chest.at.y < impact && !g.left.landed
+        assert g.next_contact() is .Some(n) && n > ticks
+    }
+}
+
+test "gait: stop during swing, kneel on fixed feet, stand and turn back by the short steps" {
+    let .Some(flat) = heightfield(vec3(-8.0, 0.0, -8.0), 16.0, 2, 2, [0.0, 0.0, 0.0, 0.0], Surface {}) else { assert false ; return }
+    let .Some(g) = gait(Vec3 {}, 0.0, 2.0, flat) else { assert false ; return }
+    for _ in 0..18u32 { g.step(AHEAD, 1.0, false, flat) }
+    assert !g.left.down
+    for _ in 0..120u32 { g.step(AHEAD, 0.0, false, flat) }
+    assert g.left.down && g.right.down && g.next_contact().is_none()
+    assert (g.left.foot.at.z - g.right.foot.at.z).abs() < 0.001
+    let stood = g
+    for k in 0..200u32 {
+        g.step(RIGHT, 0.0, k < 100, flat)
+        assert g.left.foot == stood.left.foot && g.right.foot == stood.right.foot
+        assert sound_knee(g.left, AHEAD, g.leg_length()) && sound_knee(g.right, AHEAD, g.leg_length())
+        if k == 99 {
+            assert g.left.knee.y < 0.1 * g.leg_length()
+            assert g.hips.at.y < stood.hips.at.y * 0.7 && g.chest.at.y < stood.chest.at.y * 0.85
+        }
+    }
+    assert g.hips.at.far_from(stood.hips.at) < 0.001
+    let goal = vec3(0.0, 0.0, 1.5)
+    for _ in 0..400u32 {
+        let old = g
+        g.step(goal, 1.0, false, flat)
+        assert !g.blocked
+        let front = g.hips.turn.apply(AHEAD)
+        assert old.hips.turn.apply(AHEAD).dot(front) > 0.99
+        assert sound_knee(g.left, front, g.leg_length()) && sound_knee(g.right, front, g.leg_length())
+        if old.left.down && g.left.down { assert old.left.foot == g.left.foot }
+        if old.right.down && g.right.down { assert old.right.foot == g.right.foot }
+    }
+    assert g.at().level().far_from(goal) < 0.001 && g.next_contact().is_none()
+    assert g.chest.turn.apply(AHEAD).z > 0.99 && g.left.foot.turn.apply(AHEAD).z > 0.99
+}
+
+test "gait: on a mesh a named place diverts a landing and a wall of them stops it" {
+    let m = Mesh.new()
+    m.quad(vec3(-8.0, 0.0, -8.0), vec3(-8.0, 0.0, 8.0), vec3(8.0, 0.0, 8.0), vec3(8.0, 0.0, -8.0))
+    let .Some(flat) = mesh_collider(m, Surface {}) else { assert false ; return }
+    let .Some(g) = gait(Vec3 {}, 0.0, 2.0, flat) else { assert false ; return }
+    let old = g
+    let garden = NoStep { name: "garden", at: g.left.foot.at.plus(AHEAD.times(2.0 / 3.0)), radius: 0.03 }
+    let marsh = NoStep { name: "marsh", at: AHEAD, radius: 1.0 }
+    g.step(AHEAD, 1.0, false, flat, [marsh])
+    assert g.blocked && g.next_contact().is_none()
+    assert g.left.foot == old.left.foot && g.right.foot == old.right.foot
+    let keep = [garden]
+    for _ in 0..29u32 { g.step(AHEAD, 1.0, false, flat, keep) }
+    assert !g.blocked && g.left.landed
+    assert g.left.foot.at.far_from(keep[0].at) > 0.03 + 0.135 * g.leg_length()
+    assert g.left.foot.at.far_from(g.right.foot.at) <= g.leg_length()
+}
+
+test "gait: a nearby level tread beats a slanted one; steep, missing and invalid ground cannot start" {
+    // Ramp to the right of x = 0. The nominal left foot is just on the
+    // ramp; one candidate further left has room for its whole sole.
+    let .Some(h) = heightfield(vec3(-2.0, 0.0, -2.0), 2.0, 3, 3, [0.0, 0.0, 0.6, 0.0, 0.0, 0.6, 0.0, 0.0, 0.6], Surface {}) else { assert false ; return }
+    let at = RIGHT.times(0.21)
+    let .Some(g) = gait(at, 0.0, 2.0, h) else { assert false ; return }
+    assert g.left.foot.at.x < 0.0 && g.left.foot.turn.apply(UP) == UP
+    assert g.right.foot.turn.apply(UP).x < -0.2
+    let .Some(steep) = heightfield(vec3(-2.0, 0.0, -2.0), 4.0, 2, 2, [-1.0, 1.0, -1.0, 1.0], Surface {}) else { assert false ; return }
+    assert gait(at, 0.0, 2.0, steep).is_none()
+    assert gait(at, 0.0, 2.0, EmptyGround {}).is_none()
+    assert gait(at, std.f32.NAN, 2.0, h).is_none() && gait(at, 0.0, 0.0, h).is_none()
+    g.step(AHEAD, std.f32.INFINITY, false, h)
+    assert g.blocked && g.next_contact().is_none()
+}
+
+test "gait: even a narrow ridge between centre and toe stays below each sole" {
+    let values: Vec<f32> = []
+    // Repeating ridges, just shy of 20 degrees on both sides. A foot
+    // can have its centre, corners and toe over valleys at the same time.
+    for j in 0..81u64 {
+        let y = (0.01575 - ((j % 8).to_f32() - 4.0).abs() * 0.00525).max(0.0)
+        for _ in 0..81u64 { values.push(y) }
+    }
+    let .Some(hills) = heightfield(vec3(-0.6, 0.0, -0.6), 0.015, 81, 81, values, Surface {}) else { assert false ; return }
+    let .Some(g) = gait(Vec3 {}, 0.0, 1.0 / 0.56, hills) else { assert false ; return }
+    for side in [g.left, g.right] {
+        for i in 0..241u32 {
+            let p = side.foot.point(vec3(0.0, 0.0, i.to_f32() * 0.001 - 0.12))
+            let .Some(h) = hills.sample(p.x, p.z) else { assert false ; return }
+            assert h.at.y - p.y <= 0.01 * g.leg_length()
+        }
+    }
+}

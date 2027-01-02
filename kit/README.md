@@ -34,6 +34,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `sense.blood` | Sight, hearing and memory of the last known place | `eyes.sees(at, yaw, kit.prey(hero.at), level)`, `noise.reaches(at, level)`, `memory.level()` |
 | `senses.blood` | What things say of themselves to `orc sense`: name, state, what one can do | `kit.Senses`, `kit.Sensed`, `kit.sensed("cellar door", at, high)`, `.is_now("closed")`, `.can("open", USE, 1.5)` |
 | `walk.blood` | Walking and jumping with forgiveness, riding on what moves | `hero.step(want, i.pressed(JUMP), i.holds(JUMP), level)` |
+| `gait.blood` | Two feet that stay put on hills, bent knees and the weight above | `kit.gait(at, yaw, height, hills)`, `g.step(point, pace, kneel, hills, [village])`, `g.left.foot`, `g.hips`, `g.chest`, `g.next_contact()` |
 | `stance.blood` | Crouch, crawl and squeeze through gaps | `kit.Posture`, `kit.Stance`, `kit.stance()`, `stance.fits`, `stance.fits_on`, `stance.step`, `stance.step_on`, `stance.eye_high()` |
 | `boat.blood` | Boats and rafts that float, drive, drift and slide along rocks | `kit.Boat`, `kit.boat(at, yaw, radius)`, `raft.length = 4.0`, `raft.step(throttle, steer, water_level, current, rocks)`, `raft.step_on(throttle, steer, water_level, current, rocks, hills)`, `raft.seen_at(p.between)`, `raft.seen_turn(p.between)` |
 | `vehicle.blood` | Driving on roads and hills | `kit.Vehicle`, `kit.VehicleHit`, `kit.vehicle(at, size)`, `car.step`, `car.step_on`, `car.body()`, `car.wheels()`, `car.seen_at`, `car.seen_turn` |
@@ -562,6 +563,25 @@ if g.friend.lost() { g.calls += 1 }                        // it can't come afte
 ```
 
 Give its walker a little more speed than the hero's (`steer.speed`), or it can't catch up. Its walker's `radius` and the one here have to be the same. It doesn't jump: before a gap, or an edge too high to walk over, it waits, and after `patience` steps, or further than `leash` metres away, `lost()` is true until it gets on again or the game puts its walker elsewhere. `stays = true` leaves it where it is. `beside` is how far from the hero it stands, `radius` and `high` are its size. For a large one, such as a horse, `beside` has to grow, or it stands in the view. It remembers the last 64 m of the hero's way: after `stays` and a longer walk round corners it is lost. At rest it stands still, and looks where the game turns it. On hills and meshes use `step_on`.
+
+## A walk for great bodies
+
+`Gait` takes one waypoint at a time on a `Heightfield` or `MeshCollider`. Start near the surface, within one leg of it. None means there isn't room for two feet, or the height isn't between 0.1 and 10,000 metres.
+
+```blood
+let avoid = [kit.NoStep { name: "mill", at: mill, radius: 12.0 }]
+let .Some(w) = kit.gait(start, 0.0, 120.0, hills, avoid) else { return }
+// Keep w. Once each step:
+w.step(gate, 1.0, false, hills, avoid)
+if w.left.landed { s.play(.Land, kit.How {}) }
+```
+
+- Give a place in the world, not a velocity. Only x and z count. `w.at()` is the last point reached along the path, not the swaying body. A sharp turn takes steps in place. On reaching the point or at pace 0 the walker completes its step and brings the other foot alongside. `kneel: true` stops and folds the legs; false stands up before walking again.
+- At pace 1 each stride covers a third of the height on the path. A 2 m walker takes 29 ticks; a 120 m walker takes 480 (8 seconds). Positive pace multiplies the cadence, limited to 0.1 through 2 and at least 16 ticks per step. `w.next_contact()` counts ticks left, including the shift of weight before lift. Zero on the tick of landing, none at rest. New orders apply to the next step.
+- `left` and `right` give `hip`, `knee`, `ankle` in world metres, `down`, `landed` (one tick) and `foot`: a `Pose` at the middle of the sole, with toes along local -z. A planted pose is never recomputed. The sole is 0.12 by 0.24 times `w.leg_length()`. `hips` and `chest` are world poses too. For `draw` mix the previous and current poses by `p.between`, taking the unchanged foot as it is.
+- Leave the ground under a stride still. The search favours level places, checks the sole every 1.5% of a leg on slopes up to 20 degrees and avoids the named circles in x and z. A steeper spike between probes can escape it. This plans landings, not a route around buildings. If no landing is in reach `w.blocked` is true; give another waypoint. Don't move a forbidden circle onto an already planned step.
+
+In the engine checkout see `kit/example/gait`: two walkers made of boxes cross the same hills, seen from in front and from the side.
 
 ## Changing posture
 
