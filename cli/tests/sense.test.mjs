@@ -596,6 +596,10 @@ test('what walks and says nothing of itself is one, and not a new one at every m
   const near = { name: 'guard', at: [1.3, 0, -5] }, two = again(new Map([['a', it(1.4, 60)], ['b', it(1.1, 60)]]), [near, t], 60, 120, all);
   assert.deepEqual([two.get(t), two.get(near)], ['a', 'b']);
   assert.equal(again(new Map([['a', it(1.4, 60)]]), [near, t], 60, 120, all).has(near), false);
+  // in a crowd each place is asked for once, however many are near it
+  const crowd = Array.from({ length: 300 }, (_, i) => [i % 20, 0, Math.floor(i / 20)]), asks = new Map();
+  again(new Map(crowd.map((at, i) => [i, { name: 'sheep', at, step: 60 }])), crowd.map(([x, y, z]) => ({ name: 'sheep', at: [x + 0.4, y, z + 0.4] })), 60, 180, (o) => { asks.set(o, (asks.get(o) ?? 0) + 1); return false; });
+  assert.ok(asks.size === 300 && [...asks.values()].every((n) => n === 1), `${asks.size} places, asked ${Math.max(...asks.values())} times`);
 });
 /** One in sight that says nothing of itself: [its number in `seen`, what is known of it]. */
 const mute = (s) => { const one = [...s.seen].find(([, o]) => !o.told && o.step === s.view.step && o.paint); assert.ok(one, 'nothing here says nothing of itself'); return one; };
