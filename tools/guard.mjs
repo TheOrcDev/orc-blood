@@ -529,13 +529,13 @@ function modelOf(b) {
     }
     // How the bones turn in a movement: four numbers a step, and together as long as 1. Only those, in
     // a piece that nobody else reads; how things move from place to place, grow and when they do so is read like everything else.
-    const used = new Map(), count = (n) => used.set(n, (used.get(n) ?? 0) + 1), turns = new Map(), foreign = new Set();
+    const used = new Map(), count = (n) => used.set(Number(n), (used.get(Number(n)) ?? 0) + 1), turns = new Map(), foreign = new Set();
     JSON.stringify(j, (k, x) => {
       if (['indices', 'input', 'output', 'inverseBindMatrices'].includes(k)) count(x);
       else if (k === 'attributes') Object.values(x ?? {}).forEach(count);
       else if (k === 'targets' && Array.isArray(x)) for (const shape of x) Object.values(shape ?? {}).forEach(count);
-      // What an extension means by a number, nobody knows here: it may be the number of these.
-      else if (k === 'extensions') JSON.stringify(x, (_, y) => { if (typeof y === 'number' || typeof y === 'string') foreign.add(Number(y)); return y; });
+      // What an extension or a remark means by a number, nobody knows here: it may be the number of these.
+      else if (k === 'extensions' || k === 'extras') JSON.stringify(x, (_, y) => { if (typeof y === 'number' || typeof y === 'string') foreign.add(Number(y)); return y; });
       return x;
     });
     try {
@@ -552,6 +552,8 @@ function modelOf(b) {
       if (!j.bufferViews.every((_, i) => { if (i === a.bufferView) return true; const v = viewOf(i); return v.to <= own.from || v.from >= own.to; })) continue;
       let ok = true;
       for (let i = p.from; ok && i < p.to; i += 16) { const v = [0, 4, 8, 12].map((k) => b.readFloatLE(i + k)); ok = v.every((x) => x === 0 || Math.abs(x) >= 1e-30) && Math.abs(Math.hypot(...v) - 1) < 0.01; }
+      // The shortest address fits into turns, and chance writes none there. So none may stand in them, nor reach into them from beside them.
+      if (/[A-Za-z0-9._%+-]@(?:[A-Za-z0-9-]{1,63}\.){1,8}[A-Za-z]{2}/.test(b.toString('latin1', Math.max(0, p.from - 600), p.to + 600))) continue;
       // Not the first and the last eight bytes: a short word may begin before them or end behind them.
       if (ok && p.to - p.from > 16) numbers.push([p.from + 8, p.to - 8]);
     } catch { /* read like everything else */ }
