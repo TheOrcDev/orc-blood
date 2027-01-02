@@ -393,6 +393,35 @@ fn part(uv: vec2f) -> vec4f {
 }
 "#
 
+pub const CARRIED_POOL_WGSL: str = r#"// A deck can carry a pool through level without losing the phase of its waves.
+struct Patch {
+  @builtin(position) at: vec4f,
+  @location(0) place: vec3f,
+  @location(1) uv: vec2f,
+  @location(2) @interpolate(flat) shape: vec3f,
+  @location(3) @interpolate(flat) color: vec4f,
+  @location(4) @interpolate(flat) flow: vec3f,
+  @location(5) @interpolate(flat) turn: vec4f,
+}
+fn pool_turn(t: vec4f, v: vec3f) -> vec3f {
+  return v + 2.0 * cross(t.xyz, cross(t.xyz, v) + t.w * v);
+}
+fn pool_corner(at: vec4f, size: vec4f, color: vec4f, flow: vec4f, uv: vec2f) -> Patch {
+  if (size.x < 0.0) {
+    let turn = vec4f(at.w, size.zw, flow.w);
+    let side = uv * abs(size.xy) * 0.5;
+    let place = at.xyz + pool_turn(turn, vec3f(side.x, 0.0, side.y));
+    return Patch(frame.matrix * vec4f(place, 1.0), place, uv, vec3f(abs(size.xy), select(0.0, 1.0, size.y < 0.0)), color, flow.xyz, turn);
+  }
+  let place = level_place(at.xyz, size, uv);
+  return Patch(frame.matrix * vec4f(place, 1.0), place, uv, vec3f(size.xy, at.w), color, flow.xyz, vec4f(0.0));
+}
+fn pool_coords(p: Patch) -> vec2f {
+  return select(p.place.xz + sun.eye.xz, p.uv * p.shape.xy * 0.5, any(p.turn != vec4f(0.0)));
+}
+fn pool_axis(p: Patch, v: vec3f) -> vec3f { return pool_turn(p.turn, v); }
+"#
+
 pub const CARRIED_WIND_WGSL: str = r#"// Only in a game with moving decks. Blue also holds the metal (or glass);
 // its place in surface.y holds the root's rhythm, two units away from zero.
 const CARRIED_WIND = 2.0;
@@ -1918,10 +1947,14 @@ fn threads(at: vec3f, layers: i32) -> f32 {
 fn with_nebula(sky: vec3f, way: vec3f, much: f32) -> vec3f {
   // it lies in a part of the sky and leaves the rest dark, or nothing would stand out before it
   let where_ = smoothstep(0.40, 0.68, billows(way * 1.15 + 50.0, 2));
+  // all that follows would be times nothing
+  if (where_ <= 0.0) { return sky * 0.6; }
   // bent only a little: more of it smears everything into streaks
   let bend = vec3f(billows(way * 2.3 + 3.0, 3), billows(way * 2.3 + 11.0, 3), billows(way * 2.3 + 23.0, 3)) - 0.5;
   let at = way * 3.0 + bend * 1.0;
   let gas = billows(at, 7);
+  // no cloud and no thread either, both begin above this
+  if (gas <= 0.40) { return sky * 0.6; }
   let veil = billows(way * 5.2 - bend * 0.8 + 31.0, 6);
   let cloud = pow(smoothstep(0.44, 0.84, gas), 1.7);
   let thread = threads(at * 2.1 + 13.0, 6) * smoothstep(0.40, 0.66, gas);
@@ -2288,46 +2321,25 @@ fn painted_over(light: vec3f, way: vec3f, fine: bool) -> vec3f {
 "#
 
 pub const POOL_WGSL: str = r#"// Bounded patches of liquid. The rim stays put while the surface moves past it.
-const ON_DECK = false;
-struct Patch {
-  @builtin(position) at: vec4f,
-  @location(0) place: vec3f,
-  @location(1) uv: vec2f,
-  @location(2) @interpolate(flat) shape: vec3f,
-  @location(3) @interpolate(flat) color: vec4f,
-  @location(4) @interpolate(flat) flow: vec3f,
-  @location(5) @interpolate(flat) turn: vec4f,
-}
-fn pool_turn(t: vec4f, v: vec3f) -> vec3f {
-  return v + 2.0 * cross(t.xyz, cross(t.xyz, v) + t.w * v);
+// pool_level or carried_pool supplies the axes and the vertex outputs.
+fn level_place(at: vec3f, size: vec4f, uv: vec2f) -> vec3f {
+  let side = uv * size.xy * 0.5;
+  return at + vec3f(dot(side, size.zw), 0.0, side.y * size.z - side.x * size.w);
 }
 
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) at: vec4f, @location(1) size: vec4f,
               @location(2) color: vec4f, @location(3) flow: vec4f) -> Patch {
   let uv = array<vec2f, 6>(vec2f(-1,-1), vec2f(1,-1), vec2f(-1,1), vec2f(-1,1), vec2f(1,-1), vec2f(1,1))[i];
-  if (ON_DECK && size.x < 0.0) {
-    let turn = vec4f(at.w, size.zw, flow.w);
-    let side = uv * abs(size.xy) * 0.5;
-    let place = at.xyz + pool_turn(turn, vec3f(side.x, 0.0, side.y));
-    return Patch(frame.matrix * vec4f(place, 1.0), place, uv, vec3f(abs(size.xy), select(0.0, 1.0, size.y < 0.0)), color, flow.xyz, turn);
-  }
-  let side = uv * size.xy * 0.5;
-  let place = at.xyz + vec3f(dot(side, size.zw), 0.0, side.y * size.z - side.x * size.w);
-  return Patch(frame.matrix * vec4f(place, 1.0), place, uv, vec3f(size.xy, at.w), color, flow.xyz, vec4f(0.0));
+  return pool_corner(at, size, color, flow, uv);
 }
 
 @fragment fn fs(p: Patch) -> @location(0) vec4f {
   let t = frame.more.w;
-  let tilted = ON_DECK && any(p.turn != vec4f(0.0));
-  let q = (select(p.place.xz + sun.eye.xz, p.uv * p.shape.xy * 0.5, tilted) - t * p.flow.xy) * 4.0;
+  let q = (pool_coords(p) - t * p.flow.xy) * 4.0;
   let bend = sin(q.yx * 0.78 + t * vec2f(0.9, -0.7)) + 0.42 * cos(q * 2.3 - t);
   let rolls = sin(q + bend * 1.7 + sin(q.yx * 2.9 + bend) * 0.42);
-  var normal = normalize(vec3f(rolls.x * p.flow.z * 0.32, 1.0, rolls.y * p.flow.z * 0.32));
-  var up = vec3f(0, 1, 0);
-  if (tilted) {
-    normal = pool_turn(p.turn, normal);
-    up = pool_turn(p.turn, up);
-  }
+  let normal = pool_axis(p, normalize(vec3f(rolls.x * p.flow.z * 0.32, 1.0, rolls.y * p.flow.z * 0.32)));
+  let up = pool_axis(p, vec3f(0, 1, 0));
   let shade = sun_shadow(p.place, up, p.at.xy) * cloud_shade(p.place);
   let day = sun.sun_light.rgb * shade;
   let edge = (1.0 - abs(p.uv)) * p.shape.xy;
@@ -2353,6 +2365,22 @@ fn pool_turn(t: vec4f, v: vec3f) -> vec3f {
   if (margin < 0.0) { discard; }
   return vec4f(in_haze(c, p.place), mix(0.86, 0.99, saturate(glow)));
 }
+"#
+
+pub const POOL_LEVEL_WGSL: str = r#"struct Patch {
+  @builtin(position) at: vec4f,
+  @location(0) place: vec3f,
+  @location(1) uv: vec2f,
+  @location(2) @interpolate(flat) shape: vec3f,
+  @location(3) @interpolate(flat) color: vec4f,
+  @location(4) @interpolate(flat) flow: vec3f,
+}
+fn pool_corner(at: vec4f, size: vec4f, color: vec4f, flow: vec4f, uv: vec2f) -> Patch {
+  let place = level_place(at.xyz, size, uv);
+  return Patch(frame.matrix * vec4f(place, 1.0), place, uv, vec3f(size.xy, at.w), color, flow.xyz);
+}
+fn pool_coords(p: Patch) -> vec2f { return p.place.xz + sun.eye.xz; }
+fn pool_axis(p: Patch, v: vec3f) -> vec3f { return v; }
 "#
 
 pub const REFRACT_WGSL: str = r#"@group(3) @binding(0) var backdrop: texture_2d<f32>;
@@ -3712,7 +3740,9 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32, flat_: ve
   given = mix(given, vec3f(dot(given, vec3f(0.33))), 0.42);
   given /= 1.0 + max(given.r, max(given.g, given.b)) / 0.34;
   glint /= 1.0 + max(glint.r, max(glint.g, glint.b)) / 2.5;
-  let lamps = s.albedo * (1.0 - s.metallic) * given * mix(1.0, s.occlusion, 0.7) + glint;
+  // no wall stands in the way of a lamp that doesn't cast. Seen nearly from its edge even rough stone shines, so without the last factor
+  // a dark hollow beside something that glows has white lines in it. What mirrors the sky goes dark there in the same way
+  let lamps = s.albedo * (1.0 - s.metallic) * given * mix(1.0, s.occlusion, 0.7) + glint * s.occlusion;
   // end: lamps
   return direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) + from_everywhere(s, view, place, shade, given) + lamps;
 }

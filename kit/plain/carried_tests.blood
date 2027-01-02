@@ -37,7 +37,8 @@ test "a tilted pool uses the same turn for its four corners and its box at the e
         board.pool(kit.Liquid { at: kit.Vec3 {}, size: kit.vec3(3.0, 0.0, 0.2), yaw: 0.2, round: true })
     }
     p.out.clear()
-    p.paint_pools(q, View.Camera(sight_of(q.camera.matrix(1.6), q.camera.at)))
+    p.paint_pools<Everything>(q, View.Camera(sight_of(q.camera.matrix(1.6), q.camera.at)))
+    assert times(p.out.bytes(), "fn pool_turn") == 1
     let data = of(read(p.out.bytes()), 3)
     assert data.len() == 1 && data[0][0] == POOLS && data[0][2] == 64
     let a = [std.f32.from_bits(data[0][i]) for i in 3u64..19u64]
@@ -48,7 +49,7 @@ test "a tilted pool uses the same turn for its four corners and its box at the e
     let level = kit.Picture.new()
     level.carried(kit.pose(deck.at, kit.Turn {})) { board => board.pool(kit.Liquid { at: kit.Vec3 {} }) }
     p.out.clear()
-    p.paint_pools(level, View.Lamp)
+    p.paint_pools<Everything>(level, View.Lamp)
     let flat = of(read(p.out.bytes()), 3)
     assert std.f32.from_bits(flat[0][7]) < 0.0 && std.f32.from_bits(flat[0][18]) == 1.0
 }

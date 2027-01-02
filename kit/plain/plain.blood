@@ -1094,7 +1094,7 @@ fn paint_game<G: kit.Game, O: Others>(mut p: Painter, mut others: O, picture: ki
         p.out.draw(3, 1, 0, 0)
         p.out.end_pass()
     }
-    if G.pools() && !picture.pools.is_empty() { p.paint_pools(picture, camera) }
+    if G.pools() && !picture.pools.is_empty() { p.paint_pools<G>(picture, camera) }
     if sign_quads > 0 { p.paint_signs(sign_quads) }
     if beams { p.paint_beams() }
     if G.refracts() && (!lenses.is_empty() || !picture.warps.is_empty()) {

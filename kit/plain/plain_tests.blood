@@ -1509,6 +1509,14 @@ test "stars fade smoothly over 0..0.25 in sky and mirror shaders while keeping e
     }
     assert p.wrong.is_empty()
 }
+/// Each early end stands at the edge below which the sums after it are zero. Who moves an edge moves its early end as well.
+test "a nebula is left out only where it would add nothing" {
+    assert HEAVENS_WGSL.contains("let where_ = smoothstep(0.40, 0.68, ") && HEAVENS_WGSL.contains("if (where_ <= 0.0) { return sky * 0.6; }")
+    assert HEAVENS_WGSL.contains("if (gas <= 0.40) { return sky * 0.6; }")
+    assert HEAVENS_WGSL.contains("smoothstep(0.44, 0.84, gas)") && HEAVENS_WGSL.contains("* smoothstep(0.40, 0.66, gas)")
+    // what is left without it is what the whole sum has there
+    assert HEAVENS_WGSL.contains("return sky * 0.6 + (tint * cloud * 0.75 + hot * thread * thread * 2.2 + hot * pow(cloud, 4.0) * 1.2) * dust * where_ * much;")
+}
 
 priv fn last_number(t: kit.Thing) -> f32 { let b = std.bytes.Bytes.new() ; assert thing_bytes(mut b, t, kit.Vec3 {}) ; float(b.view_of(), 19) }
 test "sway goes above the look, and a thing without it is what it was" {
@@ -1833,13 +1841,14 @@ test "pools take one draw for the nearest 64 and none when empty" {
     let p = ready([])
     let q = kit.Picture.new()
     p.out.clear()
-    p.paint_pools(q, View.Lamp)
+    p.paint_pools<Plain>(q, View.Lamp)
     assert p.out.bytes().is_empty() && !p.pool_room
     q.camera.at = kit.UP
     q.pool(kit.Liquid { at: kit.RIGHT })
     q.pool(kit.Liquid { at: kit.UP, size: kit.Vec3 {} })
     q.pool(kit.Liquid { at: kit.vec3(2.0, 4.0, 1.0), round: true, color: kit.rgb(0xFF0000), glow: 2.0, waves: 3.0, flow: kit.AHEAD })
-    p.paint_pools(q, View.Lamp)
+    p.paint_pools<Plain>(q, View.Lamp)
+    assert times(p.out.bytes(), "fn pool_turn") == 0
     let data = of(read(p.out.bytes()), 3)
     assert data.len() == 1 && data[0][0] == POOLS && data[0][2] == 128
     let a = [std.f32.from_bits(data[0][i]) for i in 3u64..35u64]
@@ -1848,7 +1857,7 @@ test "pools take one draw for the nearest 64 and none when empty" {
     assert p.wrong.is_empty()
     p.out.clear()
     for _ in 0..63u32 { q.pool(kit.Liquid { at: kit.UP }) }
-    p.paint_pools(q, View.Lamp)
+    p.paint_pools<Plain>(q, View.Lamp)
     let last = read(p.out.bytes())
     let draws = of(last, 17)
     assert draws.len() == 1 && draws[0][1] == 64 && p.wrong.is_empty()
@@ -1860,17 +1869,17 @@ test "pools take one draw for the nearest 64 and none when empty" {
     hidden.camera = kit.camera(kit.UP, kit.UP.plus(kit.AHEAD), 60.0)
     let view = View.Camera(sight_of(hidden.camera.matrix(1.5), hidden.camera.at))
     for _ in 0..64u32 { hidden.pool(kit.Liquid { at: kit.vec3(0.0, 0.0, 4.0) }) }
-    other.paint_pools(hidden, view)
+    other.paint_pools<Plain>(hidden, view)
     assert other.out.bytes().is_empty() && !other.pool_room
     hidden.pool(kit.Liquid { at: kit.vec3(0.0, 0.0, -10.0) })
-    other.paint_pools(hidden, view)
+    other.paint_pools<Plain>(hidden, view)
     let visible = of(read(other.out.bytes()), 17)
     assert visible.len() == 1 && visible[0][1] == 1 && other.wrong.is_empty()
     other.out.clear()
     let mixed = kit.Picture.new()
     mixed.pool(kit.Liquid { at: kit.UP, yaw: std.f32.NAN })
     mixed.pool(kit.Liquid { at: kit.RIGHT })
-    other.paint_pools(mixed, View.Lamp)
+    other.paint_pools<Plain>(mixed, View.Lamp)
     assert other.wrong.contains("Pool 0") && of(read(other.out.bytes()), 17)[0][1] == 1
 }
 
