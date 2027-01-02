@@ -71,7 +71,8 @@ impl kit.Game for Play {
         let t = g.t
         p.camera = kit.camera(kit.vec3(0.0, 2.2, 6.5), kit.vec3(0.0, 0.9, 0.0), 50.0)
         p.sun = kit.vec3(0.4, 0.8, 0.6)
-        // in 4 and 5 the light goes out, in 6 and 7 it stays; in 5 and 7 the sword on the table is taken away then
+        // in 4 and 5 the light goes out, in 6 and 7 it stays, in 8 and 9 one looks from far away; in 5, 7 and 9 the sword on the table is taken away then
+        if g.seed >= 8 && t > 100 { p.camera = kit.camera(kit.vec3(0.0, 4.0, 22.0), kit.vec3(0.0, 0.9, 0.0), 50.0) }
         if (g.seed == 4 || g.seed == 5) && t > 100 { p.sun_color = kit.rgb(0) ; p.sky = kit.rgb(0) ; p.horizon = kit.rgb(0) ; p.shade = 0.0 }
         p.add(kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.5, 0.0), size: kit.vec3(14.0, 1.0, 10.0), color: kit.rgb(0x9AA58C) })
         let sword = kit.Thing { shape: .Model(SWORD), at: kit.Vec3 {}, size: kit.vec3(0.7, 2.5, 0.7), turn: kit.turn_about(kit.vec3(1.0, 0.0, 0.0), kit.degrees(90.0)) }
@@ -106,7 +107,7 @@ impl kit.Game for Play {
             p.actor(g.ann)
             p.held(g.ann, "hand.R", sword)
             p.add(kit.Thing { shape: .Box, at: OTHER.minus(kit.vec3(0.0, 0.44, 0.0)), size: kit.vec3(1.0, 0.72, 0.5), color: kit.rgb(0x7A5A3C) })
-            if t < 110 || g.seed == 4 || g.seed == 6 { p.add(kit.Thing { at: OTHER, ..lying }) }
+            if t < 110 || g.seed % 2 == 0 { p.add(kit.Thing { at: OTHER, ..lying }) }
         }
         // a ring under Ann's feet and a mark over their head go with them
         {
@@ -180,9 +181,9 @@ test('on a lift that turns nobody holds the crate at their foot or the lantern u
   await seen(3, 30, 480, (step, g) => { many += /^(crate|lantern)$/.test(g.name); assert.equal(g.by, undefined, `${g.name} at ${step}`); });
   assert.ok(many > 30, `${many}`);
 });
-test('a sword that is taken away in the dark is told like one that still lies there, and in the light it is gone', async () => {
+test('a sword that is taken away in the dark or far off is told like one that still lies there, and in the light it is gone', async () => {
   const told = {};
-  for (const seed of [4, 5, 6, 7]) {
+  for (const seed of [4, 5, 6, 7, 8, 9]) {
     told[seed] = [];
     const s = await seen(seed, 30, 240, (step, g, s) => { if (told[seed].at(-1)?.[0] !== step) told[seed].push([step, [...s.seen.values()].filter((o) => o.name === 'sword' && !o.by).map((o) => o.step), (({ before, inSight, dim }) => ({ before, inSight, dim }))(gather(s)), s.view.groups.filter((t) => t.stands === 'dark').length]); });
     assert.ok(s.borne.has('sword'), `${seed}: the one in the hand was seen`);
@@ -193,6 +194,7 @@ test('a sword that is taken away in the dark is told like one that still lies th
   // also where a nearer sword is the one that `before` names
   const named = (seed) => told[seed].filter(([step]) => step >= 120).map((x) => x.slice(0, 3));
   assert.deepEqual(named(5), named(4));
+  assert.deepEqual(named(9), named(8));
   assert.ok(told[4].at(-1)[3] > told[5].at(-1)[3], 'it lies there in the dark, and is gone in the other');
   assert.ok(named(4).every(([, , { before }]) => before.some((b) => b.name === 'sword')), JSON.stringify(named(4)));
   assert.ok(places(4, 120).every((n) => n === 1), 'and the old place stays');
