@@ -523,7 +523,7 @@ if g.round.goal() is .Some(goal) {
 
 `wait: 60` waits one second at each stop. `back` turns around at the end instead of looping to the first, and waits once at each end. After a chase, `resume(from)` goes on with the nearest stop in a straight line.
 
-**A friend comes along:** a dog, a child to bring home, a second fighter. `kit.Companion` says which way it goes: beside the hero, never between the player's eye and them, and by the hero's own way round every corner. It needs no map:
+**A friend comes along:** a dog, a child to bring home, a second fighter. `kit.Companion` says which way it goes: beside the hero where there is room, out of the player's view of them, and by the hero's own way round every corner. It needs no map:
 
 ```blood
 // friend: kit.companion(), dog: kit.walker(g.hero.at.plus(kit.vec3(1.5, 0.0, 0.0))) in `start`
@@ -532,7 +532,7 @@ g.dog.step(go, false, false, g.level)
 if g.friend.lost() { g.calls += 1 }                        // it can't come after: the game decides
 ```
 
-Give its walker a little more speed than the hero's (`steer.speed`), or it can't catch up. It doesn't jump: before a gap, or an edge too high to walk over, it waits, and after `patience` steps, or further than `leash` metres away, `lost()` is true until it gets on again or the game puts its walker elsewhere. `stays = true` leaves it where it is. `beside` is how far from the hero it stands, `radius` and `high` are its size. At rest it stands still, and looks where the game turns it. On hills and meshes use `step_on`.
+Give its walker a little more speed than the hero's (`steer.speed`), or it can't catch up. Its walker's `radius` and the one here have to be the same. It doesn't jump: before a gap, or an edge too high to walk over, it waits, and after `patience` steps, or further than `leash` metres away, `lost()` is true until it gets on again or the game puts its walker elsewhere. `stays = true` leaves it where it is. `beside` is how far from the hero it stands, `radius` and `high` are its size. For a large one, such as a horse, `beside` has to grow, or it stands in the view. It remembers the last 64 m of the hero's way: after `stays` and a longer walk round corners it is lost. At rest it stands still, and looks where the game turns it. On hills and meshes use `step_on`.
 
 ## Changing posture
 
