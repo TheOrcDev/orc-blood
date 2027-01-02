@@ -500,6 +500,7 @@ export class Game {
         throw new GameError('orc_draw_stats.lights does not have the form of the contract', `It needs non-negative integers: ${fields.join(', ')}.`);
       }
     }
+    if (v.hint !== undefined && typeof v.hint !== 'string') throw new GameError('orc_draw_stats.hint does not have the form of the contract', 'It has to be a sentence.');
     if (v.things !== undefined) {
       const t = v.things;
       if (!t || typeof t !== 'object' || Array.isArray(t) || !['total', 'seen'].every((k) => Number.isInteger(t[k]) && t[k] >= 0)) {
@@ -651,8 +652,9 @@ export class Game {
   }
   // The shapes of models and decoded pictures wait among the commands for the next picture. Many large ones would outgrow the memory
   // a game can have, so whoever has a card (`flush`) takes them on the way, and whoever has none and looks at no picture lets them go (`drops`).
-  handOver() {
-    if (!(this.flush || this.drops) || this.waits() < WAITING) return;
+  // With a `least` of 1 they go whenever there are any.
+  handOver(least = WAITING) {
+    if (!(this.flush || this.drops) || this.waits() < least) return;
     const stream = this.drops ? null : this.taken();
     this.clear();
     if (stream) this.flush(stream);
