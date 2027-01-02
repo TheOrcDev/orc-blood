@@ -1,0 +1,12 @@
+seed 37
+hold north 4s
+expect shifts = 0
+hold north 2s
+expect shifts = 1
+hold north 4s
+expect state = playing
+expect north > 49
+expect north < 51
+expect air = 0
+expect grounded = true
+expect pending = 0

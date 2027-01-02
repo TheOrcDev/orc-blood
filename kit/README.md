@@ -27,6 +27,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `lift.blood` | A lift with floors, calls and doors | `let l = kit.lift(slab, [0.0, 4.0, 8.0]).doored(door)`, `l.call(2)`, `l.step_by([hero])`, `l.came`, `l.solids()`, `l.seen(p.between)`, `l.button(2, name, at, USE)`, `l.is_called(2)`, `l.goes()`, `l.floor_now()`, `l.save`, `l.load` |
 | `collider.blood` | Static triangles and editable heightfields | `kit.mesh_collider(mesh, stone)`, `cave.ray(r, most)`, `cave.first_ball(r, radius, most)` |
 | `land.blood` | Hills from a seed, made as you go | `kit.land(seed)`, `g.hills.step(g.hero.at, hill)`, `g.hero.step_on(want, jump, held, level, g.hills)`, `g.hills.draw(mut p)`. See **Land in tiles**. |
+| `horizon.blood`, `land_origin.blood` | A view to 8 km with a zero that follows you | `kit.horizon(seed)`, `let by = g.hills.step(g.hero.at, hill)`, `g.hero.rebase(by)`. See **Land to the horizon** for the picture, scenery and saved places. |
 | `harm.blood` | What has happened to a thing: burnt, wet, frozen | `harm: kit.Harm { burnt: 0.6, embers: 1.0 }` on a `kit.Thing`, see "Looks" |
 | `zone.blood` | Places that notice who comes and goes | `finish.look(0, hero.body()) == .Entered` |
 | `outline.blood` | Whether a point lies inside a shape with corners | `kit.in_outline((g.hero.at.x, g.hero.at.z), SWAMP)`. A swamp, or which country on a map. |
@@ -783,6 +784,47 @@ g.hero.step_on(want, pressed, held, g.level, g.hills)
 - For the picture, say `fn meshes_change() -> bool { true }` and `fn meshes(_level: u32) -> Vec<kit.Mesh> { kit.land_meshes() }`, then `g.hills.draw(mut p)` in every `draw`. With other shapes, append `kit.land_meshes()` and give the first reserved index as the second argument to `draw`. It reserves one empty shape per tile and kind of `Stuff`; only kinds present are drawn. The card gets new shapes when they change. Use `p.haze` to hide the end of the near ground.
 
 In the engine checkout, `node kit/example/build-land.mjs` makes **The post road** and plays a ten-minute walk.
+
+## Land to the horizon
+
+`kit.Horizon` takes the same `hill(seed, place)` as `kit.Land`. Use it for broad hills, not small steps: the finest points are 32 m apart. The middle five by five tiles are `Land`, with matching triangles for walking, driving and rays. The picture continues beyond them. `hills.ground()` borrows the collision ground; `hills.sample`, `ray`, `first_ball` and `step_on(..., hills)` work directly. Outside that square there is no collision.
+
+```blood
+// In start: for a full view from the first picture:
+let hills = kit.horizon(seed)
+let start = kit.vec3(10.0, 0.0, -250.0)
+for _ in 0..kit.HORIZON_TILES { start = start.plus(hills.step(start, hill)) }
+
+// In step, before moving. Keep both ends of every movement in the same space.
+let by = g.hills.step(g.hero.at, hill)
+if !g.hills.problem().is_empty() { return } // show the reason in draw
+g.hero.rebase(by)
+g.eye.rebase(by)
+for s in mut g.level { s.middle = s.middle.plus(by) }
+g.hero.step_on(want, pressed, held, g.level, g.hills)
+```
+
+`by` is zero or a translation by whole tiles of 1,024 m (`kit.HORIZON_TILE`). **Add** it to every local place, also the previous one for drawing between steps, the camera target, lights and sound sources. Don't change directions, speeds or places relative to another thing. `Walker`, `Vehicle`, `FirstPerson` and `Follow` have `rebase(by)` for this, including their previous places and remembered floors. A house can move its last and next poses by `by` and leave everyone inside in house metres.
+
+**For a long road:** `hills.origin()` gives `kit.LandOrigin { x, z }` in signed whole tiles. `origin.world(local)` gives `.Ok(kit.LandPosition { tile, metres })` or `.Err(why)`. `metres.x` and `.z` are from 0 up to but not including 1,024, also west and north of zero. Height stays as it was. Keep this address in saves. `origin.local(address)` does the reverse, subtracting whole tiles first. For a long jump start `kit.horizon(seed, address.tile)` at `address.metres`. Origins reach ±2⁴⁰ tiles, local inputs ±1,048,576 m in x and z. For the hills themselves use `place.col`, `place.row` or `let (x, z) = place.metres()` (`f64`); `place.at()` is only `f32`. Count progress along a known path in whole steps or `f64`; don't add a small speed to a large absolute `f32` place.
+
+**For the picture**, put these in `impl kit.Game`, then `g.hills.draw(mut p)` in `draw`. With other shapes, append `kit.horizon_meshes()` and pass its first index after `mut updates` and after `mut p`.
+
+```blood
+fn meshes(_level: u32) -> Vec<kit.Mesh> { kit.horizon_meshes() }
+fn meshes_change() -> bool { true }
+fn stream_meshes(g: Self, known: [u64], mut updates: Vec<kit.MeshUpdate>) {
+    g.hills.stream(known, mut updates)
+}
+```
+
+`stream_meshes` is for large changing shapes. It gets the versions actually on the card, by `.Own` index. The first draw needs all the shapes; later pictures need only those that changed, even if the game took several steps without drawing. A change of zero alone moves things but uploads no meshes. A request for words alone doesn't call it. A host using `kit.Run` calls `picture_with_meshes(between, known)` for drawing. `p.update_mesh` in `draw` still works as before.
+
+**Woods and villages:** instead of `step` use `hills.step_with(at, hill, grow)` throughout. `fn grow(seed: u64, corner: kit.LandPlace, floor: kit.TileSurface, stride: u64) -> kit.Mesh` makes one painted shape in local metres from that tile's least x and z. `floor.sample(x, z)` gives the point and normal on the actual visible face, also on a coarse border. Return `kit.Mesh.new()` for nothing. Keep scenery small: 8,192 corners and 8,192 triangles at most, no wind marks. It doesn't add collision. Keep decoration inside its tile; an overhang can outlive the neighbouring tile. Generate the same woods from the same seed and corner, with broader crowns and fewer trees for a larger `stride`.
+
+**Budget:** the square has 19 by 19 places. The middle seven by seven tiles keep every point, the next two rows take every second, and the last four every fourth. Every edge keeps all 33 points, including colours and normals. Coarser tiles use the corner colours without surface patterns. Use haze to soften the distant change (`p.haze = 3400.0` in the example). A step does at most one job: 1,225 calls to `hill`, at most 2,048 terrain triangles and one call to `grow`. Limit your own work in those functions. `pending()` counts jobs left and `ready()` means none left and no `problem()`. After the initial fill a crossing of one border takes 55 steps, two together at most 105. The extra row still covers 8 km, with 2 km at full detail, while that row comes in. Give it time to catch up before crossing a whole tile again. After teleporting wait for `ready()`.
+
+`node kit/example/build-horizon.mjs --measure` in the checkout builds **Willow river**, walks for an hour and times steps that make a tile. Add `--film` for the first ten seconds at dusk.
 
 ## Loose objects
 

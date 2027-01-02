@@ -99,7 +99,9 @@ pub fn Land.step(mut g: Land, at: Vec3, make: (u64, LandPlace) -> LandPoint) {
     }
 }
 
-priv fn make_land_tile(seed: u64, make: (u64, LandPlace) -> LandPoint, n: u64, spacing: f32, x: i64, z: i64) -> Result<LandTile, str> {
+// The horizon uses these very samples, including the row outside the edge.
+priv struct LandSamples { grid: Heightfield, surfaces: Vec<Surface>, points: Vec<LandPoint>, stuffs: Vec<Stuff> }
+priv fn land_samples(seed: u64, make: (u64, LandPlace) -> LandPoint, n: u64, spacing: f32, x: i64, z: i64) -> Result<LandSamples, str> {
     let (col, row) = (x * n.to_i64(), z * n.to_i64())
     let at = LandPlace { col, row, spacing }.at()
     // One extra sample on each side gives both tiles the same normal without asking a neighbour.
@@ -127,9 +129,27 @@ priv fn make_land_tile(seed: u64, make: (u64, LandPlace) -> LandPoint, n: u64, s
     let .Some(grid) = heightfield(at, spacing, n + 1, n + 1, heights, Surface {}) else {
         return .Err("kit.land cannot place tile ($x, $z) at ${say(at)}. Check the spacing and heights.")
     }
-    let patches: Vec<LandPatch> = []
-    for stuff in stuffs { patches.push(land_patch(grid, points, stuff)) }
-    .Ok(LandTile { x, z, grid, surfaces, patches })
+    .Ok(LandSamples { grid, surfaces, points, stuffs })
+}
+
+priv fn make_land_tile(seed: u64, make: (u64, LandPlace) -> LandPoint, n: u64, spacing: f32, x: i64, z: i64) -> Result<LandTile, str> {
+    match land_samples(seed, make, n, spacing, x, z) {
+        .Err(why) => .Err(why),
+        .Ok(s) => {
+            let patches: Vec<LandPatch> = []
+            for stuff in s.stuffs { patches.push(land_patch(s.grid, s.points, stuff)) }
+            .Ok(LandTile { x, z, grid: s.grid, surfaces: s.surfaces, patches })
+        }
+    }
+}
+
+priv fn land_corner(mut mesh: Mesh, grid: Heightfield, points: [LandPoint], a: u64, b: u64) -> u32 {
+    let stride = grid.cols + 2
+    let c = (b + 1) * stride + a + 1
+    let dx = points[c - 1].height - points[c + 1].height
+    let dz = points[c - stride].height - points[c + stride].height
+    let normal = vec3(dx, 2.0 * grid.cell, dz).unit()
+    mesh.painted(grid_point(grid, a, b), normal, points[c].color.light())
 }
 
 // A Thing has one Stuff. Share corners within each patch; never paint a cell twice.
@@ -143,12 +163,7 @@ priv fn land_patch(grid: Heightfield, points: [LandPoint], stuff: Stuff) -> Land
             let k = j * side + i
             for v in [k, k + side, k + side + 1, k + 1] {
                 if ids[v] != std.u32.MAX { continue }
-                let (a, b) = (v % side, v / side)
-                let c = (b + 1) * stride + a + 1
-                let dx = points[c - 1].height - points[c + 1].height
-                let dz = points[c - stride].height - points[c + stride].height
-                let normal = vec3(dx, 2.0 * grid.cell, dz).unit()
-                ids[v] = mesh.painted(grid_point(grid, a, b), normal, points[c].color.light())
+                ids[v] = land_corner(mut mesh, grid, points, v % side, v / side)
             }
             mesh.join(ids[k], ids[k + side], ids[k + side + 1])
             mesh.join(ids[k], ids[k + side + 1], ids[k + 1])

@@ -1,0 +1,101 @@
+/// Evening on the willow river. The walker below and the view 110 metres above it
+/// travel together at five metres a second. The first move of zero is in the film.
+namespace game
+
+const START: kit.Vec3 = kit.Vec3 { x: 158.0, z: -1000.0 }
+pub struct Play {
+    hills: kit.Horizon
+    walker: kit.Walker
+    before: kit.Vec3
+    shifts: u32 = 0
+    air: u32 = 0
+    yaw: f32 = 0.41
+    tilt: f32 = -0.245
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("Willow river").mouse(.Look).action("north", ["KeyW", "ArrowUp"]).action("south", ["KeyS", "ArrowDown"])
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { kit.horizon_meshes() }
+    fn meshes_change() -> bool { true }
+    fn stream_meshes(g: Self, known: [u64], mut updates: Vec<kit.MeshUpdate>) { g.hills.stream(known, mut updates) }
+    fn start(seed: u64, _level: u32) -> Self {
+        let hills = kit.horizon(seed)
+        for _ in 0..kit.HORIZON_TILES { let _ = hills.step_with(START, valley, dress) }
+        let before = if hills.sample(START.x, START.z) is .Some(h) { h.at } else { START }
+        let walker = kit.walker(before)
+        walker.steer.speed = 5.0
+        walker.step_on(kit.Vec3 {}, false, false, [], hills)
+        Play { hills, walker, before }
+    }
+    fn step(mut g: Self, input: kit.Input, mut sound: kit.Sound) {
+        let by = g.hills.step_with(g.walker.at, valley, dress)
+        if !g.hills.problem().is_empty() { return }
+        if by != (kit.Vec3 {}) { g.shifts += 1 }
+        // Both ends of the camera movement and the source of the wind must use this step's zero.
+        g.walker.rebase(by)
+        g.before = g.walker.at
+        g.walker.step_on(kit.AHEAD.times(input.axis(1, 0)), false, false, [], g.hills)
+        if !g.walker.on_ground() { g.air += 1 }
+        g.yaw -= input.now.look_x
+        g.tilt = (g.tilt + input.now.look_y).clamp(-1.3, 0.9)
+        sound.hold(.Wind, kit.How { loud: 0.24, at: .Some(g.walker.at.plus(kit.UP.times(110.0))) })
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        let eye = g.before.mix(g.walker.at, p.between).plus(kit.UP.times(110.0))
+        p.camera = kit.camera(eye, eye.plus(kit.way_of(g.yaw, g.tilt).times(100.0)), 51.0)
+        p.sun = kit.vec3(-0.245, 0.13, -1.0)
+        p.sun_color = kit.rgb(0xFFB16D)
+        p.sky = kit.rgb(0x475C97)
+        p.horizon = kit.rgb(0xC79DA6)
+        p.clouds = 0.43
+        p.haze = 3400.0
+        p.mist_level = 3.0
+        p.mist_high = 42.0
+        p.mist = 0.0035
+        p.shade = 0.69
+        p.exposure = 1.18
+        p.vivid = 0.51
+        p.sea = .Some(kit.Sea { color: kit.rgb(0x6F889D), level: 0.0, waves: 0.0, clear: 1.4, foam: 0.0 })
+        g.hills.draw(mut p)
+        if !g.hills.problem().is_empty() { p.words.text(.Middle, 0.0, 0.0, 3.0, kit.rgb(0xFFFFFF), g.hills.problem()) }
+    }
+    fn state(g: Self) -> kit.State { if g.hills.problem().is_empty() { .Playing } else { .Lost } }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.place("feet", g.walker.at)
+        n.number("north", START.z - g.walker.at.z - g.hills.origin().z.to_f32() * kit.HORIZON_TILE)
+        n.count("shifts", g.shifts.to_i64())
+        n.count("air", g.air.to_i64())
+        n.count("pending", g.hills.pending().to_i64())
+        n.flag("grounded", g.walker.on_ground())
+    }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
+
+fn river(z: f32, phase: f32) -> f32 {
+    62.0 * (z * 0.013 + phase).sin() + 22.0 * (z * 0.026 + 0.8).sin() + 36.0 * (z * 0.005 + 0.2).sin()
+}
+
+// Two steep mountain ranges bound the broad, farmed floor. Each bend cuts across
+// the older folds. Use global grid addresses, never the current camera's zero.
+fn valley(seed: u64, place: kit.LandPlace) -> kit.LandPoint {
+    let phase = (seed % 97).to_f32() * 0.17 - 6.29
+    let (mx, mz) = place.metres()
+    let (x, z) = (mx.to_f32(), mz.to_f32() - START.z)
+    let bank = (x - river(z, phase)).abs()
+    let low = 11.0 + 6.0 * (z * 0.012 + phase).cos() + 4.5 * (x * 0.026 + z * 0.009).sin()
+    let shoulder = x + 110.0 * (z * 0.004 - phase).sin()
+    let folds = 0.5 + 0.5 * (0.0082 * x + 0.005 * z + 0.9 * (z * 0.003).cos()).cos()
+    let end = 0.5 + 0.5 * (0.0032 * x - 0.0041 * z + phase).cos()
+    let crags = (0.019 * x + 0.012 * z).sin() * (z * 0.027 - 0.0052 * x).cos()
+    let foothills = kit.soft(135.0, 720.0, shoulder.abs()) * (46.0 + 114.0 * folds + 24.0 * crags)
+    let peaks = kit.soft(620.0, 2600.0, x.abs()) * (155.0 + 394.0 * end + 148.0 * folds + 60.0 * crags)
+    let height = -7.0 + kit.soft(14.0, 74.0, bank) * (7.0 + low + foothills + peaks)
+    let field = (x * 0.021 + z * 0.007).floor() * 15.7 + (z * 0.017 - x * 0.004).floor() * 5.7
+    let crop = kit.rgb(0x587246).mix(kit.rgb(0xD3AA5A), field.sin() * 0.5 + 0.5)
+    let wood = kit.rgb(0x224A43).mix(kit.rgb(0x6A8559), folds)
+    let color = crop.mix(wood, kit.soft(20.0, 74.0, height)).mix(kit.rgb(0x776C74), kit.soft(120.0, 370.0, height))
+    color = color.mix(kit.rgb(0xC9BCA8), kit.soft(460.0, 710.0, height)).mix(kit.rgb(0x81926D), kit.soft(58.0, 16.0, bank))
+    kit.LandPoint { height, color }
+}

@@ -1,0 +1,272 @@
+/// The same ground underfoot, with two cheaper rings beyond it. One job makes one tile.
+namespace kit
+
+// An extra row on each side buys time to fill the next one. After crossing a border
+// there are still two whole fine tiles and eight whole tiles of ground ahead.
+priv const VIEW_RADIUS: i64 = 9
+priv const VIEW_SIDE: i64 = 2 * VIEW_RADIUS + 1
+pub const HORIZON_TILES: u64 = 361
+priv const VIEW_CELLS: u64 = 32
+priv const VIEW_SLOTS: u64 = LAND_STUFFS + 1
+
+@derive(Copy, Eq)
+priv struct ViewJob { tile: LandOrigin, stride: u64 }
+priv struct ViewTile {
+    job: ViewJob
+    patches: Vec<LandPatch>
+    // Only a full-resolution tile can come underfoot.
+    floor: Option<LandTile>
+}
+pub struct Horizon {
+    priv near: Land
+    priv zero: LandOrigin
+    priv center: Option<LandOrigin> = .None
+    priv tiles: Vec<Option<ViewTile>>
+    priv jobs: Vec<ViewJob> = []
+    priv next: u64 = 0
+}
+
+pub fn horizon(seed: u64, zero: LandOrigin = LandOrigin {}) -> Horizon {
+    let near = land(seed, VIEW_CELLS.to_u32(), HORIZON_TILE / VIEW_CELLS.to_f32())
+    if !good_origin(zero) { near.wrong = "kit.horizon: keep the starting tile $zero within ±$LAST_TILE in x and z." }
+    Horizon { near, zero, tiles: Vec.filled(HORIZON_TILES, .None) }
+}
+pub fn Horizon.origin(g: Horizon) -> LandOrigin { g.zero }
+pub fn Horizon.problem(g: Horizon) -> view str from { g } { g.near.wrong }
+pub fn Horizon.ready(g: Horizon) -> bool { g.center.is_some() && g.next == g.jobs.len() && g.near.wrong.is_empty() }
+pub fn Horizon.pending(g: Horizon) -> u64 { if g.center.is_none() { HORIZON_TILES } else { g.jobs.len() - g.next } }
+/// The live collision square. As for Land, a ray sees only this part of the world.
+pub fn Horizon.ground(g: Horizon) -> view Land from { g } { g.near }
+pub fn Horizon.sample(g: Horizon, x: f32, z: f32) -> Option<Hit> { g.near.sample(x, z) }
+pub fn Horizon.ray(g: Horizon, r: Ray, most: f32) -> Option<Hit> { g.near.ray(r, most) }
+pub fn Horizon.first_ball(g: Horizon, r: Ray, radius: f32, most: f32) -> Option<Hit> { g.near.first_ball(r, radius, most) }
+impl Ground for Horizon {
+    fn material(g: Self, i: u64) -> Surface { g.near.material(i) }
+    fn face_up(g: Self, i: u64) -> f32 { g.near.face_up(i) }
+    fn trace(g: Self, mut q: GroundQuery) { g.near.trace(mut q) }
+}
+
+priv fn view_slot(tile: LandOrigin) -> u64 {
+    let n = VIEW_SIDE
+    (((tile.z % n + n) % n) * n + (tile.x % n + n) % n).to_u64()
+}
+priv fn rings_from(a: LandOrigin, b: LandOrigin) -> i64 {
+    std.num.max((a.x - b.x).abs(), (a.z - b.z).abs())
+}
+
+// Only copy collision data, never a mesh. A change of zero doesn't alter a single mesh byte.
+priv fn underfoot(mut near: Land, zero: LandOrigin, t: ViewTile) {
+    let .Some(f) = t.floor else { return }
+    let (x, z) = (t.job.tile.x - zero.x, t.job.tile.z - zero.z)
+    let grid = f.grid.clone()
+    grid.origin = offset_of(t.job.tile, zero)
+    near.tiles[land_slot(x, z)] = .Some(LandTile { x, z, grid, surfaces: f.surfaces.clone(), patches: [] })
+    near.count += 1
+}
+
+// A change of direction discards the old plan, not a usable tile. A coarser or finer
+// replacement occupies the same footprint and goes in only when complete.
+priv fn view_plan(mut g: Horizon, center: LandOrigin) {
+    g.center = .Some(center)
+    g.jobs.clear()
+    g.next = 0
+    g.near.left = center.x - g.zero.x - 2
+    g.near.back = center.z - g.zero.z - 2
+    for t in mut g.near.tiles { t = .None }
+    g.near.count = 0
+    for ring in 0..=VIEW_RADIUS {
+        let stride = if ring <= 3 { 1u64 } else if ring <= 5 { 2 } else { 4 }
+        for z in -ring..=ring {
+            for x in -ring..=ring {
+                if x.abs() != ring && z.abs() != ring { continue }
+                let tile = LandOrigin { x: center.x + x, z: center.z + z }
+                let slot = view_slot(tile)
+                let job = ViewJob { tile, stride }
+                if g.tiles[slot] is .Some(t) {
+                    if t.job == job {
+                        if ring <= 2 { underfoot(mut g.near, g.zero, t) }
+                        continue
+                    }
+                    if t.job.tile != tile { g.tiles[slot] = .None }
+                }
+                g.jobs.push(job)
+            }
+        }
+    }
+}
+
+/// Add the returned translation to current AND previous local places before moving.
+/// Speeds, directions and distances stay as they are.
+pub fn Horizon.step(mut g: Horizon, at: Vec3, make: (u64, LandPlace) -> LandPoint) -> Vec3 {
+    g.step_with(at, make, { _, _, _, _ => Mesh.new() })
+}
+
+/// As step, also growing scenery in the tile's own metres. The last argument is
+/// how many cells apart its visible points are (1, 2 or 4).
+pub fn Horizon.step_with(mut g: Horizon, at: Vec3, make: (u64, LandPlace) -> LandPoint,
+    grow: (u64, LandPlace, TileSurface, u64) -> Mesh) -> Vec3 {
+    if !g.near.wrong.is_empty() { return Vec3 {} }
+    if !local_range(at) {
+        g.near.wrong = "Horizon.step at ${say(at)}: use a finite local place within 1048576 m in x and z. For a long jump start at the destination tile."
+        return Vec3 {}
+    }
+    let tile = land_tile_at(at)
+    let old = g.zero
+    let center = LandOrigin { x: old.x + tile.x, z: old.z + tile.z }
+    if !good_origin(center) {
+        g.near.wrong = "Horizon.step: tile $center is beyond ±$LAST_TILE. Start closer to zero."
+        return Vec3 {}
+    }
+    // Wait a whole tile before shifting, so crossing back by a little does not shift again.
+    if at.x.abs() >= HORIZON_TILE { g.zero.x += (at.x / HORIZON_TILE).to_i64() }
+    if at.z.abs() >= HORIZON_TILE { g.zero.z += (at.z / HORIZON_TILE).to_i64() }
+    let by = offset_of(old, g.zero)
+    if old != g.zero || g.center != .Some(center) { view_plan(mut g, center) }
+    if g.next == g.jobs.len() { return by }
+    let job = g.jobs[g.next]
+    match view_tile(g.near.seed, job, make, grow) {
+        .Err(why) => { g.near.wrong = "Horizon tile ${job.tile}: $why" },
+        .Ok(t) => {
+            if rings_from(job.tile, center) <= 2 { underfoot(mut g.near, g.zero, t) }
+            g.tiles[view_slot(job.tile)] = .Some(t)
+            g.next += 1
+        }
+    }
+    by
+}
+
+priv fn view_tile(seed: u64, job: ViewJob, make: (u64, LandPlace) -> LandPoint,
+    grow: (u64, LandPlace, TileSurface, u64) -> Mesh) -> Result<ViewTile, str> {
+    let spacing = HORIZON_TILE / VIEW_CELLS.to_f32()
+    let corner = LandPlace { col: job.tile.x * VIEW_CELLS.to_i64(), row: job.tile.z * VIEW_CELLS.to_i64(), spacing }
+    // The recipe gets a world address. Heights, shapes and decorations all start at the same local corner.
+    let samples = land_samples(seed, { key, place =>
+        make(key, LandPlace { col: corner.col + place.col, row: corner.row + place.row, spacing })
+    }, VIEW_CELLS, spacing, 0, 0)
+    let s = match samples { .Err(why) => { return .Err(why) }, .Ok(v) => v }
+    let patches: Vec<LandPatch> = []
+    let starts: Vec<u64> = []
+    let coarse = if job.stride > 1 { coarse_land(s, job.stride, mut starts) } else { Mesh.new() }
+    if job.stride == 1 {
+        for stuff in s.stuffs { patches.push(land_patch(s.grid, s.points, stuff)) }
+    }
+    let surface = TileSurface { grid: s.grid, stride: job.stride, coarse, starts }
+    let trees = grow(seed, corner, surface, job.stride)
+    if trees.corners.len() > 8192 || trees.indices.len() > 24576 {
+        return .Err("Use at most 8192 corners and 8192 triangles of scenery per tile.")
+    }
+    if !trees.winds.is_empty() || (!trees.paints.is_empty() && trees.paints.len() != trees.corners.len()) {
+        return .Err("Use one colour per scenery corner or none. Keep moving plants outside the fixed scenery.")
+    }
+    let why = odd_mesh(trees)
+    if !why.is_empty() { return .Err("The scenery $why") }
+    if job.stride > 1 {
+        let version = land_version(surface.coarse)
+        patches.push(LandPatch { stuff: .Plain, mesh: surface.coarse, version })
+    }
+    if !trees.indices.is_empty() {
+        let version = land_version(trees)
+        patches.push(LandPatch { stuff: .Plain, mesh: trees, version })
+    }
+    let floor: Option<LandTile> = if job.stride == 1 {
+        .Some(LandTile { x: 0, z: 0, grid: surface.grid, surfaces: s.surfaces, patches: [] })
+    } else { .None }
+    .Ok(ViewTile { job, patches, floor })
+}
+
+/// The actual triangles beneath a tree, including the fans on a coarse border.
+pub struct TileSurface {
+    priv grid: Heightfield
+    priv stride: u64
+    priv coarse: Mesh
+    priv starts: Vec<u64>
+}
+/// In the tile's own metres. A tree on the steep side of a ridge must not float
+/// at the original fine height when the coarse mesh is lower.
+pub fn TileSurface.sample(s: TileSurface, x: f32, z: f32) -> Option<Hit> {
+    if s.stride == 1 { return s.grid.sample(x, z) }
+    if !(x >= 0.0 && x <= HORIZON_TILE && z >= 0.0 && z <= HORIZON_TILE) { return .None }
+    let width = s.grid.cell * s.stride.to_f32()
+    let n = VIEW_CELLS / s.stride
+    let k = cell_of(z / width, n + 1) * n + cell_of(x / width, n + 1)
+    let p = vec3(x, 0.0, z)
+    for i in s.starts[k]..s.starts[k + 1] {
+        let a = vertex(s.coarse, i * 3)
+        let b = vertex(s.coarse, i * 3 + 1)
+        let c = vertex(s.coarse, i * 3 + 2)
+        if b.minus(a).cross(p.minus(a)).y < 0.0 || c.minus(b).cross(p.minus(b)).y < 0.0 || a.minus(c).cross(p.minus(c)).y < 0.0 { continue }
+        let normal = b.minus(a).cross(c.minus(a)).unit()
+        let y = a.y - ((x - a.x) * normal.x + (z - a.z) * normal.z) / normal.y
+        return .Some(Hit { at: vec3(x, y, z), normal, far: 0.0, which: i })
+    }
+    .None
+}
+
+// On a boundary the fine edge stays, even if both neighbours are coarse. Fan the
+// outer cells into it. No skirts, overlap, neighbour queries or T junctions.
+priv fn coarse_land(s: LandSamples, stride: u64, mut starts: Vec<u64>) -> Mesh {
+    let m = Mesh.new()
+    let n = VIEW_CELLS
+    let side = n + 1
+    let ids = Vec.filled(side * side, std.u32.MAX)
+    for j in 0..=n {
+        for i in 0..=n {
+            if i == 0 || j == 0 || i == n || j == n || (i % stride == 0 && j % stride == 0) {
+                ids[j * side + i] = land_corner(mut m, s.grid, s.points, i, j)
+            }
+        }
+    }
+    let across = n / stride
+    for j in 0..across {
+        for i in 0..across {
+            starts.push(m.triangles())
+            let k = (j * side + i) * stride
+            let (b, d) = (k + stride * side, k + stride)
+            let c = b + stride
+            if i > 0 && j > 0 && i + 1 < across && j + 1 < across {
+                m.join(ids[k], ids[b], ids[c])
+                m.join(ids[k], ids[c], ids[d])
+                continue
+            }
+            let middle = land_corner(mut m, s.grid, s.points, i * stride + stride / 2, j * stride + stride / 2)
+            for (a, end, step, split) in [(k, b, side, i == 0), (b, c, 1u64, j + 1 == across), (d, c, side, i + 1 == across), (k, d, 1u64, j == 0)] {
+                let hop = if split { step } else { end - a }
+                let from = a
+                while from < end {
+                    if a == d || end == d { m.join(middle, ids[from + hop], ids[from]) }
+                    else { m.join(middle, ids[from], ids[from + hop]) }
+                    from += hop
+                }
+            }
+        }
+    }
+    starts.push(m.triangles())
+    m
+}
+
+pub fn horizon_meshes() -> Vec<Mesh> { Vec.filled(HORIZON_TILES * VIEW_SLOTS, Mesh.new()) }
+priv fn view_index(slot: u64, patch: u64, first: u32) -> u32 {
+    std.num.min(first.to_u64() + slot * VIEW_SLOTS + patch, std.u32.MAX.to_u64()).to_u32()
+}
+/// In Game.stream_meshes: submit only what the painter doesn't have. Steps and pictures needn't alternate.
+pub fn Horizon.stream(g: Horizon, known: [u64], mut updates: Vec<MeshUpdate>, first: u32 = 0) {
+    for i in 0..g.tiles.len() {
+        let .Some(t) = g.tiles[i] else { continue }
+        for j in 0..t.patches.len() {
+            let patch = t.patches[j]
+            let index = view_index(i, j, first)
+            if index.to_u64() < known.len() && patch.version != 0 && known[index] == patch.version { continue }
+            updates.push(MeshUpdate { index, version: patch.version, mesh: patch.mesh.clone() })
+        }
+    }
+}
+/// In draw. `first` must be the same as in stream.
+pub fn Horizon.draw(g: Horizon, mut p: Picture, first: u32 = 0) {
+    for i in 0..g.tiles.len() {
+        let .Some(t) = g.tiles[i] else { continue }
+        let at = offset_of(t.job.tile, g.zero)
+        for j in 0..t.patches.len() {
+            p.add(Thing { shape: .Own(view_index(i, j, first)), at, stuff: t.patches[j].stuff, rough: 1.0, casts: t.job.stride == 1 })
+        }
+    }
+}

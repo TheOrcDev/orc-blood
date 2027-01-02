@@ -121,13 +121,15 @@ Games have baked and formula-built models, animated figures (foot-matched stride
 
 For sound, the kit builds tones by numbers, live procedural recipes (`.recipe`) and tempo-synced music (`kit.tempo`), mixes channels with dialogue ducking, and plays `.wav` or `.mp3` files; both starters have sounds and music, and M mutes them. Games can save locally (two checksummed copies with multi-tab protection), copy progress as a `#` share link (`.save_link()`) that goes to no server, and recover automatically after a lost GPU or crash when published. On the live page, Controls lets the player rebind keys and standard gamepads and adjust text or reduced motion. On phones, `.touch()` and `.thumbs([JUMP, FIRE])` add single-finger or stick-and-button controls with notch and home-bar safe areas; the stick and a button were tried on one real phone, while look-touch, safe areas and silent-switch audio were not. `orc help` says more about each command.
 
+For long journeys [the land](kit/README.md#land-to-the-horizon) comes from a seed. `kit.Horizon` keeps detailed hills nearby, coarser ones out to 8 km and a zero that moves along. [Willow river](kit/example/horizon/README.md) has an hour's walk and a view from 110 m above it.
+
 ## What doesn't, yet
 - **No native desktop runner ships in `orc` yet.** The engine core and game code are pure Blood and not tied to the browser, so a native runner is meant to read the same [`cli/CONTRACT.md`](cli/CONTRACT.md) stream without changing game code, but today `orc` ships only the WebGPU browser runner (`cli/web/`) and headless software rendering (`orc see`).
 - **One-sentence games still take iteration to look and play well.** An agent made Lamplight from nothing but the landing page and mended it after looking at its own pictures. Another made The Hedge Warden from one prompt; then we had its graphics rebuilt. Bound in Blood, Goldenwood and The Phial Line were made by teams of agents with OrcDev.
 - **Speed is barely measured across hardware.** Our tests draw in software and say nothing about frame rate on a real graphics card. Real-GPU runs so far are from a few machines (including an Apple M4); weaker chips, dense scenes and Safari are not measured. `orc speed` and `orc speed --prices` tell you about yours.
 - **Platform and phone coverage is thin.** We have tried it on one Mac (Apple M4, macOS 26) and one Windows 11 PC (where `orc doctor`, the tests and starters run in software, and Slipstream ran smoothly in Brave without speed numbers). The Windows trial was with version 0.1.1; what came after it, and Windows 10, we have not tried. Firefox is untried in a real game; on phones, only the `.thumbs` stick and a button have run on a real device, and silent-switch audio has not been tried on a real iPhone.
 - **A program can measure sounds, but whether they are beautiful takes ears.**
-- There is no endless landscape. Boxes fall and stack (`kit.heap`), but hinges or ropes don't join them, and only some hundred move at once.
+- Boxes fall and stack (`kit.heap`), but hinges or ropes don't join them, and only some hundred move at once.
 - Everything may still change, and Blood itself is young.
 
 ## Where to read on
