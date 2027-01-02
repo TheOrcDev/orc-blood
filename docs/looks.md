@@ -57,6 +57,7 @@ You know a look by another name? Find its row: `orc help puddles` prints it. It 
 | particle, spark, ember, smoke, dust, fire, flame, explosion | `p.burst(..)`, `p.stream(..)`, `p.motes(..)` | `engine/kit/README.md`, "Sparks, smoke, dust, trails" |
 | lit smoke, smoke lit by fire, glowing smoke, volumetric smoke | `.Smoke` near a `p.lamp(..)`, in a game that says `fn lit_smoke() -> bool { true }` | `engine/kit/README.md`, "Smoke that takes light" |
 | depth of field, DOF, bokeh, blurred background, out of focus | `p.sharp_at = 0.46`, metres to what is held in the hand, and the room behind it goes soft, in a game that says `fn depth_of_field() -> bool { true }` | `engine/kit/README.md`, "Looking at a thing in the hand" |
+| 2d, 2d game, flat game, side view, side-scroller, platformer, top down, top-down, sprite, sprites, sprite sheet, spritesheet | `fn flat() -> bool { true }` and the pictures in `fn sheets()` with `kit.sheet(..)`; then `p.flat.camera = kit.FlatCamera { at, high: 9.0 }` and `p.flat.add(kit.FlatSprite { .. })`, and no 3D things at all | `engine/kit/README.md`, "Flat games" |
 | motion blur, lens flare, film grain, chromatic aberration, ray tracing | not here | |
 | realistic, realism, better graphics, better lighting, AAA, flat, finished | no switch, and no single effect does it: first real shapes and surfaces on the few things that fill the picture, then light and air, and mind how many triangles that takes | `engine/docs/looks.md`, from the top |
 
