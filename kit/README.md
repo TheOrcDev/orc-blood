@@ -42,6 +42,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
 | `surround.blood` | Several round one: so many go at a time, the others wait all round with room between them | `pack: kit.surround(1)`, `g.pack.step(g.hero.at, places, able)`, `g.pack.goes(k)`, `g.pack.turn_steps(k)`, `g.pack.place(k)`, `g.pack.done(k)`, `g.pack.leave(k)` |
 | `patrol.blood` | A guard that walks a list of stops and waits at each | `kit.patrol([gate, well], 60)`, `g.round.goal()`, `g.round.step(there)`, `g.ways.lead_to(goal)`, `g.ways.far(at).is_none()` then `g.round.skip()`, `g.round.resume(from)` |
+| `unseen.blood` | Places that no screen shows, so that nobody pops up | `let view = kit.unseen(g.eye.seen(1.0))`, `view.hides(at, level)`, `view.hides_on(at, level, hills)`, `view.place(from, yaw, 12.0, 40.0, level, wants)`, `view.place_on(from, yaw, 12.0, 40.0, level, hills, wants)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
 | `wall_run.blood` | Running along a wall. The jump off it is `kit.wall_jump` | `kit.wall_run()`, `run.step(mut hero, want, level)` after `hero.step` and before the step of the wall jump, `run.began`, `run.side`, `run.active()`, `run.along()`, `run.share()`, `run.lean(camera, p.between, p.calm)` |
 | `flight.blood` | Bursts in the air, a jet with fuel, a parachute, a wingsuit and a drone | `kit.BoostPack`, `kit.boost_pack(2)`, `boost.step(mut hero, i.pressed(JUMP), want)`, `boost.charges`, `kit.Jetpack`, `kit.jetpack(3.5)`, `pack.step(mut hero, i.holds(BOOST), want)`, `pack.thrusting`, `pack.fuel.share()`, `kit.Glider`, `kit.parachute()`, `kit.wingsuit()`, `wings.step(mut hero, steer, pull, wind, level)`, `wings.step_on`, `wings.seen_turn(between)`, `kit.Drone`, `kit.drone(at)`, `eye.step(right, ahead, rise, look_x, look_y, level)`, `eye.step_on`, `eye.camera(between, 60.0)`, `eye.out_of_range` |
@@ -523,6 +524,18 @@ if g.round.goal() is .Some(goal) {
 ```
 
 `wait: 60` waits one second at each stop. `back` turns around at the end instead of looping to the first, and waits once at each end. After a chase, `resume(from)` goes on with the nearest stop in a straight line.
+
+**Somebody comes or goes, and nobody sees it:** who appears in the open looks like a mistake. In the game's `step`, after the camera's own, `kit.Unseen` says whether a place shows, and finds one that doesn't:
+
+```blood
+let (was, view) = (kit.unseen(g.eye.seen(0.0)), kit.unseen(g.eye.seen(1.0)))    // for somebody 1.8 m high. A bear: kit.unseen(g.eye.seen(1.0), 2.4, 0.9)
+if was.hides(g.deer.at, g.level) && view.hides(g.deer.at, g.level) { g.deer_here = false }
+let ways = g.ways                                          // after lead_to(g.hero.at)
+let come = view.place(g.hero.at, g.eye.yaw + std.f32.PI, 12.0, 40.0, g.level, { (at: kit.Vec3) -> bool => ways.far(at).is_some() })
+if come is .Some(at) { if was.hides(at, g.level) { g.pack.push(kit.walker(at)) } }
+```
+
+It asks for the camera before this step and the one after it, for the pictures between two steps are drawn from between them: with one alone somebody can pop up while the player turns fast. It counts every shape of screen at once, for the rules never learn which one the player has. Solids hide somebody too, but only if nothing of them shows: leave windows and fences out of the list. Where two solids hide somebody together, a gap of up to 4 cm between them may go unnoticed, for somebody over 2.5 m high up to a sixty-fourth of that. Hills and meshes of triangles are looked at every 20 cm, so a slit in a mesh can go unnoticed up to there. `place` looks along the yaw first and then further round to both sides, from 12 to 40 metres away here. It gives a place on the ground with room to stand. What a walker of that size can't walk up is no ground: no crate, no table, no roof, and no platform that only a jump leads to. The last part is the game's own word: here, whether one can walk from there. In the open with a camera high above there may be none, so ask again some steps later and not in every step. With hills use `hides_on` and `place_on`. Leave somebody time to walk in: who comes from just beside the picture is there at once. To find nothing takes long, with 300 solids in reach up to a few milliseconds: then ask again half a second later, not in every step. So does somebody behind a wall of many small blocks, 0.3 milliseconds for blocks of a metre and 5 for blocks of 25 cm. Give it one large solid for the whole wall.
 
 **One at a time, and the others wait round them:** when all of a crowd strike at once the player can't answer, and those in front hide the rest. `kit.Surround` says whose turn it is and where the others stand. It moves nobody:
 

@@ -30,6 +30,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.WallRun` lets a walker run along a wall: `run.step(mut hero, want, level)` after the hero's step and before that of `kit.WallJump`, which jumps off it. `run.lean(camera, p.between, p.calm)` tips the picture a little.
 - `Prop.float_in` lets a loose thing float, drift with a stream or sink. `let under = barrel.float_in([g.lake], 0.5)` before `barrel.step(g.level)`. 0.5 is wood that lies half under, above 1 it sinks.
 - A figure can lose a part: `g.orc.sever(mut g.h, "shoulder.R", middle, size, fly)` takes off everything on that joint and lets it fall into the heap, `p.limb(arm, g.h)` draws it there in a game that says `fn severs() -> bool { true }`, and `a.lose(joint)` only takes it away. Any file with a skeleton will do.
+- `kit.Unseen` finds a place that no screen shows, so that animals, people or foes come and go without popping up. `let view = kit.unseen(g.eye.seen(1.0))` in `step`, then `view.hides(at, level)` and `view.place(from, yaw, 12.0, 40.0, level, wants)`. For a camera that turns fast ask the one of `g.eye.seen(0.0)` as well. Behind a wall counts as well, and with `hides_on` and `place_on` behind a hill.
 - `kit.Surround` lets so many of a crowd go at somebody at a time, while the others wait all round with room between them. `kit.surround(1)`, then `g.pack.step(g.hero.at, places, able)`, `g.pack.place(k)` to walk to, `g.pack.goes(k)` and `g.pack.done(k)`. It moves nobody by itself.
 
 ### Mended
@@ -55,6 +56,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `kit.HingeDoor`: a save from before with a `lock_hp` below 0 loads, and the lock is 0. Before, the whole door stood as in `start`.
 - `kit.Cues`: `advance` of a loop by a huge number of steps comes to an end. When more than a million marks would come out of one call, it fires those of the first rounds, leaves out whole rounds after them, and then stands where it should. Before, a game could stand still.
 - `kit.SkillTree`: an old save is never thrown away because of an `excludes` that was added later: who has both keeps both, ranks and points. Before, `load` refused a save with two nodes that name each other, and one with a node that names itself.
+- A game opens much sooner, above all on a first visit. The page has the browser make the pipelines that a game begins with side by side, while its files come, and not one after the other in the first picture. On a computer that was busy with other work, a game with every effect showed its first picture after 17 s instead of 58 s, and the arena starter after 7 s instead of 16 s; opened again, after 8 s instead of 30 s, and 4 s instead of 7 s. The browser needs more memory for it as long as it lasts, so on an older phone no more than four are made at once. If the graphics card is lost or runs out of memory before the first picture, the page begins again and makes them one after the other. A game that is already online gets this with its next `orc publish`.
 
 ## 0.13.1 (2027-01-02)
 
