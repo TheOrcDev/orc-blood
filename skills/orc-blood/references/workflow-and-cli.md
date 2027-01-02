@@ -6,7 +6,7 @@ Every command prints concise text by default or JSON with `--json`. Exit codes: 
 
 ## Making a starter your own
 
-`orc new my-game --from space` (or `--from arena`) copies a complete working game with models and passing plays. Before changing its rules into another game:
+`orc new my-game --from space` (or `--from arena`, `--from talk`) copies a complete working game with models and passing plays. Before changing its rules into another game:
 
 1. Forget and remove starter plays: `orc play --forget plays/*.play`, then delete those `.play` files. Never edit `plays/kept.json` by hand — a deleted play still listed there fails `orc check`.
 2. Keep `game/web.blood` and `game/package.blood`. Replace the other `game/*.blood` files a bit at a time while keeping `orc check --quick` green.

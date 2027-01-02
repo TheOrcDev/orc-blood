@@ -811,18 +811,19 @@ export async function act(s, text) {
   } else {
     const [verb, ...rest] = text.split(' '), name = rest.join(' ');
     if (!name) throw new Undone(`it isn't known what "${text}" means`, 'An order is a line of a play, or: look round, face NAME, go NAME, go X,Z, or what one can do with a thing, such as: open cellar door');
-    looks();
-    const t = target(name), now = () => s.told().find((x) => x.name === name), can = () => now()?.can.find((c) => c.verb === verb), first = can();
+    // where nobody turns with the mouse, what is in reach can be done all the same: only the way there can't be found by name
+    const turns = s.g.about.mouse === 'look', t = target(name), now = () => s.told().find((x) => x.name === name), can = () => now()?.can.find((c) => c.verb === verb), first = can();
     if (!first) throw new Undone(`one can't "${verb}" the ${name} now`, t.told ? `One can: ${t.told.can.map((c) => c.verb).join(', ') || 'nothing'}. It is ${t.told.state || 'as it was'}.` : 'It says nothing of what one can do with it. The game can: fn senses in game.blood, see engine/kit/README.md.');
     // of two verbs on one key the first that can be done counts (kit/focus.blood)
     const before = () => { const x = now(), cans = x?.can ?? [], mine = cans.findIndex((c) => c.verb === verb); return cans.slice(0, Math.max(0, mine)).find((c) => c.action === cans[mine].action && !c.lacks && (c.near ?? reaches({ ...s.me(), at: stand() }, x, c))); };
     if (first.lacks) throw new Undone(`one can't "${verb}" the ${name} now: it needs ${first.lacks}`, 'See to that first.');
     // Before one looks at it, `near` is false for that alone. So the way goes by measure, and the game is asked after the turn.
     const there = () => { const x = now(), c = can(); return !!c && (c.near === true || reaches({ ...s.me(), at: stand() }, x, c)); };
+    if (!turns && !there()) looks();
     // the second time nearer: the game may measure in another way
     for (const part of [0.85, 0.5]) if (!there() && !out.missed) out.missed = await go(t, first.reach * part);
     // First to where it was seen. Where it went since is known only when it is in sight there.
-    if (!out.missed) { await face(t); fresh.push(...(await s.look()).fresh); const x = now(); if (x && inView(s).has(name)) await face({ ...t, at: x.at, told: x }); }
+    if (turns && !out.missed) { await face(t); fresh.push(...(await s.look()).fresh); const x = now(); if (x && inView(s).has(name)) await face({ ...t, at: x.at, told: x }); }
     if (!out.missed && !there()) { const x = now(), up = x ? bearing(s.me(), inView(s).has(name) ? x.at : t.at).up : 0; out.missed = `it is out of reach${up > 1 ? `, ${r1(up)} m up` : up < -1 ? `, ${r1(-up)} m down` : ''}`; }
     const other = s.told().find((x) => x.meant && x.name !== name), sooner = before();
     if (!out.missed && sooner) out.missed = `the same key would "${sooner.verb}" the ${name} instead, so it wasn't pressed`;
