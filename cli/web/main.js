@@ -26,6 +26,8 @@ let guest = null;
 let running = true, workers = [], sound = null, maker = null;
 /** Whether a file or the graphics card failed this game since it last began: then what it stops on may not be its save's fault. */
 let beside = false;
+/** Pipelines that are made side by side take the browser more room. A card that goes before the first step, or has no room for the first picture, may have had too little for that: from then on they are made one after the other. */
+let oneByOne = false;
 // A page that holds the whole game in one file (orc publish --one-file) hands out its files and workers itself.
 const { get, worker } = globalThis.orcInside ?? { get: (name) => fetch(name), worker: (name) => new Worker(`${name}.js`, { type: 'module' }) };
 
@@ -576,6 +578,7 @@ function live(o, cover, again = false) {
     performance.mark('orc-fell', { detail: `${screen.title}\n${screen.text}` });      // orc publish finds it here, though the game goes on
     cover.end();
     end();
+    if (!game.steps) oneByOne = true;
     rise(ref.level, screen).catch((e) => { note(plain(e)); stop(screen.title, screen.text, screen.link); });
   };
   const wrong = (e) => {
@@ -686,11 +689,15 @@ function live(o, cover, again = false) {
     return [width, height];
   };
   let calm = false;
-  const paint = (between) => {
+  /** The commands for a picture, and the canvas as large as they are for. */
+  const write = (between) => {
     if (settings.calm !== calm) game.calm(calm = settings.calm);
     const [width, height] = fit(), stream = game.draw(width, height, between);
     if (!game.lacks() && (canvas.width !== width || canvas.height !== height)) { canvas.width = width; canvas.height = height; }
-    const drawn = host.run(stream);
+    return stream;
+  };
+  const paint = (stream, left = null) => {
+    const drawn = host.run(stream, left);
     words.show(game.words(), view.width, view.height);
     words.hands.look();
     if (words.hands.moved) room();
@@ -762,7 +769,7 @@ function live(o, cover, again = false) {
       // Sample waitingBytes right before draw() clears the stream, only at panel cadence so ordinary frames do zero extra WASM calls.
       const preDrawWaiting = samplePanel && !game.i.dead ? game.waits() : undefined;
       const drawFrom = performance.now();
-      const drawn = paint(owed);
+      const drawn = paint(write(owed));
       const drawMs = performance.now() - drawFrom;
       keeper?.keep(game, now);
       keeper?.leave();
@@ -793,16 +800,27 @@ function live(o, cover, again = false) {
     return false;
   };
   (async () => {
+    // On a first visit a game's shaders take the longest. A browser makes them side by side when it is asked for all of them before one is needed.
+    // So those that the game begins with are asked for now, while the files come, and the first picture waits for them and for its own.
+    if (!oneByOne) { host.together = []; game.handOver(1); }
     let all = await settled();
-    // The first picture takes long, because all shaders are made for it. It is made behind the curtain, and neither the
+    // The first picture takes long, because all shaders have to be there for it. It is made behind the curtain, and neither the
     // game's clock nor orc_took hears of it. It may be the first to want a file, and then it is made again with that.
     // Whoever has waited in vain once doesn't wait a second time. What is otherwise drawn bit by bit over several pictures (old surfaces) is finished
     // here too, where nobody sees how long it takes.
     for (let i = 0; here() && i < 8; i++) {
       keeper?.enter();
       game.finished(true);
-      let drawn;
-      try { drawn = paint(0); } finally { game.finished(false); }
+      let stream;
+      try { stream = write(0); } finally { game.finished(false); }
+      keeper?.leave();
+      const { flush } = game;
+      game.flush = null;      // what comes meanwhile goes with the next picture, or it would overtake this one
+      const left = oneByOne ? null : await host.ahead(stream);
+      game.flush = flush;
+      if (!here()) return;
+      keeper?.enter();
+      const drawn = paint(stream, left);
       host.beginAll();      // what the game asks for with its first picture, so that nothing of it is left for the first ones that are seen
       keeper?.leave();
       stats.recordFrame({ valid: false, drawn, level: ref?.level ?? level });
@@ -824,6 +842,7 @@ function live(o, cover, again = false) {
       }
       console.warn('The graphics card ran out of memory before the first picture. Trying once at low quality.');
       end();
+      oneByOne = true;
       let next;
       try { next = await open(0); } catch (e) { cantStart(e); return; }      // the old game is over, and `wrong` speaks only for it
       if (running) live(next, cover, again);
