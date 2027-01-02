@@ -91,7 +91,11 @@ pub fn Unseen.place_on<G: Ground>(v: Unseen, from: Vec3, yaw: f32, near: f32, mo
             let .Some(h) = meet_land(land, over, 0.0, DOWN, RISES + SINKS, close, .None) else { continue }
             // inside a wall or a house, or on a thing that lies there: on behind it, at the same height
             let now = steepness(h.normal)
-            if h.far <= 0.0 || RISES - h.far > v.half * STEP_UP + 0.01 + (far - last) * steep.max(now) { continue }
+            if h.far <= 0.0 { continue }
+            // nobody walks up a steep face, so behind one the ground has to be where the last of it led to
+            let rise = RISES - h.far
+            let slope = if far - last > part * 1.5 { steep } else { steep.max(now) }
+            if rise > v.half * STEP_UP + 0.01 + (far - last) * slope.min(1.0) || (rise > 0.0 && h.normal.y < GROUND_NORMAL) { continue }
             floor = over.y - h.far
             steep = now
             last = far
@@ -256,12 +260,14 @@ priv fn Unseen.fits<G: Ground>(v: Unseen, at: Vec3, steep: f32, solids: [Solid],
     for s in solids { if !outside(s, body.middle, reach) && body.touches(s) { return false } }
     // The same for the land, which has no inside: balls up through the body. The lowest one lies just over the slope.
     let (y, top) = (v.half * (1.0 + steep * steep).sqrt() + 0.1, v.high - v.half)
+    // never more than about 64 of them, however high somebody is
+    let next = v.half.max(0.1).max((top - y) / 64.0)
     loop {
         let q = GroundQuery { r: ray(at.plus(UP.times(y)), UP), radius: v.half, limit: 0.0, overlap: true }
         land.trace(mut q)
         if q.best.is_some() { return false }
         if y >= top { break }
-        y = (y + v.half.max(0.1)).min(top)
+        y = (y + next).min(top)
     }
     // A hair's breadth up to the sky: whoever meets the top of something from below is inside it.
     let up = ray(at.plus(UP.times(OVER_GROUND)), UP)

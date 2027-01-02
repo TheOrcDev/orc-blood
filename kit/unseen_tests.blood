@@ -187,6 +187,25 @@ test "unseen: the top of a crate or a table is no ground, a slope of any width i
     }
 }
 
+test "unseen: nobody gets up a cliff or a dome of the land, and behind the dome it goes on" {
+    let view = unseen(watching())
+    // 3 m up within one metre, and a dome of 0.8 m on a level floor
+    for (top, dome) in [(3.0f32, false), (0.8, true), (1.5, true)] {
+        let heights: Vec<f32> = []
+        let fine: f32 = if dome { 0.25 } else { 1.0 }
+        for r in 0..161u32 { for c in 0..161u32 {
+            let (x, z) = ((c.to_f32() - 80.0) * fine, (r.to_f32() - 20.0) * fine)
+            heights.push(if dome { (top * top - x * x - (z - 18.0) * (z - 18.0)).max(0.0).sqrt() } else if z >= 20.0 { top } else { 0.0 })
+        } }
+        let .Some(land) = heightfield(vec3(-80.0 * fine, 0.0, -20.0 * fine), fine, 161, 161, heights, Surface {}) else { assert false ; return }
+        for k in 0..6u32 {
+            let from = vec3(0.0, 0.0, k.to_f32() * 0.07)
+            assert view.place_on(from, std.f32.PI, 12.0, 26.0, [], land, { (at: Vec3) -> bool => at.y > 0.3 }).is_none()
+        }
+        if dome { assert view.place_on(Vec3 {}, std.f32.PI, 19.8, 21.0, [], land, { (at: Vec3) -> bool => at.x.abs() < 0.5 }).is_some() }
+    }
+}
+
 test "unseen: hills hide and carry, as blocks do" {
     let heights: Vec<f32> = []
     // a ridge 6 m high across the picture, 12 m ahead of the middle
@@ -206,6 +225,13 @@ test "unseen: with numbers that are none, or no size, nobody is called hidden an
     assert unseen(watching()).hides(far, level) && unseen(watching(), 0.0, 0.0).hides(far, level)
     for bad in [unseen(watching(), none, 0.4), unseen(watching(), 1.8, endless), unseen(watching(), -1.0, 0.4), unseen(Camera { at: vec3(none, 0.0, 0.0) }), unseen(Camera { lens: none, ..watching() })] {
         assert !bad.hides(far, level) && bad.place(Vec3 {}, 0.0, 4.0, 20.0, level, anywhere).is_none()
+    }
+    // somebody endlessly high or wide ends the search all the same
+    let .Some(flat) = heightfield(vec3(-50.0, 0.0, -50.0), 50.0, 3, 3, Vec.filled(9, 0.0f32), Surface {}) else { assert false ; return }
+    for (high, half) in [(1.0e30f32, 0.4f32), (1.0e7, 0.0), (1.8, 1.0e30), (1.0e30, 1.0e30)] {
+        let huge = unseen(watching(), high, half)
+        let _ = huge.place(Vec3 {}, std.f32.PI, 4.0, 20.0, level, anywhere)
+        let _ = huge.place_on(Vec3 {}, std.f32.PI, 4.0, 20.0, [], flat, anywhere)
     }
     let view = unseen(watching())
     assert !view.hides(vec3(0.0, none, 60.0), level)
