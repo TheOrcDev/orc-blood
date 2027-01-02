@@ -208,7 +208,7 @@ fn give_floats(mut out: [f32], floats: [f32]) -> u32 {
 
 /// The path of the `i`-th file, and nothing while there is no reason for one more.
 pub fn want<G: kit.Game + std.Storable>(h: u64, i: u32, mut out: [u8]) -> u32 {
-    if kit.Game.flat<G>() { return 0 }
+    if kit.Game.flat<G>() { return flat_want<G>(h, i, mut out) }
     let s = std.hot.box_take<Stage<G>>(h)
     let there = s.order.has(i.to_u64(), s.painter.laid.asked.len(), s.run.steps > 0, s.painter.jobs.len())
     let text = if there { s.file_name(s.order.asked[i.to_u64()]) } else { "" }
@@ -216,7 +216,7 @@ pub fn want<G: kit.Game + std.Storable>(h: u64, i: u32, mut out: [u8]) -> u32 {
     give(mut out, std.bytes.of_str(text))
 }
 pub fn file<G: kit.Game + std.Storable>(h: u64, i: u32, ok: u32, bytes: [u8]) {
-    if kit.Game.flat<G>() { return }
+    if kit.Game.flat<G>() { flat_file<G>(h, i, ok, bytes) ; return }
     let s = std.hot.box_take<Stage<G>>(h)
     if i.to_u64() < s.order.asked.len() {
         let n = s.order.asked[i.to_u64()]
@@ -228,7 +228,7 @@ pub fn file<G: kit.Game + std.Storable>(h: u64, i: u32, ok: u32, bytes: [u8]) {
 }
 /// Pictures inside the models, to be decoded on another thread. Nothing when there is no more.
 pub fn job<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
-    if kit.Game.flat<G>() { return 0 }
+    if kit.Game.flat<G>() { return flat_job<G>(h, mut out) }
     let s = std.hot.box_take<Stage<G>>(h)
     let n: u32 = 0
     if s.painter.jobs.len() > 0 {
@@ -244,7 +244,7 @@ pub fn job<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
 /// Needs nothing of the game.
 pub fn run_job(job: [u8], mut out: [u8]) -> u32 { give(mut out, texture.run_job(job)) }
 pub fn job_done<G: kit.Game + std.Storable>(h: u64, result: [u8]) {
-    if kit.Game.flat<G>() { return }
+    if kit.Game.flat<G>() { flat_job_done<G>(h, result) ; return }
     let s = std.hot.box_take<Stage<G>>(h)
     let fine = s.painter.picture(result)
     if texture.read_head(result) is .Some(head) && head.ticket.to_u64() < s.painter.asked.len() {

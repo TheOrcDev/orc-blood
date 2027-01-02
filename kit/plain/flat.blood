@@ -2,6 +2,26 @@
 /// its twin here, asked as `kit.Game.flat<G>()`, so that the compiler leaves the whole 3D painter out of a flat game and this out of all others.
 namespace plain
 
+/// Numbers of the host's objects. A flat game has no others, so they begin at 1.
+priv const FLAT_LAYOUT: u32 = 1
+priv const FLAT_SHADER: u32 = 2
+priv const FLAT_PIPELINE: u32 = 3
+priv const FLAT_VIEW: u32 = 4
+priv const FLAT_SPRITES: u32 = 5
+/// Stands in for a sheet that isn't there, so that the group is whole.
+priv const FLAT_NONE: u32 = 6
+priv const FLAT_GROUP: u32 = 7
+priv const FLAT_SHEETS: u32 = 16
+/// As many as flat.wgsl reads.
+priv const FLAT_MOST_SHEETS: u64 = 16
+/// Sprites in sight in one picture. 80 bytes each: 1.3 MB on the card for all of them.
+const FLAT_MOST: u64 = 16384
+priv const FLAT_SPRITE_BYTES: u64 = 80
+
+/// A sheet whose picture is there, as the sprites need it.
+@derive(Copy)
+struct FlatCut { cell_wide: u32, cell_high: u32, across: u32, cells: u64, per_metre: f32, foot_x: f32, foot_y: f32 }
+
 struct FlatStage<G> {
     run: kit.Run<G>
     out: render.Commands
@@ -13,10 +33,114 @@ struct FlatStage<G> {
     drawn_labels: Vec<kit.Label> = []
     drawn_bars: Vec<kit.WorldBar> = []
     drawn_arrows: Vec<kit.ArrowTo> = []
+    /// Those of `fn sheets()` that it can draw, and how each is cut once its picture is there.
+    sheets: Vec<kit.Sheet> = []
+    cuts: Vec<Option<FlatCut>> = []
+    jobs: Vec<Vec<u8>> = []
+    begun: bool = false
+    grouped: bool = false
 }
+
+fn flat_stage<G: kit.Game>(seed: u64, level: u32) -> FlatStage<G> {
+    let s = FlatStage<G> { run: kit.run<G>(seed, std.num.min(level, 2)), out: render.Commands.new() }
+    let all = G.sheets()
+    if all.len() > FLAT_MOST_SHEETS { s.says("`fn sheets()` names ${all.len()} sheets, and a flat game can have $FLAT_MOST_SHEETS. Put more cells into one picture.") }
+    s.sheets = [all[i].clone() for i in 0..std.num.min(all.len(), FLAT_MOST_SHEETS)]
+    s.cuts = [Option<FlatCut>.None for _ in s.sheets]
+    s
+}
+fn FlatStage.says<G>(mut s: FlatStage<G>, why: str) { if s.wrong.is_empty() { s.wrong = why.clone() } }
 
 /// A colour of the file as the screen takes it: the screen keeps the numbers as they are, with nothing between.
 fn flat_color(c: kit.Color) -> [f32; 4] { [c.r.to_f32() / 255.0, c.g.to_f32() / 255.0, c.b.to_f32() / 255.0, 1.0] }
+
+/// What every picture needs, once, before the first thing that writes commands.
+fn FlatStage.begin<G>(mut s: FlatStage<G>) {
+    if s.begun { return }
+    s.begun = true
+    let kinds: Vec<render.Binding> = [.Uniform]
+    for _ in 0..FLAT_MOST_SHEETS { kinds.push(.Texture) }
+    s.out.layout(FLAT_LAYOUT, kinds)
+    s.out.shader(FLAT_SHADER, FLAT_WGSL)
+    let slot = render.VertexSlot { stride: FLAT_SPRITE_BYTES.to_u32(), per_instance: true, attrs: [(0, 0, .F32x4), (1, 16, .F32x4), (2, 32, .F32x4), (3, 48, .F32x4), (4, 64, .F32x4)] }
+    s.out.pipeline(FLAT_PIPELINE, render.Pipeline { shader: FLAT_SHADER, layouts: [FLAT_LAYOUT], slots: [slot], targets: [.Screen], depth_write: false, cull: 0, blend: 1 })
+    s.out.buffer(FLAT_VIEW, 16, render.UNIFORM)
+    s.out.buffer(FLAT_SPRITES, FLAT_MOST * FLAT_SPRITE_BYTES, render.VERTEX)
+    s.out.texture(FLAT_NONE, 1, 1, 1, 1, .Rgba8, render.SAMPLED)
+    s.out.write_texture(FLAT_NONE, 0, 0, 1, 1, 4, [0u8, 0, 0, 0])
+    s.group()
+}
+/// The group with every sheet that is there, anew whenever one more came.
+fn FlatStage.group<G>(mut s: FlatStage<G>) {
+    if s.grouped { s.out.free(FLAT_GROUP) }
+    s.grouped = true
+    let items: Vec<(render.Binding, u32)> = [(.Uniform, FLAT_VIEW)]
+    for k in 0..FLAT_MOST_SHEETS { items.push((.Texture, if k < s.cuts.len() && s.cuts[k].is_some() { FLAT_SHEETS + k.to_u32() } else { FLAT_NONE })) }
+    s.out.group(FLAT_GROUP, FLAT_LAYOUT, items)
+}
+
+/// The path of a sheet, one after the other; all are asked for before the first picture.
+fn FlatStage.want<G>(s: FlatStage<G>, i: u32) -> str { if i.to_u64() < s.sheets.len() { s.sheets[i.to_u64()].file() } else { "" } }
+fn FlatStage.file<G>(mut s: FlatStage<G>, i: u32, ok: bool, bytes: [u8]) {
+    let k = i.to_u64()
+    if k >= s.sheets.len() { return }
+    let name = s.sheets[k].file()
+    if !ok { s.says("The sheet assets/$name, named in `fn sheets()`, didn't come. Put the file there, or take it out.") ; return }
+    let png = bytes.len() >= 8 && bytes[0] == 137 && bytes[1] == 80 && bytes[2] == 78 && bytes[3] == 71 && bytes[4] == 13 && bytes[5] == 10 && bytes[6] == 26 && bytes[7] == 10
+    if !png { s.says("The sheet assets/$name, named in `fn sheets()`, isn't a PNG. Save it as one: only a PNG can be clear in places.") ; return }
+    // its own size: a smaller one would no longer have the points of the file
+    s.jobs.push(texture.job(i, bytes, .Color, 0))
+}
+/// A decoded picture: its sizes go to the card as the numbers of the file, not as light, for the numbers are what comes out.
+fn FlatStage.job_done<G>(mut s: FlatStage<G>, result: [u8]) {
+    let .Some(head) = texture.read_head(result) else { return }
+    let k = head.ticket.to_u64()
+    if k >= s.sheets.len() { return }
+    let sheet = s.sheets[k].clone()
+    if !is_whole(head, result) { s.says("The sheet assets/${sheet.file()}, named in `fn sheets()`, can't be used. It has to be a PNG of at most ${texture.MAX_SIDE} by ${texture.MAX_SIDE} points.") ; return }
+    let odd = sheet.fits(head.width, head.height)
+    if !odd.is_empty() { s.says(odd) ; return }
+    s.begin()
+    let id = FLAT_SHEETS + k.to_u32()
+    s.out.texture(id, head.width, head.height, 1, head.levels.len().to_u32(), .Rgba8, render.SAMPLED)
+    for i in 0..head.levels.len() {
+        let l = head.levels[i]
+        s.out.write_texture(id, i.to_u32(), 0, l.width, l.height, l.width * 4, result[l.offset..l.offset + l.width.to_u64() * l.height.to_u64() * 4])
+    }
+    let (cw, ch) = sheet.cell_size()
+    let (fx, fy) = sheet.foot()
+    s.cuts[k] = .Some(FlatCut { cell_wide: cw, cell_high: ch, across: head.width / cw, cells: (head.width / cw).to_u64() * (head.height / ch).to_u64(), per_metre: sheet.per_metre(), foot_x: fx, foot_y: fy })
+    s.group()
+}
+
+/// The numbers of one sprite for flat.wgsl, or nothing when it is out of sight or its sheet isn't there.
+fn FlatStage.sprite<G>(mut s: FlatStage<G>, sp: kit.FlatSprite, camera: kit.FlatCamera) -> Option<[f32; 20]> {
+    let k = sp.sheet.to_u64()
+    if k >= s.cuts.len() { return .None }
+    let .Some(c) = s.cuts[k] else { return .None }
+    let (cw, ch, across, fx, fy) = (c.cell_wide, c.cell_high, c.across, c.foot_x, c.foot_y)
+    if sp.cell.to_u64() >= c.cells {
+        s.says("A flat sprite asks for cell ${sp.cell} of the sheet assets/${s.sheets[k].file()}, which has ${c.cells} cells, $across across and ${c.cells / across.to_u64()} down. The first is 0, at the top left.")
+        return .None
+    }
+    let m = sp.size / c.per_metre
+    let (x, y) = (sp.at.x - camera.at.x, sp.at.y - camera.at.y)
+    // as far as the cell reaches from its foot
+    let (rx, ry) = (fx.max(cw.to_f32() - fx), fy.max(ch.to_f32() - fy))
+    let reach = (rx * rx + ry * ry).sqrt() * m.abs()
+    let half = camera.high * 0.5
+    if x.abs() - reach > half * s.aspect || y.abs() - reach > half { return .None }
+    let t = sp.tint
+    let cell_x = (sp.cell % across) * cw
+    let cell_y = (sp.cell / across) * ch
+    .Some([
+        x, y, if sp.flip { -m } else { m }, m,
+        fx, fy, sp.turn.cos(), sp.turn.sin(),
+        cell_x.to_f32(), cell_y.to_f32(), cw.to_f32(), ch.to_f32(),
+        t.r.to_f32() / 255.0, t.g.to_f32() / 255.0, t.b.to_f32() / 255.0, t.a.to_f32() / 255.0 * sp.fade.clamp(0.0, 1.0),
+        sp.flash.clamp(0.0, 1.0), k.to_f32(), 0.0, 0.0,
+    ])
+}
 
 fn FlatStage.draw<G: kit.Game>(mut s: FlatStage<G>, width: u32, height: u32, between: f32) {
     if width > 0 && height > 0 { s.aspect = width.to_f32() / height.to_f32() }
@@ -26,12 +150,64 @@ fn FlatStage.draw<G: kit.Game>(mut s: FlatStage<G>, width: u32, height: u32, bet
     s.drawn_labels = p.labels.clone()
     s.drawn_bars = p.bars.clone()
     s.drawn_arrows = p.arrows.clone()
+    s.begin()
+    // by layer from the back, and in a layer in the order they were added
+    let layers: Vec<u32> = []
+    for sp in p.flat.sprites { if !layers.contains(sp.layer) { layers.push(sp.layer) } }
+    layers.sort()
+    let b = std.bytes.Bytes.new()
+    let n = 0u64
+    for l in layers {
+        for sp in p.flat.sprites {
+            if sp.layer != l { continue }
+            let .Some(floats) = s.sprite(sp, p.flat.camera) else { continue }
+            if n == FLAT_MOST { s.says("The flat picture has more than $FLAT_MOST sprites in sight, and a flat game draws at most that many. Leave out those that aren't seen, or draw fewer.") ; break }
+            for v in floats { b.push_u32_le(v.to_bits()) }
+            n += 1
+        }
+    }
+    let half = p.flat.camera.high * 0.5
+    let view = std.bytes.Bytes.new()
+    for v in [half * s.aspect, half, 0.0, 0.0] { view.push_u32_le(v.to_bits()) }
+    s.out.write_buffer(FLAT_VIEW, 0, view.view_of())
+    if n > 0 { s.out.write_buffer(FLAT_SPRITES, 0, b.view_of()) }
     s.out.pass(0, [render.ColorTarget { texture: 0, clear: .Some(flat_color(p.flat.back)) }], .None)
+    if n > 0 {
+        s.out.use_pipeline(FLAT_PIPELINE)
+        s.out.use_group(0, FLAT_GROUP)
+        s.out.vertices(0, FLAT_SPRITES, 0)
+        s.out.draw(6, n.to_u32(), 0, 0)
+    }
     s.out.end_pass()
 }
 
-fn flat_new<G: kit.Game + std.Storable>(seed: u64, level: u32) -> u64 {
-    std.hot.box_new(FlatStage<G> { run: kit.run<G>(seed, std.num.min(level, 2)), out: render.Commands.new() })
+fn flat_new<G: kit.Game + std.Storable>(seed: u64, level: u32) -> u64 { std.hot.box_new(flat_stage<G>(seed, level)) }
+fn flat_want<G: kit.Game + std.Storable>(h: u64, i: u32, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    let text = s.want(i)
+    std.hot.box_put(h, move s)
+    give(mut out, std.bytes.of_str(text))
+}
+fn flat_file<G: kit.Game + std.Storable>(h: u64, i: u32, ok: u32, bytes: [u8]) {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    s.file(i, ok != 0, bytes)
+    std.hot.box_put(h, move s)
+}
+fn flat_job<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    let n: u32 = 0
+    if s.jobs.len() > 0 {
+        n = give(mut out, s.jobs[0])
+        // only when it was really taken
+        if n.to_u64() <= out.len() { match try s.jobs.remove(0) { .Ok(_) => {}, .Err(_) => {} } }
+    }
+    std.hot.box_put(h, move s)
+    n
+}
+fn flat_job_done<G: kit.Game + std.Storable>(h: u64, result: [u8]) {
+    let s = std.hot.box_take<FlatStage<G>>(h)
+    s.job_done(result)
+    std.hot.box_put(h, move s)
 }
 fn flat_scene<G: kit.Game + std.Storable>(h: u64, name: [u8]) {
     let s = std.hot.box_take<FlatStage<G>>(h)
