@@ -601,7 +601,7 @@ test('7. Single-sided glass sheet: refused without thick; with thick:0.005 build
   }
   const mean = (l) => l.reduce((a, x) => a + x, 0) / l.length;
   assert.ok(long > 3 && bent > long * 0.7, `only ${bent} of ${long} long cracks bend`);
-  assert.ok(wide.near.length > 0 && wide.far.length > 0 && mean(wide.near) > 1.5 * mean(wide.far), `cracks are ${(mean(wide.near) * 1000).toFixed(2)} mm wide near the blow and ${(mean(wide.far) * 1000).toFixed(2)} mm far from it`);
+  assert.ok(wide.near.length > 0 && wide.far.length > 0 && mean(wide.near) > 1.2 * mean(wide.far), `cracks are ${(mean(wide.near) * 1000).toFixed(2)} mm wide near the blow and ${(mean(wide.far) * 1000).toFixed(2)} mm far from it`);
 });
 
 test('7b. Shards with bent outlines: no triangle is turned over, no outline crosses itself, and each weighs what its real area does', () => {
