@@ -1622,3 +1622,40 @@ test('only an unrequested level may fall back, once, before the first step', asy
     }
   } finally { await browser.close(); await o.end(); g.end(); }
 });
+
+test('on low a card without room for the store of old surfaces gets a smaller one before the page gives up', async () => {
+  const g = game(({ swap }) => {
+    swap('game/game.blood', '    pub steps: u32 = 0', '    pub steps: u32 = 0\n    pub level: u32 = 0');
+    swap('game/game.blood', 'r#"{"name"', 'r#"{"store": true, "name"');
+    swap('game/web.blood', 'std.hot.box_new(Game.new())', 'let g = Game.new() ; g.level = _level ; std.hot.box_new(move g)');
+    swap('game/web.blood', 'place ${g.x}', 'level ${g.level} steps ${g.steps}');
+  }), browser = await launch(), o = await start(g);
+  try {
+    for (const [query, failures, count, level] of [['', 1, 2, 0], ['', 2, 3, 4], ['', 99, 3, null], ['?level=medium', 99, 1, null], ['?level=low', 1, 2, 4], ['?level=low', 99, 2, null], ['?level=high', 1, 1, null], ['', 0, 1, 1]]) {
+      const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+      await page.addInitScript((times) => {
+        window.starts = 0;
+        const pop = GPUDevice.prototype.popErrorScope;
+        GPUDevice.prototype.popErrorScope = async function () {
+          const error = await pop.call(this);
+          window.card = this;
+          return ++window.starts <= times ? new GPUOutOfMemoryError('out of space') : error;
+        };
+      }, failures);
+      await page.goto(o.url + query);
+      if (level === null) {
+        assert.ok(await until(() => page.locator('#stop').isVisible()));
+        assert.match(await page.locator('#stop').innerText(), /memory/i);
+      } else {
+        const words = new RegExp('level ' + level + ' steps [1-9]');
+        assert.ok(await until(async () => words.test(await page.locator('#words').innerText())));
+        if (!failures) {
+          await page.evaluate(() => window.card.dispatchEvent(new GPUUncapturedErrorEvent('uncapturederror', { error: new GPUOutOfMemoryError('out of space') })));
+          assert.ok(await until(() => page.locator('#stop').isVisible()));
+        }
+      }
+      assert.equal(await page.evaluate(() => window.starts), count);
+      await page.close();
+    }
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
