@@ -43,8 +43,8 @@ priv const KEEPS_SPOT: u32 = 30
 /// The hero's way: a place each so many metres, and at most so many of them.
 priv const FOOTSTEP: f32 = 0.5
 priv const FOOTSTEPS: u64 = 128
-/// Steps and bumps up to here it walks over, metres.
-priv const STEPS_OVER: f32 = 0.35
+/// A walker rolls over an edge up to this share of its radius (see `GROUND_NORMAL`). A higher one is a wall to it.
+priv const ROLLS_OVER: f32 = 0.3
 /// So near the line from the eye to the hero it is in the way, metres beside its own width.
 priv const SIGHT: f32 = 0.35
 
@@ -162,7 +162,9 @@ priv fn Companion.walks_to<G: Ground>(c: Companion, from: Vec3, to: Vec3, solids
     if far < 0.01 { return true }
     if far > 30.0 { return false }
     let radius = c.own_radius()
-    meet_land(land, from.plus(UP.times(STEPS_OVER + radius)), radius, way.times(1.0 / far), far, solids, .None).is_none() && has_floor(from, to, solids, land)
+    // over a slope the ball lies higher above the feet than on the flat
+    let lift = radius * (ROLLS_OVER + 1.0 / (way.level().length() / far).max(GROUND_NORMAL))
+    meet_land(land, from.plus(UP.times(lift)), radius, way.times(1.0 / far), far, solids, .None).is_none() && has_floor(from, to, solids, land)
 }
 /// Whether the ground goes on all the way there, without a gap or a ledge.
 priv fn has_floor<G: Ground>(from: Vec3, to: Vec3, solids: [Solid], land: G) -> bool {

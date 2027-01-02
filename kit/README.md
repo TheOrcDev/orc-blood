@@ -507,17 +507,6 @@ They press on as long as that brings them nearer, then stand, and go again when 
 
 `from(at)` gives a level direction of length one, or zero at the goal and where there is no way. `far(at)` gives about how many metres on foot, or `.None` out of reach. The map counts out from the goal until `reach` (40 metres by default, at most 1000). It counts again when the goal changes cells or floors, or you change `reach`.
 
-**A friend comes along:** a dog, a child to bring home, a second fighter. `kit.Companion` says which way it goes: beside the hero, never between the player's eye and them, and by the hero's own way round every corner. It needs no map:
-
-```blood
-// friend: kit.companion(), dog: kit.walker(g.hero.at.plus(kit.vec3(1.5, 0.0, 0.0))) in `start`
-let go = g.friend.step(g.dog.at, g.hero.at, g.eye.seen(1.0), g.level)
-g.dog.step(go, false, false, g.level)
-if g.friend.lost() { g.calls += 1 }                        // it can't come after: the game decides
-```
-
-Give its walker a little more speed than the hero's, or it can't catch up. It doesn't jump: before a gap it waits, and after `patience` steps, or further than `leash` metres away, `lost()` is true until it gets on again or the game puts its walker elsewhere. `stays = true` leaves it where it is. `beside` is how far from the hero it stands, `radius` and `high` are its size. At rest it stands still, and looks where the game turns it. On hills and meshes use `step_on`.
-
 The map samples the ground every half metre (down to a quarter for narrow walkers). A place needs 1.6 m of headroom. It keeps up to four floors per cell, the lowest first. A gap or a ledge finer than a cell can escape it. Keep using the walker's collisions. It looks at up to 4096 cells each way round the middle of the level, in patches of 16 by 16 as they come into reach.
 
 **A guard on a round:** `kit.Patrol` is the list of stops and where one is in it. It moves nobody. One `Ways` still leads to one goal, so each guard with a round of its own needs a map of its own, or walks straight between stops in the open. `far` is `.None` when there is no way: `skip` then, or a round in which no stop can be reached never hangs.
@@ -533,6 +522,17 @@ if g.round.goal() is .Some(goal) {
 ```
 
 `wait: 60` waits one second at each stop. `back` turns around at the end instead of looping to the first, and waits once at each end. After a chase, `resume(from)` goes on with the nearest stop in a straight line.
+
+**A friend comes along:** a dog, a child to bring home, a second fighter. `kit.Companion` says which way it goes: beside the hero, never between the player's eye and them, and by the hero's own way round every corner. It needs no map:
+
+```blood
+// friend: kit.companion(), dog: kit.walker(g.hero.at.plus(kit.vec3(1.5, 0.0, 0.0))) in `start`
+let go = g.friend.step(g.dog.at, g.hero.at, g.eye.seen(1.0), g.level)
+g.dog.step(go, false, false, g.level)
+if g.friend.lost() { g.calls += 1 }                        // it can't come after: the game decides
+```
+
+Give its walker a little more speed than the hero's (`steer.speed`), or it can't catch up. It doesn't jump: before a gap, or an edge too high to walk over, it waits, and after `patience` steps, or further than `leash` metres away, `lost()` is true until it gets on again or the game puts its walker elsewhere. `stays = true` leaves it where it is. `beside` is how far from the hero it stands, `radius` and `high` are its size. At rest it stands still, and looks where the game turns it. On hills and meshes use `step_on`.
 
 ## Changing posture
 

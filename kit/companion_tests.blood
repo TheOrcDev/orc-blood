@@ -47,7 +47,7 @@ test "companion: looking round a little moves nobody, and who comes into the vie
     // the eye goes to where the companion is behind the hero's shoulder
     for yaw in [1.57f32, -1.57] {
         let _ = stroll(mut c, mut dog, [Vec3 {}], yaw, 200, level, no_look)
-        assert !c.in_the_way(dog.at, Vec3 {}, eye_behind(Vec3 {}, yaw))
+        for high in [0.0f32, 0.9, 1.8] { assert from_line(dog.at.plus(UP.times(high)), eye_behind(Vec3 {}, yaw).at, UP.times(1.2)) > 0.65 }
     }
 }
 
@@ -75,12 +75,21 @@ test "companion: it never walks into a gap that the hero jumped over, and says t
     assert !c.lost() && dog.at.far_from(hero) < 2.7
 }
 
-test "companion: up and down a flight of steps" {
-    let steps: Vec<Solid> = [wide_floor(), block(vec3(0.0, 1.0, -13.9), vec3(8.0, 2.0, 10.0))]
-    for k in 0..9u32 { let high = 0.2 * (k + 1).to_f32() ; steps.push(block(vec3(0.0, high * 0.5, -6.15 - 0.3 * k.to_f32()), vec3(8.0, high, 0.3))) }
+test "companion: up a ramp and down again" {
+    let level = [wide_floor(), block(vec3(0.0, 1.0, -14.0), vec3(8.0, 2.0, 10.0)), ramp(vec3(0.0, 0.0, -6.0), vec3(0.0, 2.0, -9.0), 8.0, 0.3)]
     let (c, dog) = (companion(), walker(vec3(1.0, 0.0, 2.0)))
-    let hero = stroll(mut c, mut dog, [Vec3 {}, vec3(0.0, 0.0, -6.0), vec3(0.0, 2.0, -9.0), vec3(0.0, 2.0, -15.0)], 0.0, 300, steps, no_look)
+    let hero = stroll(mut c, mut dog, [Vec3 {}, vec3(0.0, 0.0, -6.0), vec3(0.0, 2.0, -9.0), vec3(0.0, 2.0, -15.0)], 0.0, 300, level, no_look)
     assert near(dog.at.y, 2.0) && dog.at.far_from(hero) < 2.7 && !c.lost()
+    let back = stroll(mut c, mut dog, [hero, vec3(0.0, 2.0, -9.0), vec3(0.0, 0.0, -6.0), vec3(0.0, 0.0, 2.0)], 3.14, 300, level, no_look)
+    assert near(dog.at.y, 0.0) && dog.at.far_from(back) < 2.7 && !c.lost()
+}
+
+test "companion: an edge too high to walk over is a wall to it, and it says that it is lost" {
+    // the hero jumped up 25 cm
+    let level = [wide_floor(), block(vec3(0.0, 0.125, -11.0), vec3(60.0, 0.25, 20.0))]
+    let (c, dog) = (companion(), walker(vec3(1.5, 0.0, 4.0)))
+    let _ = stroll(mut c, mut dog, [vec3(0.0, 0.0, 4.0), vec3(0.0, 0.0, -0.9), vec3(0.0, 0.25, -1.1), vec3(0.0, 0.25, -6.0)], 0.0, 400, level, no_look)
+    assert c.lost() && near(dog.at.y, 0.0)
 }
 
 test "companion: in a passage with no room beside the hero it stays behind them, and doesn't dance" {
