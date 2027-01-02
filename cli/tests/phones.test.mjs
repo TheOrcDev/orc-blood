@@ -300,6 +300,38 @@ test('no second card for the lower quality, and one that is lost while the game 
   } finally { await v.close(); }
 });
 
+test('with less room for old surfaces the game begins once and never again, however often the card refuses, also after a lost card', async () => {
+  // `first`: how many beginnings have no room. From `window.full` on no other one has any, either.
+  const poor = (first, told) => async (page) => {
+    page.on('console', (m) => { const k = /Trying once (.*)\.$/.exec(m.text()); if (k) told.push(k[1]); });
+    await cardsOf(page);
+    await page.addInitScript((first) => {
+      const pop = GPUDevice.prototype.popErrorScope;
+      let begins = 0;
+      GPUDevice.prototype.popErrorScope = async function own() { const e = await pop.call(this); begins += 1; return window.full || begins <= first ? new GPUOutOfMemoryError('out of space') : e; };
+    }, first);
+  }, both = ['at low quality', 'with less room for old surfaces'], rest = () => new Promise((r) => { setTimeout(r, 2000); });
+  const never = [], v = await visit({ about: { store: true }, before: poor(99, never) });
+  try {
+    assert.ok(await until(v.stopped), 'it says so');
+    await rest();
+    assert.match(await v.page.locator('#stop').innerText(), /memory/i);
+    assert.equal(await v.page.evaluate(() => window.cards), 3, 'medium, low, low with less room, and then no more');
+    assert.deepEqual(never, both);
+  } finally { await v.close(); }
+  const once = [], w = await visit({ about: { store: true }, before: poor(2, once) });
+  try {
+    await w.begun();
+    assert.equal(await w.page.evaluate(() => window.cards), 3);
+    // It remembers that there is little room: on a new card it doesn't try the usual size first, and not the smaller one a second time.
+    await w.page.evaluate(() => { window.full = true; window.lose(); });
+    assert.ok(await until(w.stopped), 'it says so');
+    await rest();
+    assert.equal(await w.page.evaluate(() => window.cards), 4);
+    assert.deepEqual(once, both);
+  } finally { await w.close(); }
+});
+
 test('whoever makes the game reads at once why it crashed, and what fails before the first step isn\'t tried again', async () => {
   const maker = await visit({ dev: true });
   try {
