@@ -759,7 +759,12 @@ priv fn Wreck.let_go(mut w: Wreck, thing: u32, at: Vec3, way: Vec3, joules: f32)
         let out = mid.minus(at).unit_or(way).times(0.8).plus(way.times(0.9)).plus(any.times(0.35)).unit_or(way)
         // what splits is wedged apart, however heavy: the halves of a rock would else stand there pressed together
         let aside = mid.minus(at).level().unit_or(vec3(1.0, 0.0, 0.0))
-        let (parts, tips) = if joules > 0.0 && split && all > m { (aside.times(WRECK_WEDGE), UP.cross(aside).times(WRECK_WEDGE * 1.3)) } else if glass {
+        let (parts, tips) = if joules > 0.0 && split && all > m {
+            // a heavy one is wedged off for good. A lighter one goes as it happens, far or hardly at all and never straight out: all alike, they would lie in a ring round bare ground
+            let far = if m > 0.3 * all { 1.0f32 } else { tipping.range_f32(0.1, 1.15) }
+            let off = turn_about(UP, tipping.range_f32(-0.8, 0.8)).apply(aside)
+            (off.times(WRECK_WEDGE * far), UP.cross(off).times(WRECK_WEDGE * 1.3 * far.max(0.4)))
+        } else if glass {
             // a pane never comes down standing: what gets loose tips out of it at once, or it would stand on its edge for a second
             let to = w.tips_to(part, way)
             // a small one whirls, a big one turns slowly; and each goes round in its own plane as well

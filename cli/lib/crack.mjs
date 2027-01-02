@@ -414,11 +414,11 @@ function stepped(piece, strips, back) {
 /** All pieces of a solid: [{ at, tris }], each closed, `cut` of a triangle saying through which other piece's side it was made. */
 function solidPieces(net, { as, pieces: many, grain, seed }) {
   const r = dice(seed * 7919 + 17), axis = { x: 0, y: 1, z: 2 }[grain], spread = sub(net.hi, net.lo), bends = as === 'stone';
-  const waves = bends ? Array.from({ length: 5 }, () => { const k = [0, 1, 2].map(() => (r() - 0.5) * 22 / net.size); return { k, f: r() * 6.283, way: [0, 1, 2].map(() => (r() - 0.5) * 0.5 / (len(k) * 5 || 1)) }; }) : [];
+  const waves = bends ? Array.from({ length: 5 }, () => { const k = [0, 1, 2].map(() => (r() - 0.5) * 22 / net.size); return { k, f: r() * 6.283, way: [0, 1, 2].map(() => (r() - 0.5) * 0.2 / (len(k) * 5 || 1)) }; }) : [];
   // along the grain everything is squeezed, so pieces come out long; cut there, and measured here
   const bent = (p) => { const o = [0, 0, 0]; for (const w of waves) { const h = Math.sin(dot(p, w.k) + w.f); for (let k = 0; k < 3; k++) o[k] += w.way[k] * h; } return o; }, squeezed = as === 'wood' ? Math.max(3, spread[axis] / Math.max(...spread.filter((_, k) => k !== axis)) * 5) : 1;
   // stone breaks in a rough line, too. Each of the three numbers of a place is shifted by where it lies by the other two, one after the other: so the way back is exact
-  const jag = (o, k) => { const a = o.map((x, e) => (e === k ? 0 : x / net.size)); return net.size * (0.011 * wavy(a.map((x) => x / 0.075), 11 + k) + 0.006 * wavy(a.map((x) => x / 0.032), 14 + k)); };
+  const jag = (o, k) => { const a = o.map((x, e) => (e === k ? 0 : x / net.size)); return net.size * (0.014 * wavy(a.map((x) => x / 0.075), 11 + k) + 0.009 * wavy(a.map((x) => x / 0.032), 14 + k)); };
   // Wood tears in strips: each ends at another height than the one beside it, with straight sides along the grain. That only shifts a place along the grain, by where it is
   // across it, so the way back is exact. And between two scores the shift is even, so a cut through triangles that end at them is exact as well
   const strips = as === 'wood' ? stripsOf(net, axis, seed) : null;
