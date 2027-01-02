@@ -776,11 +776,6 @@ priv fn Wreck.let_go(mut w: Wreck, thing: u32, at: Vec3, way: Vec3, joules: f32)
             // flash in some of them
             let quick = (0.16 / w.heap.parts[part].half.length().max(0.03)).clamp(1.3, 2.4)
             (to.times(tipping.range_f32(0.25, 0.80)), UP.cross(to).times(tipping.range_f32(1.6, 4.2) * quick).plus(to.times(tipping.range_f32(-2.6, 2.6) * quick)).plus(UP.times(tipping.range_f32(-2.8, 2.8) * quick)))
-        } else if joules > 0.0 && w.cut(thing).stuff == .Wood && all < 12.0 {
-            // a long strip knocked out of a door doesn't drop upright as if in a guide: its foot or its head goes first, and it leans to one side
-            let over = UP.cross(way.level()).unit_or(RIGHT)
-            let first = if tipping.range_f32(-1.0, 1.0) < 0.0 { -1.0f32 } else { 1.0 }
-            (Vec3 {}, over.times(first * tipping.range_f32(1.2, 2.6)).plus(way.times(tipping.range_f32(-1.6, 1.6))))
         } else { (Vec3 {}, Vec3 {}) }
         w.heap.launch(b, w.heap.speed_at(b, mid).plus(out.times(v)).plus(parts), w.heap.spin(b).plus(any.cross(way).times(v * 1.5)).plus(tips))
     }
