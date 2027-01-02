@@ -38,6 +38,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `mount.blood` | A gun on a stand, or the upper body of a walking machine: aim within an arc, turn only so fast, kick | `kit.Mount`, `kit.mount(at, base_yaw, yaw_limit, min_tilt, max_tilt)`, `gun.step(i.now.look_x, i.now.look_y)`, `gun.aim_ray(0.9)`, `gun.kick(0.025, 0.008)`, `gun.follow_base(hips, legs_yaw)`, `gun.step_to(hero.at)`, `gun.world_yaw()`, `gun.seen_at(p.between)`, `gun.seen_turn(p.between)`, `gun.seen_camera(eye, 60.0, p.between)` |
 | `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart_all(radius, places)` |
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
+| `surround.blood` | Several round one: so many go at a time, the others wait all round with room between them | `pack: kit.surround(1)`, `g.pack.step(g.hero.at, places, able)`, `g.pack.goes(k)`, `g.pack.turn_steps(k)`, `g.pack.place(k)`, `g.pack.done(k)`, `g.pack.leave(k)` |
 | `patrol.blood` | A guard that walks a list of stops and waits at each | `kit.patrol([gate, well], 60)`, `g.round.goal()`, `g.round.step(there)`, `g.ways.lead_to(goal)`, `g.ways.far(at).is_none()` then `g.round.skip()`, `g.round.resume(from)` |
 | `wall_jump.blood` | Jump again after landing or from another wall that faces a different way. Only solids count, not mesh colliders or heightfields. | Keep `let jump = kit.wall_jump()` and call `jump.step(mut hero, i.pressed(JUMP), level)` after `hero.step` |
 | `flight.blood` | Bursts in the air, a jet with fuel, a parachute, a wingsuit and a drone | `kit.BoostPack`, `kit.boost_pack(2)`, `boost.step(mut hero, i.pressed(JUMP), want)`, `boost.charges`, `kit.Jetpack`, `kit.jetpack(3.5)`, `pack.step(mut hero, i.holds(BOOST), want)`, `pack.thrusting`, `pack.fuel.share()`, `kit.Glider`, `kit.parachute()`, `kit.wingsuit()`, `wings.step(mut hero, steer, pull, wind, level)`, `wings.step_on`, `wings.seen_turn(between)`, `kit.Drone`, `kit.drone(at)`, `eye.step(right, ahead, rise, look_x, look_y, level)`, `eye.step_on`, `eye.camera(between, 60.0)`, `eye.out_of_range` |
@@ -502,6 +503,20 @@ for k in 0..g.wolves.len() {
 They press on as long as that brings them nearer, then stand, and go again when the goal moves away. `looks(k)` is where number `k` faces: where it goes, turning softly, and at rest as it came. Who has somebody close ahead slows down, so a dense crowd comes after a running hero more slowly than one of them alone, and falls behind. When the goal jumps far away, all set out at once, and the last of hundreds arrive much later than the first. Where they are to stay at the hero's heels at any price, the lines further up keep up better, but there they stand in each other and tremble. `arrived(k)` is true for who stands there: play its `Idle`. When one is gone, call `g.herd.leave(k)` together with taking it out of your list. `g.herd.save("herd", mut s)` and `load("herd", 200, s)` go into the game's save.
 
 `from(at)` gives a level direction of length one, or zero at the goal and where there is no way. `far(at)` gives about how many metres on foot, or `.None` out of reach. The map counts out from the goal until `reach` (40 metres by default, at most 1000). It counts again when the goal changes cells or floors, or you change `reach`.
+
+**One at a time, and the others wait round them:** when all of a crowd strike at once the player can't answer, and those in front hide the rest. `kit.Surround` says whose turn it is and where the others stand. It moves nobody:
+
+```blood
+// pack: kit.surround(1) in `start`, as many wolves as you like
+g.pack.step(g.hero.at, [w.at for w in g.wolves], [])       // the last list: who is able to go. [] is all of them
+for k in 0..g.wolves.len() {
+    let to = g.pack.place(k).minus(g.wolves[k].at).level()
+    g.wolves[k].step(to.times(2.0).at_most(1.0), false, false, g.level)
+    if g.pack.goes(k) && to.length() < 1.2 { g.hurt += 1 ; g.pack.done(k) }
+}
+```
+
+`place(k)` is the hero for the one whose turn it is, and a place in a ring for the others: `away` metres off, each with `room`, and further out when the ring is full. The nearest goes first, and who has waited long goes before who just went. After `done` comes a pause of `pause` steps. A turn that nobody ends is over after `longest` steps, so nobody blocks the others. Hurt, busy or on the run is `false` in the last list. Tell `leave(k)` when number `k` is taken out. It knows nothing of walls: far off let them come with `kit.Ways`, and take `place` for the last metres. Show who goes, by colour, voice or a step forward, or the player can't tell.
 
 The map samples the ground every half metre (down to a quarter for narrow walkers). A place needs 1.6 m of headroom. It keeps up to four floors per cell, the lowest first. A gap or a ledge finer than a cell can escape it. Keep using the walker's collisions. It looks at up to 4096 cells each way round the middle of the level, in patches of 16 by 16 as they come into reach.
 
