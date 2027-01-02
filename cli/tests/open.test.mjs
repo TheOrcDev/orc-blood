@@ -1623,7 +1623,8 @@ test('only an unrequested level may fall back, once, before the first step', asy
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 
-test('a card without room for pipelines side by side gets them one after the other, at the same level, and the game begins once', async () => {
+// A game on cards that fail in some `ways`, without a level in the address and with each of the three.
+const roomless = async (ways) => {
   const g = game(({ swap }) => {
     swap('game/game.blood', '    pub steps: u32 = 0', '    pub steps: u32 = 0\n    pub level: u32 = 0');
     swap('game/web.blood', 'std.hot.box_new(Game.new())', 'let g = Game.new() ; g.level = _level ; std.hot.box_new(move g)');
@@ -1640,7 +1641,8 @@ test('a card without room for pipelines side by side gets them one after the oth
         A.requestDevice = async function (...a) {
           const d = await ask.apply(this, a);
           card += 1;
-          if (way === 'goes') Object.defineProperty(d, 'lost', { value: new Promise((gone) => { lose = () => gone({ reason: 'unknown', message: 'gone' }); }) });
+          if (way === 'goes' || way === 'seen' || (way === 'twice' && card === 2)) Object.defineProperty(d, 'lost', { value: new Promise((gone) => { lose = () => gone({ reason: 'unknown', message: 'gone' }); }) });
+          if (way === 'twice' && card === 2) lose();
           return d;
         };
         const fails = { itself: (d) => d.dispatchEvent(new GPUUncapturedErrorEvent('uncapturederror', { error: new GPUOutOfMemoryError('out of space') })), pipeline: (d) => d.dispatchEvent(new GPUUncapturedErrorEvent('uncapturederror', { error: new GPUInternalError('no pipeline') })), goes: () => lose() };
@@ -1648,20 +1650,32 @@ test('a card without room for pipelines side by side gets them one after the oth
           const own = D[name];
           D[name] = function (spec) { window.made.push(`${name} ${card}`); if (!done && fails[way]) { done = true; setTimeout(() => fails[way](this)); } return own.call(this, spec); };
         }
-        D.popErrorScope = async function () { const first = card === 1, error = await pop.call(this); return way === 'picture' && first ? new GPUOutOfMemoryError('out of space') : error; };
+        D.popErrorScope = async function () { const first = card === 1, error = await pop.call(this); return (way === 'picture' || way === 'twice') && first ? new GPUOutOfMemoryError('out of space') : error; };
         addEventListener('DOMContentLoaded', () => new MutationObserver(() => { if (document.querySelector('#again')) window.notices += 1; }).observe(document.body, { childList: true, subtree: true }));
+        // Nobody looks after the first picture, so no step comes, and the card goes: the curtain is gone by then and has to be there again until the second picture.
+        if (way !== 'seen') return;
+        const mark = performance.mark, frame = requestAnimationFrame, covers = () => !!document.querySelector('#loading');
+        let pictures = 0;
+        window.covers = [];
+        window.requestAnimationFrame = function (f) { return pictures === 1 ? 0 : frame.call(window, f); };
+        performance.mark = function (name, ...a) { if (name === 'orc-first-picture') { pictures += 1; window.covers.push(covers()); if (pictures === 1) setTimeout(() => { window.covers.push(covers()); lose(); }, 50); } return mark.call(this, name, ...a); };
       }, way);
       await page.goto(o.url + query);
       const words = new RegExp(`level ${level} steps [1-9]`), what = `${query || 'no level'}, ${way}`;
       assert.ok(await until(async () => words.test(await page.locator('#words').innerText())), `${what}: ${await page.locator('#stop').innerText()}`);
-      const seen = await page.evaluate(() => ({ made: [...new Set(window.made)], notices: window.notices, begun: performance.getEntriesByName('orc-first-picture').length, fell: performance.getEntriesByName('orc-fell').length, stopped: !document.querySelector('#stop').hidden }));
-      assert.deepEqual(seen, { made: ['createRenderPipelineAsync 1', 'createRenderPipeline 2'], notices: 0, begun: 1, fell: 0, stopped: false }, what);
+      const seen = await page.evaluate(() => ({ made: [...new Set(window.made)], notices: window.notices, begun: performance.getEntriesByName('orc-first-picture').length, covers: window.covers, fell: performance.getEntriesByName('orc-fell').length, stopped: !document.querySelector('#stop').hidden }));
+      const late = way === 'seen';
+      assert.ok(late ? seen.notices > 0 : !seen.notices, `${what}: ${seen.notices} notices`);
+      assert.deepEqual(seen, { made: ['createRenderPipelineAsync 1', `createRenderPipeline ${way === 'twice' ? 3 : 2}`], notices: seen.notices, begun: late ? 2 : 1, covers: late ? [true, false, true] : undefined, fell: 0, stopped: false }, what);
     } finally { await page.close(); }
   };
   try {
-    for (const way of ['picture', 'itself', 'pipeline', 'goes']) await Promise.all([['', 1], ['?level=low', 0], ['?level=medium', 1], ['?level=high', 2]].map(([query, level]) => one(query, level, way)));
+    for (const way of ways) await Promise.all([['', 1], ['?level=low', 0], ['?level=medium', 1], ['?level=high', 2]].map(([query, level]) => one(query, level, way)));
   } finally { await browser.close(); await o.end(); g.end(); }
-});
+};
+test('a card without room for pipelines side by side gets them one after the other, at the same level, and the game begins once', () => roomless(['picture', 'itself', 'pipeline', 'goes']));
+test('a card that goes between the first picture and the first step: the curtain comes back until the game has begun anew', () => roomless(['seen']));
+test('a card without room for pipelines side by side whose next card goes while the game begins again gets one more', () => roomless(['twice']));
 
 test('on low a card without room for the store of old surfaces gets a smaller one before the page gives up', async () => {
   const g = game(({ swap }) => {

@@ -377,7 +377,8 @@ function curtain(name) {
 /** The same, and its line moves with what has come. */
 function covered(name) {
   const cover = curtain(name), moves = setInterval(() => { if (running) cover.show(coming.part()); else clearInterval(moves); }, 50);
-  return { ...cover, end: () => { clearInterval(moves); cover.end(); } };
+  const whole = { ...cover, stands: true, end: () => { whole.stands = false; clearInterval(moves); cover.end(); } };
+  return whole;
 }
 /** One sentence over the game, for a few seconds. */
 function told(text, long = 5000) {
@@ -577,21 +578,21 @@ function live(o, cover, again = false) {
   /** Whether all that failed may be that there was no room for pipelines side by side. It is so once at most, and never when somebody plays already. */
   const abreast = !oneByOne, early = () => abreast && !game.steps && here();
   /** Then it begins once more with the same quality and the same room, one pipeline after the other, before there is less of anything or the page gives up. */
-  const singly = async (why) => {
-    console.warn(`The graphics card had no room for all pipelines at once (${why || 'out of graphics memory'}). Beginning once more, one after the other.`);
+  const singly = (why, screen = stopScreen({ kind: 'card', memory: true, level: ref.level, href: location.href })) => {
+    console.warn(`The game couldn’t begin with all pipelines made at once (${why || 'out of graphics memory'}). Beginning once more, one after the other.`);
     end();
     oneByOne = true;
-    let next;
-    try { next = await open(ref.level, small); } catch (e) { cantStart(e); return; }
-    if (running) live(next, cover, again);
+    // That is no fall for whoever waits before the curtain: the game begins later, and nothing tells of it. But it goes with the first picture, and the first
+    // step comes only when somebody looks: whoever comes back then to a page without one sees a new one, and is told.
+    const { stands } = cover;
+    risen(screen, stands ? cover : undefined, !stands || again, cantStart);
   };
-  o.early = (why) => early() && (singly(why).catch(wrong), true);
+  o.early = (why) => early() && (singly(why), true);
   const risen = (screen, ...as) => rise(ref.level, screen, small, ...as).catch((e) => { note(plain(e)); stop(screen.title, screen.text, screen.link); });
   /** The card is gone, or the game crashed. Whoever makes a game has to read why, and at once; whoever plays wants to go on. */
   const fall = (screen, may = true, room = true) => {
     if (!here()) return;
-    // That is no fall for whoever waits before the curtain: the game begins later, and nothing tells of it.
-    if (room && early()) { end(); oneByOne = true; risen(screen, cover, again); return; }
+    if (room && early()) { singly(screen.title, screen); return; }
     if (dev || !may || !falls.may()) { stop(screen.title, screen.text, screen.link); return; }
     performance.mark('orc-fell', { detail: `${screen.title}\n${screen.text}` });      // orc publish finds it here, though the game goes on
     cover.end();
@@ -855,7 +856,7 @@ function live(o, cover, again = false) {
     const short = await host.device.popErrorScope();
     if (!here()) return;
     if (short) {
-      if (early()) { await singly(short.message); return; }
+      if (early()) { singly(short.message); return; }
       // What old surfaces show is kept on the card, and on low that can be less: it looks softer there.
       const less = !small && level === 0 && !!game.about.store && !game.steps;
       if (!less && (level !== 1 || params.has('level') || game.steps)) {
@@ -889,7 +890,11 @@ function live(o, cover, again = false) {
 
 /** The game fell. It begins again by itself, from its save if it has one, or says why it can't. */
 let rising = false;
-async function rise(level, screen, small, cover = covered(document.title), again = true) {
+async function rise(level, screen, small, cover = covered(document.title), again = true, cant = (e) => {
+  note(plain(e));
+  // Without a card for all of its questions this page gets none any more. One that is loaded anew may, and goes on from the save.
+  stop(screen.title, screen.text, screen.link ?? (e.found && { again: 'Try again' }));
+}) {
   rising = true;
   const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
   for (let turn = 1; ; turn++) {
@@ -899,11 +904,8 @@ async function rise(level, screen, small, cover = covered(document.title), again
     if (!running) return;
     let o;
     try { o = await open(level, small); } catch (e) {
-      note(plain(e));
-      // Without a card for all of its questions this page gets none any more. One that is loaded anew may, and goes on from the save.
-      if (e.found) { stop(screen.title, screen.text, screen.link ?? { again: 'Try again' }); return; }
-      if (falls.may()) continue;
-      stop(screen.title, screen.text, screen.link);
+      if (!e.found && falls.may()) { note(plain(e)); continue; }
+      cant(e);
       return;
     }
     if (running && !o.lost) { rising = false; live(o, cover, again); return; }
