@@ -1,0 +1,12 @@
+seed 37
+hold ahead 300s
+expect hero.z < -880
+expect on_road = true
+hold ahead 300s
+expect state = playing
+expect hero.z < -1780
+expect hero.z > -1800
+expect relief > 8
+expect air = 0
+expect on_road = true
+expect tiles = 25

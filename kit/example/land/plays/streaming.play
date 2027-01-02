@@ -1,0 +1,12 @@
+seed 37
+scene streaming
+wait 1
+expect tiles = 21
+expect replacements = 1
+wait 4
+expect tiles = 25
+wait 1195
+expect replacements = 1200
+expect tiles = 25
+expect air = 0
+expect on_road = true

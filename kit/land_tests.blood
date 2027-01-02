@@ -1,0 +1,255 @@
+namespace kit
+
+priv fn test_hills(seed: u64, place: LandPlace) -> LandPoint {
+    let p = place.at()
+    let y = 0.5 * (p.x * 0.31 + (seed % 97).to_f32()).sin() + 0.3 * (p.z * 0.43).cos()
+    LandPoint { height: y, color: rgb(0x765432).mix(rgb(0x98BE56), y + 0.5), stuff: .Grass, surface: Surface { tag: 7 } }
+}
+
+priv fn fill_land(mut g: Land, at: Vec3, make: (u64, LandPlace) -> LandPoint) {
+    for _ in 0..25u32 { g.step(at, make) }
+    assert g.ready() && g.count() == 25 && g.problem().is_empty()
+}
+
+priv fn big_field(seed: u64, origin: i64, side: u64) -> Option<Heightfield> {
+    let heights: Vec<f32> = []
+    for j in 0..side {
+        for i in 0..side {
+            let p = LandPlace { col: origin + i.to_i64(), row: origin + j.to_i64(), spacing: 1.0 }
+            heights.push(test_hills(seed, p).height)
+        }
+    }
+    heightfield(vec3(origin.to_f32(), 0.0, origin.to_f32()), 1.0, side, side, heights, Surface { tag: 7 })
+}
+
+test "land: walking across tiles stays within a millimetre of one field at every step" {
+    let .Some(field) = big_field(11, -64, 129) else { assert false ; return }
+    let g = land(11, 8, 1.0)
+    // Along an edge, across rows and columns, and through their meeting point.
+    for way in [RIGHT, AHEAD, RIGHT.plus(AHEAD).unit()] {
+        let w = walker(way.times(-41.0).plus(UP.times(2.0)))
+        fill_land(mut g, w.at, test_hills)
+        let other = w
+        for i in 0..960u32 {
+            g.step(w.at, test_hills)
+            let want = if i < 60 { Vec3 {} } else { way }
+            w.step_on(want, false, false, [], g)
+            other.step_on(want, false, false, [], field)
+            assert w.at.far_from(other.at) < 0.001
+            if i >= 60 { assert w.on_ground() && !w.bumped && w.ground_surface.tag == 7 }
+        }
+        assert w.at.dot(way) > 43.0
+    }
+}
+
+test "land: a car straddles a seam and drives over six more, just as on one field" {
+    let .Some(field) = big_field(14, -64, 129) else { assert false ; return }
+    let g = land(14, 8, 1.0)
+    let .Some(start) = field.sample(0.0, 25.0) else { assert false ; return }
+    let v = vehicle(start.at, vec3(1.9, 1.3, 4.2))
+    let other = v
+    fill_land(mut g, v.at, test_hills)
+    for _ in 0..190u32 {
+        g.step(v.at, test_hills)
+        let hit = v.step_on(1.0, 0.0, false, [], g)
+        assert hit == other.step_on(1.0, 0.0, false, [], field)
+        assert v == other && v.grounded && !hit.bumped && v.ground_surface.tag == 7
+    }
+    assert v.at.z < -28.0
+}
+
+test "land: samples, rays and swept balls on seams use whole-field order, including negative tiles" {
+    let g = land(23, 8, 1.0)
+    fill_land(mut g, Vec3 {}, test_hills)
+    let .Some(field) = big_field(23, -16, 41) else { assert false ; return }
+    for x in [-16.0f32, -8.0, -0.0001, 0.0, 0.0001, 8.0, 16.0, 24.0] {
+        for z in [-16.0f32, -8.0, -4.2, 0.0, 8.0, 13.0, 24.0] {
+            let sample = g.sample(x, z)
+            assert sample.is_some() && sample == field.sample(x, z)
+            let r = ray(vec3(x, 5.0, z), DOWN)
+            assert g.ray(r, 10.0) == field.ray(r, 10.0)
+            assert g.first_ball(r, 0.4, 10.0) == field.first_ball(r, 0.4, 10.0)
+        }
+    }
+    let rng = std.rand.seeded(42)
+    for _ in 0..240u32 {
+        let r = ray_to(vec3(-15.0, 1.0, rng.range_f32(-16.0, 24.0)), vec3(23.5, -1.0, rng.range_f32(-16.0, 24.0)))
+        assert g.ray(r, 40.0) == field.ray(r, 40.0)
+        assert g.first_ball(r, 0.6, std.f32.INFINITY) == field.first_ball(r, 0.6, std.f32.INFINITY)
+    }
+}
+
+priv fn test_banks(seed: u64, p: LandPlace) -> LandPoint {
+    let a = test_hills(seed, p)
+    // Exact plane distances for the tied ray on the edge between grass and sand.
+    a.height = (a.height * 16.0).floor() / 16.0
+    if p.col < 0 || p.row == 1 { return a }
+    LandPoint { stuff: .Sand, surface: Surface { tag: 9, grip: 0.25 }, ..a }
+}
+test "land: cell finishes and surfaces change together, shared corners agree even across a wrap" {
+    let g = land(1, 4, 0.75)
+    fill_land(mut g, Vec3 {}, test_banks)
+    for (x, tag) in [(-0.2f32, 7u32), (0.0f32, 7u32), (0.1f32, 9u32)] {
+        let .Some(h) = g.ray(ray(vec3(x, 2.0, 0.375), DOWN), 4.0) else { assert false ; return }
+        assert h.surface.tag == tag && g.material(h.which) == h.surface
+        assert g.face_up(h.which) == h.normal.y
+        let .Some(s) = g.sample(x, 0.375) else { assert false ; return }
+        assert s.which == h.which && s.surface == h.surface
+    }
+    let p = Picture.new()
+    g.draw(mut p, 3)
+    let meshes = land_meshes()
+    assert p.mesh_updates.len() == p.things.len() && p.things.len() > 25
+    let (triangles, shared) = (0u64, 0u64)
+    let corner: Option<[f32; 6]> = .None
+    let ids = Set.new<u32>()
+    for k in 0..p.things.len() {
+        let t = p.things[k]
+        let .Own(id) = t.shape else { assert false ; return }
+        assert ids.insert(id) && id >= 3 && id.to_u64() < meshes.len() + 3
+        assert p.mesh_updates[k].index == id && p.mesh_updates[k].version != 0
+        let m = p.mesh_updates[k].mesh
+        triangles += m.triangles()
+        for i in 0..m.corners.len() {
+            let v = m.corners[i]
+            if v[0] == 0.0 && v[2] == 0.0 {
+                if corner is .Some(old) { assert old == v }
+                corner = .Some(v)
+                shared += 1
+                assert m.paints[i] == test_banks(1, LandPlace { col: 0, row: 0, spacing: 0.75 }).color.light()
+            }
+        }
+        for i in 0..m.triangles() {
+            let a = vertex(m, 3 * i)
+            let b = vertex(m, 3 * i + 1)
+            let c = vertex(m, 3 * i + 2)
+            let mid = a.plus(b).plus(c).times(1.0 / 3.0)
+            let .Some(h) = g.sample(mid.x, mid.z) else { assert false ; return }
+            assert (h.at.y - mid.y).abs() < 0.00001 && b.minus(a).cross(c.minus(a)).y > 0.0
+            assert (t.stuff == .Grass && h.surface.tag == 7) || (t.stuff == .Sand && h.surface.tag == 9)
+        }
+    }
+    assert shared == 4 && triangles == 25 * 4 * 4 * 2
+}
+
+priv fn same_land(a: Land, b: Land) {
+    assert a.count() == b.count() && a.left == b.left && a.back == b.back
+    for i in 0..25u64 {
+        let .Some(t) = a.tiles[i] else { assert b.tiles[i].is_none() ; continue }
+        let .Some(u) = b.tiles[i] else { assert false ; return }
+        assert t.x == u.x && t.z == u.z && t.surfaces == u.surfaces && t.grid.heights == u.grid.heights
+        assert t.patches.len() == u.patches.len()
+        for j in 0..t.patches.len() {
+            let v = t.patches[j]
+            let w = u.patches[j]
+            assert v.stuff == w.stuff && v.version == w.version
+            assert v.mesh.corners == w.mesh.corners && v.mesh.paints == w.mesh.paints && v.mesh.indices == w.mesh.indices
+        }
+    }
+}
+
+test "land: one tile per step even after a jump; returning regenerates every corner and colour" {
+    let g = land(51)
+    assert !g.ready() && g.count() == 0 && g.sample(0.0, 0.0).is_none()
+    for i in 1..=25u64 {
+        let calls = 0u32
+        g.step(Vec3 {}, { seed, p => calls += 1 ; test_banks(seed, p) })
+        assert calls == 35 * 35
+        assert g.count() == i && g.ready() == (i == 25)
+        assert g.sample(0.0, 0.0).is_some()
+    }
+    let home = g.clone()
+    g.step(Vec3 {}, { seed, p => assert false ; test_banks(seed, p) })
+    g.step(vec3(-0.01, 0.0, -0.01), test_banks)
+    assert g.count() == 17 && !g.ready()
+    let away = vec3(1600.5, 0.0, -479.5)
+    for i in 1..=25u64 {
+        g.step(away, test_banks)
+        assert g.count() == i && g.sample(away.x, away.z).is_some()
+        assert g.sample(0.0, 0.0).is_none() && g.ray(ray(UP, DOWN), 3.0).is_none()
+    }
+    fill_land(mut g, Vec3 {}, test_banks)
+    same_land(home, g)
+    let other = land(52)
+    fill_land(mut other, Vec3 {}, test_banks)
+    assert other.sample(0.0, 0.0) != g.sample(0.0, 0.0)
+    let (p, q) = (Picture.new(), Picture.new())
+    home.draw(mut p)
+    other.draw(mut q)
+    assert p.mesh_updates[0].index == q.mesh_updates[0].index && p.mesh_updates[0].version != q.mesh_updates[0].version
+}
+
+test "land: same seed and input repeat to the bit, whether drawn or not" {
+    let (a, b) = (land(3, 6, 1.0), land(3, 6, 1.0))
+    let w = walker(UP)
+    let v = w
+    fill_land(mut a, w.at, test_banks)
+    fill_land(mut b, v.at, test_banks)
+    let far = 0.0f32
+    for i in 0..2400u32 {
+        let go = if i < 1200 { AHEAD.plus(RIGHT) } else { RIGHT.times(-1.0) }
+        a.step(w.at, test_banks)
+        b.step(v.at, test_banks)
+        w.step_on(go, i % 170 == 65, true, [], a)
+        v.step_on(go, i % 170 == 65, true, [], b)
+        if i % 61 == 0 {
+            let p = Picture.new()
+            a.draw(mut p)
+            same_land(a, b)
+        }
+        assert w == v
+        for (x, y) in [(w.at.x, v.at.x), (w.at.y, v.at.y), (w.at.z, v.at.z)] { assert x.to_bits() == y.to_bits() }
+        far = far.max(w.at.x)
+    }
+    assert far > 65.0 && w.at.x < -10.0
+    same_land(a, b)
+}
+
+priv fn land_capacity(g: Land) -> u64 {
+    let room = g.tiles.cap()
+    for slot in g.tiles {
+        let .Some(t) = slot else { continue }
+        room += t.grid.heights.cap() + t.surfaces.cap() + t.patches.cap()
+        for v in t.patches { room += v.mesh.corners.cap() + v.mesh.paints.cap() + v.mesh.indices.cap() }
+    }
+    room
+}
+
+test "land: ten thousand tile crossings keep fixed storage, including meshes and surfaces" {
+    let g = land(2, 2, 1.0)
+    fill_land(mut g, Vec3 {}, test_hills)
+    let room = land_capacity(g)
+    for step in 1..=10000u64 {
+        let at = vec3(-2.0 * step.to_f32(), 0.0, 0.25)
+        for i in 1..=5u64 {
+            g.step(at, test_hills)
+            assert g.count() == 20 + i && g.tiles.len() == 25
+        }
+        assert g.ready() && g.sample(at.x, at.z).is_some() && land_capacity(g) == room
+        for slot in g.tiles {
+            let .Some(t) = slot else { assert false ; return }
+            assert t.x >= -step.to_i64() - 2 && t.x <= -step.to_i64() + 2
+            assert t.grid.heights.len() == 9 && t.surfaces.len() == 4 && t.patches.len() == 1
+            let m = t.patches[0].mesh
+            assert m.corners.len() == 9 && m.paints.len() == 9 && m.indices.len() == 24
+        }
+    }
+}
+
+test "land: invalid budgets, places and recipes stop with a reason and no partial tile" {
+    for n in [0u32, 33, std.u32.MAX] { assert land(0, n).problem().contains("cells") }
+    for spacing in [0.0f32, 0.1, 2000.0, std.f32.INFINITY, std.f32.NAN] {
+        assert land(0, 1, spacing).problem().contains("spacing")
+    }
+    for x in [std.f32.NAN, std.f32.INFINITY, -1.0e12] {
+        let g = land(1)
+        g.step(vec3(x, 0.0, 0.0), test_hills)
+        assert g.count() == 0 && g.problem().contains("Land.step")
+    }
+    let bad = land(1)
+    bad.step(Vec3 {}, { seed, p =>
+        let h = test_hills(seed, p)
+        if p.col == 33 { LandPoint { height: std.f32.NAN, ..h } } else { h }
+    })
+    assert bad.count() == 0 && bad.problem().contains("column 33")
+}

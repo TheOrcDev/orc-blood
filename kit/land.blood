@@ -1,0 +1,262 @@
+/// Near ground made one tile at a time. Only the seed and the recipe outlive a visit.
+namespace kit
+
+/// Whole steps on the game's grid, even at a corner shared by four tiles.
+@derive(Copy, Eq, Show)
+pub struct LandPlace { pub col: i64, pub row: i64, pub spacing: f32 }
+pub fn LandPlace.at(p: LandPlace) -> Vec3 { vec3(p.col.to_f32() * p.spacing, 0.0, p.row.to_f32() * p.spacing) }
+
+/// Height and colour at the corner. Stuff and grip for the cell that begins here, towards +x and +z.
+@derive(Copy, Eq, Show)
+pub struct LandPoint {
+    pub height: f32
+    pub color: Color
+    pub stuff: Stuff = .Plain
+    pub surface: Surface = Surface {}
+}
+
+priv const LAND_SIDE: u64 = 5
+priv const LAND_SLOTS: u64 = LAND_SIDE * LAND_SIDE
+priv const LAND_STUFFS: u64 = 15
+priv struct LandPatch { stuff: Stuff, mesh: Mesh, version: u64 }
+priv struct LandTile {
+    x: i64
+    z: i64
+    grid: Heightfield
+    surfaces: Vec<Surface>
+    patches: Vec<LandPatch>
+}
+pub struct Land {
+    priv seed: u64
+    priv cells: u64
+    priv spacing: f32
+    priv left: i64 = 0
+    priv back: i64 = 0
+    priv tiles: Vec<Option<LandTile>>
+    priv count: u64 = 0
+    priv wrong: str = ""
+}
+
+/// Starts empty. For a full view at the start, call step 25 times before play.
+pub fn land(seed: u64, cells: u32 = 32, spacing: f32 = 2.0) -> Land {
+    let g = Land { seed, cells: cells.to_u64(), spacing, tiles: Vec.filled(LAND_SLOTS, .None) }
+    if cells < 1 || cells > 32 { g.wrong = "kit.land needs 1 to 32 cells on a side. It got $cells." }
+    // With sixteenths, adding a tile's origin rounds exactly as counting from zero.
+    if !(spacing >= 0.0625 && spacing <= 1024.0 && (spacing * 16.0).floor() == spacing * 16.0) {
+        g.wrong = "kit.land needs spacing in whole sixteenths of a metre, from 0.0625 to 1024. It got $spacing."
+    }
+    g
+}
+pub fn Land.count(g: Land) -> u64 { g.count }
+pub fn Land.ready(g: Land) -> bool { g.count == LAND_SLOTS && g.wrong.is_empty() }
+/// If a place or a recipe is bad the ring stops. Give the reason to the player.
+pub fn Land.problem(g: Land) -> view str from { g } { g.wrong }
+
+// A tile keeps its slot in the picture even when the square moves. Wrap on both sides of zero.
+priv fn land_slot(x: i64, z: i64) -> u64 {
+    let n = LAND_SIDE.to_i64()
+    (((z % n + n) % n) * n + (x % n + n) % n).to_u64()
+}
+
+/// Once per step, before walking. One tile at most, nearest first. No list of past or future tiles.
+/// Give the same recipe each time. A game is Storable, so it cannot keep the function itself.
+pub fn Land.step(mut g: Land, at: Vec3, make: (u64, LandPlace) -> LandPoint) {
+    if !g.wrong.is_empty() { return }
+    let width = g.cells.to_f32() * g.spacing
+    if !at.is_finite() || !(at.x.abs().max(at.z.abs()) + 3.0 * width + g.spacing <= 1048576.0) {
+        g.wrong = "Land.step at ${say(at)}: keep the ring and one extra cell within 1048576 metres of zero in x and z."
+        return
+    }
+    let (x, z) = (at.x.to_f64() / width.to_f64(), at.z.to_f64() / width.to_f64())
+    let (left, back) = (x.floor().to_i64() - 2, z.floor().to_i64() - 2)
+    if left != g.left || back != g.back {
+        g.left = left
+        g.back = back
+        for slot in mut g.tiles {
+            if slot is .Some(t) {
+                if t.x < left || t.x >= left + LAND_SIDE.to_i64() || t.z < back || t.z >= back + LAND_SIDE.to_i64() {
+                    slot = .None
+                    g.count -= 1
+                }
+            }
+        }
+    }
+    if g.ready() { return }
+    let (tx, tz, best) = (left, back, std.f64.INFINITY)
+    for j in 0..LAND_SIDE {
+        for i in 0..LAND_SIDE {
+            let (a, b) = (left + i.to_i64(), back + j.to_i64())
+            if g.tiles[land_slot(a, b)].is_some() { continue }
+            let (dx, dz) = (a.to_f64() + 0.5 - x, b.to_f64() + 0.5 - z)
+            let far = dx * dx + dz * dz
+            if far < best || (i == 2 && j == 2) { tx = a ; tz = b ; best = far }
+        }
+    }
+    let made = make_land_tile(g.seed, make, g.cells, g.spacing, tx, tz)
+    match made {
+        .Ok(t) => { g.tiles[land_slot(tx, tz)] = .Some(t) ; g.count += 1 }
+        .Err(why) => { g.wrong = why }
+    }
+}
+
+priv fn make_land_tile(seed: u64, make: (u64, LandPlace) -> LandPoint, n: u64, spacing: f32, x: i64, z: i64) -> Result<LandTile, str> {
+    let (col, row) = (x * n.to_i64(), z * n.to_i64())
+    let at = LandPlace { col, row, spacing }.at()
+    // One extra sample on each side gives both tiles the same normal without asking a neighbour.
+    let stride = n + 3
+    let points: Vec<LandPoint> = Vec.with_capacity(stride * stride)
+    let heights: Vec<f32> = Vec.with_capacity((n + 1) * (n + 1))
+    let surfaces: Vec<Surface> = Vec.with_capacity(n * n)
+    let stuffs: Vec<Stuff> = []
+    for j in 0..stride {
+        for i in 0..stride {
+            let place = LandPlace { col: col + i.to_i64() - 1, row: row + j.to_i64() - 1, spacing }
+            let p = make(seed, place)
+            if !whole(p.height) || !whole(p.surface.grip) || !whole(p.surface.bounce) {
+                return .Err("kit.land at column ${place.col}, row ${place.row}: give finite height, grip and bounce within 1e12.")
+            }
+            points.push(p)
+            if i == 0 || j == 0 || i > n + 1 || j > n + 1 { continue }
+            heights.push(p.height)
+            if i <= n && j <= n {
+                surfaces.push(p.surface)
+                if !stuffs.contains(p.stuff) { stuffs.push(p.stuff) }
+            }
+        }
+    }
+    let .Some(grid) = heightfield(at, spacing, n + 1, n + 1, heights, Surface {}) else {
+        return .Err("kit.land cannot place tile ($x, $z) at ${say(at)}. Check the spacing and heights.")
+    }
+    let patches: Vec<LandPatch> = []
+    for stuff in stuffs { patches.push(land_patch(grid, points, stuff)) }
+    .Ok(LandTile { x, z, grid, surfaces, patches })
+}
+
+// A Thing has one Stuff. Share corners within each patch; never paint a cell twice.
+priv fn land_patch(grid: Heightfield, points: [LandPoint], stuff: Stuff) -> LandPatch {
+    let (side, stride) = (grid.cols, grid.cols + 2)
+    let ids = Vec.filled(side * side, std.u32.MAX)
+    let mesh = Mesh.new()
+    for j in 0..side - 1 {
+        for i in 0..side - 1 {
+            if points[(j + 1) * stride + i + 1].stuff != stuff { continue }
+            let k = j * side + i
+            for v in [k, k + side, k + side + 1, k + 1] {
+                if ids[v] != std.u32.MAX { continue }
+                let (a, b) = (v % side, v / side)
+                let c = (b + 1) * stride + a + 1
+                let dx = points[c - 1].height - points[c + 1].height
+                let dz = points[c - stride].height - points[c + stride].height
+                let normal = vec3(dx, 2.0 * grid.cell, dz).unit()
+                ids[v] = mesh.painted(grid_point(grid, a, b), normal, points[c].color.light())
+            }
+            mesh.join(ids[k], ids[k + side], ids[k + side + 1])
+            mesh.join(ids[k], ids[k + side + 1], ids[k + 1])
+        }
+    }
+    let version = land_version(mesh)
+    LandPatch { stuff, mesh, version }
+}
+
+// Step numbers repeat on restart. Mark what goes to the card instead.
+@overflow(wrap)
+priv fn land_version(m: Mesh) -> u64 {
+    let h = 0xcbf29ce484222325u64
+    for c in m.corners { for v in c { h = (h ^ v.to_bits().to_u64()) * 0x100000001b3 } }
+    for p in m.paints { for v in [p.x, p.y, p.z] { h = (h ^ v.to_bits().to_u64()) * 0x100000001b3 } }
+    for i in m.indices { h = (h ^ i.to_u64()) * 0x100000001b3 }
+    h
+}
+
+/// Reserve in Game.meshes. Also say `fn meshes_change() -> bool { true }`.
+pub fn land_meshes() -> Vec<Mesh> { Vec.filled(LAND_SLOTS * LAND_STUFFS, Mesh.new()) }
+/// Give every live shape on every draw. Several steps can pass between pictures.
+pub fn Land.draw(g: Land, mut p: Picture, first: u32 = 0) {
+    for i in 0..g.tiles.len() {
+        if g.tiles[i] is .Some(t) {
+            for patch in t.patches {
+                let id = first.to_u64() + i * LAND_STUFFS + patch.stuff.code().to_u64()
+                let index = std.num.min(id, std.u32.MAX.to_u64()).to_u32()
+                p.update_mesh(index, patch.mesh, patch.version)
+                p.add(Thing { shape: .Own(index), at: Vec3 {}, stuff: patch.stuff, rough: 1.0 })
+            }
+        }
+    }
+}
+
+/// Number faces by rows of the whole square, not slot order. At a seam, ties then go to
+/// the same face as on one big Heightfield. Only use these numbers until the next step.
+priv fn land_cell(g: Land, i: u64) -> (u64, u64) {
+    let side = LAND_SIDE * g.cells
+    let (a, b) = (i / 2 % side, i / 2 / side)
+    let slot = land_slot(g.left + (a / g.cells).to_i64(), g.back + (b / g.cells).to_i64())
+    (slot, b % g.cells * g.cells + a % g.cells)
+}
+
+// Keep the margin even when the place is so far from zero that adding it in f32 loses it.
+priv fn land_range(base: i64, n: u64, spacing: f32, p: f32, w: f32, q: GroundQuery) -> (u64, u64) {
+    let end = if w == 0.0 { p.to_f64() } else { p.to_f64() + w.to_f64() * q.limit.to_f64() }
+    let extra = q.radius.to_f64() + ON_IT.to_f64()
+    let start = (base * n.to_i64()).to_f64()
+    let size = (n * LAND_SIDE).to_f64()
+    let low = (p.to_f64().min(end) - extra) / spacing.to_f64() - start
+    let high = (p.to_f64().max(end) + extra) / spacing.to_f64() - start
+    (low.floor().clamp(0.0, size).to_u64(), (high.floor() + 1.0).clamp(0.0, size).to_u64())
+}
+
+impl Ground for Land {
+    fn material(g: Self, i: u64) -> Surface {
+        let (slot, k) = land_cell(g, i)
+        let .Some(t) = g.tiles[slot] else { return Surface {} }
+        t.surfaces[k]
+    }
+    fn face_up(g: Self, i: u64) -> f32 {
+        let (slot, k) = land_cell(g, i)
+        let .Some(t) = g.tiles[slot] else { return 0.0 }
+        t.grid.face_up(k * 2 + i % 2)
+    }
+    fn trace(g: Self, mut q: GroundQuery) {
+        if g.count == 0 { return }
+        let (p, w, n) = (q.r.from, q.r.way, g.cells)
+        let (left, right) = land_range(g.left, n, g.spacing, p.x, w.x, q)
+        if left >= right { return }
+        let (back, front) = land_range(g.back, n, g.spacing, p.z, w.z, q)
+        for row in back..front {
+            let j = row % n
+            for col in left / n..=(right - 1) / n {
+                let slot = land_slot(g.left + col.to_i64(), g.back + (row / n).to_i64())
+                let .Some(t) = g.tiles[slot] else { continue }
+                let offset = col * n
+                let lo = std.num.max(left, offset) - offset
+                let hi = std.num.min(right - offset, n)
+                let (first, end) = row_range(t.grid, j, q, lo, hi)
+                for i in first..end {
+                    let (a, b) = grid_cell(t.grid, i, j)
+                    let index = (row * LAND_SIDE * n + offset + i) * 2
+                    let surface = t.surfaces[j * n + i]
+                    try_face(mut q, Face { surface, ..a }, index)
+                    try_face(mut q, Face { surface, ..b }, index + 1)
+                }
+            }
+        }
+    }
+}
+
+/// Only made tiles count. On an edge a neighbour may still be waiting for its turn.
+pub fn Land.sample(g: Land, x: f32, z: f32) -> Option<Hit> {
+    let best: Option<Hit> = .None
+    let n = g.cells
+    for slot in g.tiles {
+        let .Some(t) = slot else { continue }
+        let .Some(h) = t.grid.sample(x, z) else { continue }
+        let k = h.which / 2
+        let i = (t.x - g.left).to_u64() * n + k % n
+        let j = (t.z - g.back).to_u64() * n + k / n
+        let which = (j * LAND_SIDE * n + i) * 2 + h.which % 2
+        if best is .Some(old) && old.which < which { continue }
+        best = .Some(Hit { which, surface: t.surfaces[k], ..h })
+    }
+    best
+}
+pub fn Land.ray(g: Land, r: Ray, most: f32) -> Option<Hit> { on_ground_ray(g, r, 0.0, most) }
+pub fn Land.first_ball(g: Land, r: Ray, radius: f32, most: f32) -> Option<Hit> { on_ground_ray(g, r, radius, most) }
