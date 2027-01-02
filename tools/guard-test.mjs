@@ -577,6 +577,31 @@ try {
       found('a short word between the corners, and a shape key over it', 'a.glb', glb({ corner: wider, stride: 20, index: Buffer.alloc(600), change: (j) => { j.bufferViews.push({ buffer: 0, byteOffset: j.bufferViews[2].byteOffset, byteLength: CORNERS * 12 }); j.accessors.push({ bufferView: 3, componentType: 5126, type: 'VEC3', count: CORNERS }); j.meshes[0].primitives[0].targets = [{ POSITION: 2 }]; } }));
       found('a short word behind a shape key', 'a.glb', glb({ ...key(), extra: Buffer.concat([corners(), short]) }));
     }
+    // How bones turn in a movement: the word lies in the number 0.2424.
+    {
+      const STEPS = 400, chance = Buffer.from('Q7x>', 'latin1'), at = 16 * 77;
+      const turn = ({ put = chance, where = at, rest = true, steps = STEPS, a = {}, view = {}, path = 'rotation', how, names = {}, also = () => {} } = {}) => {
+        const turned = Buffer.alloc(steps * 16); for (let i = 0; i < steps; i++) turned.writeFloatLE(1, i * 16 + 12);
+        put.copy(turned, where);
+        if (rest) { const x = turned.readFloatLE(at); turned.writeFloatLE(Math.sqrt(1 - x * x), at + 12); }
+        const time = Buffer.alloc(STEPS * 4); for (let i = 0; i < STEPS; i++) time.writeFloatLE(i / 30, i * 4);
+        return { corner: corners(Buffer.alloc(8)), index: Buffer.alloc(600), extra: Buffer.concat([turned, time]), change: (j) => {
+          const from = j.bufferViews[3].byteOffset; j.bufferViews[3].byteLength = turned.length; j.bufferViews.push({ buffer: 0, byteOffset: from + turned.length, byteLength: time.length });
+          j.accessors.push({ bufferView: 3, componentType: 5126, type: 'VEC4', count: steps, ...a }, { bufferView: 4, componentType: 5126, type: 'SCALAR', count: STEPS }); Object.assign(j.bufferViews[3], view);
+          j.nodes = [{ name: names.bone ?? 'arm' }]; j.animations = [{ name: names.move ?? 'Wave', samplers: [{ input: 3, output: 2, ...(how && { interpolation: how }) }], channels: [{ sampler: 0, target: { node: 0, path } }] }]; also(j); } };
+      };
+      passes('chance in how a bone turns', 'a.glb', glb(turn())); passes('and step by step', 'a.glb', glb(turn({ how: 'STEP' })));
+      passes('and in two movements that share it', 'a.glb', glb(turn({ also: (j) => j.animations.push(structuredClone(j.animations[0])) })));
+      for (const [what, names] of [['the name of a movement', { move: 'Q7x' }], ['the name of a bone', { bone: 'Q7x' }], ['a name, as a part of it', { move: 'Wave Q7x 2' }]]) found(`a short word that turns by chance and is also ${what}`, 'a.glb', glb(turn({ names })));
+      found('a longer name of a bone', 'a.glb', glb(turn({ names: { bone: 'zorgblatt' } })), 'line 2 of the list'); found('a short word in a remark of the model', 'a.glb', glb(turn({ also: (j) => { j.extras = { by: 'Q7x' }; } })));
+      for (const [what, put, says] of [['a longer word', long, 'line 2 of the list'], ['a longer word, two bytes a letter', Buffer.from('zorgblatt', 'utf16le'), 'line 2 of the list'], ['an address in plain letters', real, 'a mail address'], ['a folder', Buffer.from(folder), 'a folder of somebody'], ['a text', text]]) found(`${what} in how a bone turns`, 'a.glb', glb(turn({ put, rest: false })), says);
+      for (const [what, o] of [['not as long as 1', { rest: false, put: Buffer.from('Q7x>\0\0\0\0\0\0\0\0\0\0\0\0', 'latin1') }], ['how it moves', { path: 'translation' }], ['how it grows', { path: 'scale' }], ['how a shape comes', { path: 'weights' }], ['with curves between', { how: 'CUBICSPLINE' }], ['of fewer steps than times', { steps: STEPS - 1 }], ['of whole numbers', { a: { componentType: 5125 } }], ['of four bytes', { a: { componentType: 5121 } }], ['that is patched', { a: { sparse: { count: 0 } } }],
+        ['that is packed', { view: { extensions: { EXT_meshopt_compression: {} } } }], ['that no bone uses', { also: (j) => { j.animations[0].channels = []; } }], ['that no movement uses', { also: (j) => { delete j.animations; } }], ['that also says how it moves', { also: (j) => j.animations[0].channels.push({ sampler: 0, target: { node: 0, path: 'translation' } }) }],
+        ['that is a remark, too', { also: (j) => { j.meshes[0].primitives[0].attributes._COMMENT = 2; } }], ['that is a shape, too', { also: (j) => { j.meshes[0].primitives[0].targets = [{ _SECRET: 2 }]; } }], ['whose piece has another reader', { also: (j) => j.accessors.push({ bufferView: 3, componentType: 5121, type: 'SCALAR', count: 9 }) }], ['whose piece lies under another', { also: (j) => j.bufferViews.push({ buffer: 0, byteOffset: j.bufferViews[3].byteOffset + 16, byteLength: 64 }) }]])
+        built(`a short word in how a bone turns, ${what}`, { 'a.glb': glb(turn(o)) }, 1, '');
+      found('a joined phrase in how a bone turns', 'a.glb', glb(turn({ put: Buffer.from('Wq4K', 'latin1'), rest: false })), 'line 8 of the list');
+      found('a short word behind it', 'a.glb', glb((() => { const t = turn(); return { ...t, extra: Buffer.concat([t.extra, short]) }; })()));
+    }
     found('a text in what a shape turns into', 'a.glb', glb({ ...more(null, { componentType: 5126, type: 'VEC3' }), change: (j) => { j.accessors.push({ bufferView: 3, componentType: 5121, type: 'SCALAR', count: CORNERS }); j.meshes[0].primitives[0].targets = [{ _SECRET: 2, POSITION: 2 }]; } }));
     found('a text in an own kind of numbers, and no corners', 'a.glb', glb({ change: (j) => { j.accessors = [{ bufferView: 1, componentType: 5121, type: 'SCALAR', count: 600 }]; j.meshes[0].primitives = [{ attributes: { _COMMENT: 0 } }]; } }));
     for (const [what, change] of [['corners that aren\'t there', (j) => { delete j.accessors[1].bufferView; j.accessors[1].count = 1e6; }], ['packed corners', (j) => { j.bufferViews[2].extensions = { EXT_meshopt_compression: {} }; }], ['patched corners', (j) => { j.accessors[1].sparse = { count: 1 }; }], ['no corners at all', (j) => { j.meshes[0].primitives[0].attributes = {}; }], ['lines instead of triangles', (j) => { j.meshes[0].primitives[0].mode = 1; }], ['a count that isn\'t threefold', (j) => { j.accessors[0].count = 299; }]]) found(`a short word in triangles of ${what}`, 'a.glb', glb({ change }));

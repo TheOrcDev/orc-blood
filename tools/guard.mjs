@@ -14,7 +14,7 @@
 // So list each way to write it on a line of its own: zorb, Zorb and ZORB. From five letters on capitals don't matter.
 // `only in texts: zorb` looks for it in code, guides, messages and names, and not among the bytes of models, pictures and
 // packed files: three letters stand there by chance now and then. Every other line is looked for everywhere.
-// The packed points of a JPEG, a PNG, a WebP that isn't lossless or an .mp4 film (H.264), the samples of a .wav or an .mp3, the packed bytes of a gzip file that is opened and read here, and the corners and triangles of a .glb, are noise, and in some megabytes of noise a short word or
+// The packed points of a JPEG, a PNG, a WebP that isn't lossless or an .mp4 film (H.264), the samples of a .wav or an .mp3, the packed bytes of a gzip file that is opened and read here, and the corners, triangles and turning bones of a .glb, are noise, and in some megabytes of noise a short word or
 // a strange mail address stands by chance. So there, and only there, a word under five letters is passed over, and an address counts when it
 // is written in plain letters. All else in such a file is read as everywhere: names, comments, camera data, colour profiles, gaps, colours
 // and bones of corners, a film's sound and what its maker wrote between the pictures, what stands behind the end. A picture, film or sound that isn't built as it has to be is read whole, and such a .glb is refused.
@@ -440,7 +440,7 @@ function wholeJpeg(b) {
   while (b[at + 1] !== 0xd9) at += b[at + 1] === 0xff ? 1 : 2 + b.readUInt16BE(at + 2);
   return at + 2 === b.length;
 }
-/** What a .glb has in its second part: `pictures`, whole files, and `numbers`, those corners, triangles and shape keys that can be nothing
+/** What a .glb has in its second part: `pictures`, whole files, and `numbers`, those corners, triangles, shape keys and turning bones that can be nothing
  *  else: [from, to] each. All other numbers are read like everything else. Null when the file isn't built as it has to be. */
 function modelOf(b) {
   const need = (ok) => { if (!ok) throw new Error('odd'); }, whole = (...n) => need(n.every((x) => Number.isInteger(x) && x >= 0));
@@ -527,6 +527,31 @@ function modelOf(b) {
       // Three for each triangle, and each one a corner that is really there.
       if (sure && (p.mode ?? 4) === 4 && a.count % 3 === 0) numbers.push([at.from, at.to]);
     }
+    // How the bones turn in a movement: four numbers a step, and together as long as 1. Only those, in
+    // a piece that nobody else reads; how things move from place to place, grow and when they do so is read like everything else.
+    const used = new Map(), count = (n) => used.set(n, (used.get(n) ?? 0) + 1), turns = new Map();
+    JSON.stringify(j, (k, x) => {
+      if (['indices', 'input', 'output', 'inverseBindMatrices'].includes(k)) count(x);
+      else if (k === 'attributes') Object.values(x ?? {}).forEach(count);
+      else if (k === 'targets' && Array.isArray(x)) for (const shape of x) Object.values(shape ?? {}).forEach(count);
+      return x;
+    });
+    try {
+      for (const m of listOf(j.animations)) listOf(m.samplers).forEach((s, i) => {
+        const by = listOf(m.channels).filter((c) => c.sampler === i);
+        if (!by.length || !by.every((c) => c.target.path === 'rotation' && c.target.extensions === undefined) || !['LINEAR', 'STEP', undefined].includes(s.interpolation)) return;
+        if (oneOf(j.accessors, s.input).count === oneOf(j.accessors, s.output).count) turns.set(s.output, (turns.get(s.output) ?? 0) + 1);
+      });
+    } catch { turns.clear(); }
+    for (const [n, times] of turns) try {
+      const a = oneOf(j.accessors, n), p = a.type === 'VEC4' && a.componentType === 5126 && used.get(n) === times ? placeOf(a, 16, null) : null;
+      if (!p || users.get(a.bufferView) !== 1) continue;
+      const own = viewOf(a.bufferView);
+      if (!j.bufferViews.every((_, i) => { if (i === a.bufferView) return true; const v = viewOf(i); return v.to <= own.from || v.from >= own.to; })) continue;
+      let ok = true;
+      for (let i = p.from; ok && i < p.to; i += 16) { const v = [0, 4, 8, 12].map((k) => b.readFloatLE(i + k)); ok = v.every((x) => x === 0 || Math.abs(x) >= 1e-30) && Math.abs(Math.hypot(...v) - 1) < 0.01; }
+      if (ok) numbers.push([p.from, p.to]);
+    } catch { /* read like everything else */ }
     need(!pictures.some(([a, z]) => spans.some(([from, to]) => from < z && a < to)));
     return { pictures, numbers };
   } catch { return null; }
