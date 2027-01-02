@@ -1,0 +1,115 @@
+/// Storm in a teacup. The camera and the room ride the same deck.
+namespace game
+
+pub struct Play {
+    tick: u32 = 0
+    table: kit.Solid
+    cups: Vec<kit.Prop>
+    cord: kit.Rope
+    tins: kit.Heap
+}
+
+fn cup(x: f32, brake: f32) -> kit.Prop {
+    let c = kit.prop(kit.vec3(x, 0.91, 0.32), 0.11)
+    c.friction = brake
+    c
+}
+
+// X component of gravity in the deck's frame. Replace this with the
+// moving ground's slant. No need to move the table, pins or heap at all.
+fn downhill(tick: u32) -> kit.Vec3 {
+    let sway = 0.51 * (std.f32.TAU * tick.to_f32() / 120.0).sin()
+    kit.RIGHT.times(if tick > 120 && tick <= 240 { 1.36 } else { sway })
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("Storm in a teacup").action("again", ["KeyR"]) }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _level: u32) -> Self {
+        let table = kit.vec3(0.0, 0.75, 0.0)
+        let board = kit.vec3(3.0, 0.1, 1.4)
+        let h = kit.heap(3)
+        // The table is fixed part 0 in the heap, and a solid for the cups.
+        let _ = h.add(table, kit.Turn {}, board, 600.0)
+        // Only the top joint slips at eight degrees. Even the top tin has
+        // enough grip on the floor to come to rest when the storm passes.
+        let grips = [0.4f32, 0.125, 0.08]
+        for k in 0..3u32 {
+            let at = kit.vec3(0.40, 0.95 + 0.30 * k.to_f32(), -0.21)
+            let tin = h.add(at, kit.Turn {}, kit.vec3(0.46, 0.30, 0.42), 160.0)
+            h.feels(tin, grips[k], 0.08)
+            let _ = h.free([tin])
+        }
+        let hook = kit.vec3(-0.68, 2.90, -0.10)
+        let cord = kit.loose_rope(hook, hook.minus(kit.UP.times(1.20)), 6)
+        cord.gravity = 9.81
+        Play { table: kit.block(table, board), tins: move h, cord: move cord, cups: [cup(-1.15, 1.05), cup(-0.56, 0.89)] }
+    }
+    fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
+        if g.tick >= 480 || i.pressed(0) { g = Play.start(0, 0) ; return }
+        g.tick += 1
+        let by = downhill(g.tick)
+        for c in mut g.cups { let _ = c.step_slanted([g.table], by) }
+        g.tins.step_slanted(by)
+        g.cord.step_slanted(kit.Vec3 {}, [], by)
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.camera = kit.camera(kit.vec3(1.15, 2.08, 4.15), kit.vec3(0.16, 1.04, 0.0), 33.0)
+        p.sky = kit.rgb(0x1F345B)
+        p.horizon = kit.rgb(0x576C8C)
+        p.sun_color = kit.rgb(0x829FDC)
+        p.sun = kit.vec3(-0.6, 0.55, -0.4)
+        p.shade = 0.35
+        p.stars = 0.58
+        p.bloom = 0.72
+        let wood = kit.rgb(0x835033)
+        p.plane(kit.Vec3 {}, 14.0, 10.0, kit.rgb(0x39465C))
+        for x in [-1.32f32, 1.32] {
+            for z in [-0.54f32, 0.54] { p.box(kit.vec3(x, 0.35, z), kit.vec3(0.12, 0.7, 0.12), wood) }
+        }
+        p.box(kit.vec3(0.0, 0.60, 0.0), kit.vec3(2.70, 0.20, 1.12), wood)
+        let colors = [kit.rgb(0xC58A55), kit.rgb(0x236E6B), kit.rgb(0x85392E), kit.rgb(0xE5A63F)]
+        for k in 0..g.tins.parts.len() {
+            let (at, turn) = g.tins.pose(k.to_u32(), p.between)
+            let size = g.tins.parts[k].half.times(2.0)
+            p.add(kit.Thing { shape: .Box, at, turn, size, color: colors[k], stuff: .Wood })
+            if k > 0 {
+                p.add(kit.Thing { shape: .Box, at: at.plus(turn.apply(kit.UP.times(0.10))), turn,
+                    size: kit.vec3(0.466, 0.024, 0.426), color: kit.rgb(0xF6D297), metal: 0.6 })
+            }
+        }
+        mug(mut p, g.cups[0].seen_at(p.between), kit.rgb(0x3E98A4))
+        mug(mut p, g.cups[1].seen_at(p.between), kit.rgb(0xFFDFB4))
+        lamp(mut p, g.cord)
+    }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.number("cup", g.cups[0].at.x)
+        n.number("lamp", g.cord.sample(1.0).x)
+        n.number("top", g.tins.parts[3].mid.y)
+        n.count("awake", g.tins.awake().to_i64())
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn auto(_g: Self) -> Option<kit.Moves> { .None }
+}
+
+fn mug(mut p: kit.Picture, at: kit.Vec3, color: kit.Color) {
+    p.cylinder(at, 0.11, 0.22, color)
+    p.cylinder(at.plus(kit.UP.times(0.11)), 0.097, 0.004, kit.rgb(0x51281C))
+    p.box(at.plus(kit.RIGHT.times(0.18)), kit.vec3(0.025, 0.125, 0.033), color)
+    for y in [-0.05f32, 0.05] { p.box(at.plus(kit.vec3(0.14, y, 0.0)), kit.vec3(0.08, 0.025, 0.033), color) }
+}
+
+fn lamp(mut p: kit.Picture, cord: kit.Rope) {
+    let brass = kit.rgb(0x99653B)
+    let points = cord.points()
+    for i in 1..points.len() {
+        let (a, b) = (points[i - 1], points[i])
+        p.add(kit.Thing { shape: .Cylinder, at: a.mix(b, 0.5), turn: kit.turn_from_to(kit.UP, b.minus(a)),
+            size: kit.vec3(0.022, a.far_from(b), 0.022), color: brass })
+    }
+    let light = cord.sample(1.0)
+    p.cylinder(light.plus(kit.UP.times(0.12)), 0.16, 0.05, brass)
+    p.cylinder(light.minus(kit.UP.times(0.12)), 0.11, 0.04, brass)
+    p.add(kit.Thing { shape: .Cylinder, at: light, size: kit.vec3(0.18, 0.20, 0.18), color: kit.rgb(0xFFBF6C), glow: 4.0, casts: false })
+    p.lamp(light, kit.rgb(0xFFB45D), 3.4, 2.2)
+}

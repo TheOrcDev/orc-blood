@@ -22,6 +22,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `tile_fit.blood` | Which piece of a path fits its neighbours | `kit.tile_fit(ahead, right, back, left)`, `kit.TileForm`, `kit.TileFit`. Six models, one line. |
 | `tiles.blood` | A floor plan of squares the game can change | `kit.tiles(corner, cols, rows, size)`, `plan.cell_at(at)`, `plan.middle(col, row)`, `plan.get`, `plan.set` |
 | `prop.blood` | Loose objects and wind | `kit.Prop`, `kit.prop(at, radius)`, `crate.hold_toward(target, 14.0, 0.82)`, `crate.launch(velocity)`, `crate.wake()`, `crate.step(level)`, `crate.step_on(level, hills)`, `crate.float_in(fluids, 0.5)`, `kit.PropHit`, `crate.topple(base, toward)`, `crate.seen_at(between)`, `crate.seen_turn(between)`, `kit.Vortex`, `wind.accel(at)` |
+| `slant.blood` | Loose things on a tilting deck | `cup.step_slanted(level, by)`, `cup.step_on_slanted(level, hills, by)`, `heap.step_slanted(by)`, `rope.step_slanted(wind, level, by)`, `cloth.step_slanted(wind, level, by)`. `by` is downhill acceleration in the deck's own metres. |
 | `door.blood` | Hinged doors and drawers | `kit.HingeDoor`, `kit.hinge_door(hinge, wide, high, thick, yaw)`, `door.bolted()`, `door.sensed(name, USE, has_key)`, `door.use_by(feet, has_key)`, `door.step_by([hero])`, `door.save`, `door.load`, `door.toggle`, `door.unlock`, `door.force_open`, `door.step`, `door.solid`, `door.latch_at`, `door.is_open`, `kit.pull_door(door, angle, kg)`, `kit.pull_drawer(shut, travel, kg)`, `kit.Handle`, `handle.pull`, `handle.drop`, `handle.step`, `handle.open`, `handle.solid` |
 | `sliding.blood` | Doors that slide into the wall, by hand, with a key or by themselves | `let d = kit.slide_door(kit.block(at, kit.vec3(1.6, 2.2, 0.08))).shuts_after(2.0)`, `d.let_in([hero], 4.0)`, `d.use_by(has_key)`, `d.step_by([hero])`, `d.solids()`, `d.seen(p.between)`, `d.sensed(name, USE, has_key)`, `d.save`, `d.load` |
 | `lift.blood` | A lift with floors, calls and doors | `let l = kit.lift(slab, [0.0, 4.0, 8.0]).doored(door)`, `l.call(2)`, `l.step_by([hero])`, `l.came`, `l.solids()`, `l.seen(p.between)`, `l.button(2, name, at, USE)`, `l.is_called(2)`, `l.goes()`, `l.floor_now()`, `l.save`, `l.load` |
@@ -778,6 +779,27 @@ A held prop pressed against a wall reports only the first blow. Call `wake` when
 moves or you change the speed. To ride a lift, move the prop with it in the game.
 To tip a standing log, call `topple` instead of `step` each step. Put the pivot half the log's
 thickness above the floor. Its centre stops level with the pivot.
+
+### Loose things on a tilting deck
+
+Keep the table, loose things, rope pins and wind in the deck's own space. Instead of the ordinary `step`, pass the same downhill acceleration to each of them:
+
+```blood
+let by = kit.vec3(1.36, 0.0, 0.0) // about eight degrees down to the right
+let hit = cup.step_slanted(level, by) // or cup.step_on_slanted(level, hills, by)
+heap.step_slanted(by)
+rope.step_slanted(wind, level, by)
+cloth.step_slanted(wind, level, by)
+```
+
+- `by` is extra m/s² along x and z, **not** a speed or an angle. The usual `gravity` or `heap.falls` still pulls down. The y part is ignored. Zero or a non-finite horizontal part gives the ordinary step.
+- On a level table in this space, a resting prop stays put up to `cup.friction * table.surface.grip`. Set `cup.friction = 1.0` on a table of grip 1 to hold at 3 degrees and slide at 8. The slant doesn't tug on a cup in the hand.
+- A sleeping box wakes above `heap.falls * grip`. On the floor use the box's grip. Between two boxes (also a fixed table) use the square root of the product of their grips. `heap.feels(part, grip, bounce)` sets them. A stack can lose its top while its foot stays put.
+- Wind pushes a sheet across its face. Gravity pulls even along it. Keep the rope and sheet pins in place; don't also add `by` to the wind.
+
+For two cups, a hanging lamp and a stack of tins, run `node kit/example/build-slant.mjs` in the engine checkout. See `kit/example/slant/README.md` there.
+
+### Wind and debris
 
 Move a vortex by its `base`. Apply the wind before stepping a loose prop:
 

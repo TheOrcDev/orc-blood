@@ -1,0 +1,30 @@
+/// Loose things on a moving deck. Keep everything in the deck's own metres.
+///
+///     let down = kit.vec3(1.3, 0.0, 0.0)     // extra m/s², towards the right
+///     let hit = cup.step_slanted(level, down)
+///     pile.step_slanted(down)
+///     lamp.step_slanted(wind, level, down)
+///     sheet.step_slanted(wind, level, down)
+namespace kit
+
+// The compiler knows which step the game asked for. No extra state on the
+// bodies, and no tests for a slant in the ordinary steps.
+trait Deck {
+    fn tilts() -> bool
+    fn downhill(d: Self) -> Vec3
+}
+struct LevelDeck {}
+impl Deck for LevelDeck {
+    fn tilts() -> bool { false }
+    fn downhill(d: Self) -> Vec3 { Vec3 {} }
+}
+struct Slant { by: Vec3 }
+impl Deck for Slant {
+    fn tilts() -> bool { true }
+    fn downhill(d: Self) -> Vec3 { d.by }
+}
+
+fn down_deck(slant: Vec3) -> Vec3 {
+    let a = slant.level()
+    if a.is_finite() { a } else { Vec3 {} }
+}
