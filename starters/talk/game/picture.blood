@@ -9,7 +9,7 @@ const HIVES: [(str, kit.Vec3); 4] = [
     ("white hive", kit.Vec3 { x: -3.9, y: 0.0, z: -4.6 }), ("blue hive", kit.Vec3 { x: -2.9, y: 0.0, z: -5.7 }),
     ("yellow hive", kit.Vec3 { x: -1.72, y: 0.0, z: -5.05 }), ("green hive", kit.Vec3 { x: 1.9, y: 0.0, z: -5.9 }),
 ]
-/// The one that she looks over to. It stands where one sees it beside her, also on a phone held upright.
+/// The one that the bees fly home to. It stands where one sees it beside her, also on a phone held upright.
 const NEAREST: u64 = 2
 const PAINTS: [u32; 4] = [0xD9D2BE, 0x6E93A6, 0xD6A84A, 0x7F9A6A]
 
@@ -80,7 +80,7 @@ fn bees(mut p: kit.Picture, t: f32) {
 
 /// Before rain the bees come home and none goes out: one after the other down an arc to the nearest hive's slit, and many at once while she shows them.
 fn flies_home(mut p: kit.Picture, t: f32, g: Play) {
-    let (from, over, to) = (kit.vec3(-0.95, 2.75, -2.5), kit.vec3(-1.15, 2.1, -3.9), HIVES[NEAREST].1.plus(kit.vec3(0.07, 0.38, 0.32)))
+    let (from, over, to) = (kit.vec3(-0.95, 2.65, -1.5), kit.vec3(-1.20, 2.1, -3.2), HIVES[NEAREST].1.plus(kit.vec3(0.07, 0.38, 0.32)))
     let many = if g.does == "Ease" && g.since > 30 && g.since < 250 { 26u64 } else { 7 }
     for k in 0..many {
         let n = k.to_f32()

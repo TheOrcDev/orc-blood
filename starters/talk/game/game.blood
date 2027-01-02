@@ -21,12 +21,9 @@ const WAY: u32 = 70
 const QUIET: [str; 3] = ["Idle", "Sway", "Think"]
 /// How long each movement is, in seconds, as `orc model assets/person.glb` tells it.
 fn long(clip: str) -> f32 {
-    for (name, seconds) in [("Talk", 4.4f32), ("Point", 5.2), ("Grieve", 5.2), ("Ease", 7.0), ("Wave", 3.9), ("Think", 4.2), ("Sway", 4.8)] { if name == clip { return seconds } }
+    for (name, seconds) in [("Talk", 4.4f32), ("Point", 5.2), ("Grieve", 5.2), ("Ease", 7.0), ("Nod", 3.0), ("Think", 4.2), ("Sway", 4.8)] { if name == clip { return seconds } }
     3.8
 }
-/// In "Ease" she turns to the hives with her whole body: how far, in radians to her left, and from which step to which. Her small steps are in the movement.
-const TO_HIVES: f32 = -1.45
-const TURNS: (u32, u32) = (14, 212)
 
 pub struct Play {
     her: kit.Talk
@@ -51,10 +48,8 @@ pub struct Play {
     /// The movement that she makes now, and how many quiet ones she has made.
     does: str = "Idle"
     quiet: u64 = 0
-    /// For how many steps she has made it, how far she has turned away from the player, and how fast she turns.
+    /// For how many steps she has made it.
     since: u32 = 0
-    turned: f32 = 0.0
-    turning: f32 = 0.0
 }
 
 /// What is here and what one can do with it now. The keys, the words on the screen and `orc sense` all go by it.
@@ -152,11 +147,7 @@ impl kit.Game for Play {
             QUIET[g.quiet % 3].clone()
         }
         if next.is_empty() { g.since += 1 ; g.body.play_once(g.does) } else { g.since = 0 ; g.does = next ; g.body.again(g.does) }
-        // she begins slowly and ends slowly, also when another answer calls her back
-        let to = if g.does == "Ease" && g.since > TURNS.0 && g.since < TURNS.1 { TO_HIVES } else { 0.0f32 }
-        g.turning += ((to - g.turned) * 30.0 - g.turning * 11.0) / 60.0
-        g.turned += g.turning / 60.0
-        g.body.step(HER, kit.turn_about(kit.UP, g.turned).apply(g.place().minus(HER)))
+        g.body.step(HER, g.place().minus(HER))
     }
     fn told(mut g: Self, text: str) { g.her.told(text) }
     fn asks(g: Self) -> str { g.her.question() }

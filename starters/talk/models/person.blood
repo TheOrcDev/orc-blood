@@ -163,11 +163,11 @@ priv fn complexion(p: carve.V3) -> carve.V3 {
 }
 
 /// How she stands when she does nothing: her weight on the left leg, the other foot a little out, hip and shoulders against each other. The arms hang off the
-/// smock, which would swallow her gloves, and a little bent.
+/// smock, which would swallow her gloves, and not alike: the right one further out and more bent.
 priv fn easy() -> Vec<carve.Do> {
     [
         .Body(0.026, -0.010, 0.0), .Turn("hips", 0.0, 4.0, 3.0), .Turn("chest", 1.0, -6.0, -6.0), .Turn("head", 2.0, 2.0, 3.0), .Put("leg.R", (-0.126, 0.02, 0.138)),
-        .Turn("arm.L.upper", 0.0, 0.0, 7.0), .Turn("arm.R.upper", 0.0, 0.0, -7.0), .Turn("arm.L.lower", -14.0, 0.0, 0.0), .Turn("arm.R.lower", -22.0, 0.0, 0.0),
+        .Turn("arm.L.upper", 0.0, 0.0, 7.0), .Turn("arm.R.upper", 4.0, 0.0, -13.0), .Turn("arm.L.lower", -10.0, 0.0, 0.0), .Turn("arm.R.lower", -38.0, 0.0, 0.0),
     ]
 }
 /// The same in the middle or at the end of a movement: first all as at the beginning, then the arms.
@@ -300,43 +300,36 @@ impl carve.Shape for Person {
                     carve.Key { at: 3.60, does: [.Body(0.012, -0.010, 0.012), .Turn("chest", 5.0, -3.0, 0.0), .Turn("head", 8.0, -4.0, 0.0), .Put("arm.L", (0.36, 1.10, 0.27))] },
                     carve.Key { at: 5.05, does: rests() },
                 ]),
-                // the loss: the head goes down and a hand to the chest, she shakes her head over it, and only then looks up again
+                // the loss: head and shoulders go down, she shakes her head over it, and only then looks up again. The arms hang
                 .Act("Grieve", 5.2, [
                     carve.Key { at: 0.0, does: easy() },
-                    carve.Key { at: 1.00, does: [.Late("head", 0.12), .Body(0.022, -0.022, 0.006), .Turn("chest", 9.0, -2.0, -3.0), .Turn("head", 12.0, -6.0, 7.0), .Put("arm.R", (-0.075, 1.235, 0.196)), .Elbow("arm.R", (-0.9, -0.40, 0.0))] },
-                    carve.Key { at: 1.80, does: [.Turn("head", 13.0, 10.0, 8.0)] },
-                    carve.Key { at: 2.60, does: [.Body(0.018, -0.026, 0.006), .Turn("head", 14.0, -12.0, 8.0)] },
-                    carve.Key { at: 3.70, does: [.Body(0.026, -0.016, 0.006), .Turn("chest", 4.0, -4.0, -5.0), .Turn("head", 2.0, 2.0, 4.0), .Put("arm.R", (-0.085, 1.225, 0.192))] },
+                    carve.Key { at: 1.00, does: [.Late("head", 0.12), .Body(0.022, -0.022, 0.006), .Turn("chest", 10.0, -3.0, -4.0), .Turn("head", 15.0, -6.0, 7.0)] },
+                    carve.Key { at: 1.80, does: [.Turn("head", 16.0, 10.0, 8.0)] },
+                    carve.Key { at: 2.60, does: [.Body(0.018, -0.026, 0.006), .Turn("head", 17.0, -12.0, 8.0)] },
+                    carve.Key { at: 3.70, does: [.Body(0.026, -0.016, 0.006), .Turn("chest", 4.0, -4.0, -5.0), .Turn("head", 2.0, 2.0, 4.0)] },
                     carve.Key { at: 5.05, does: rests() },
                 ]),
-                // the bees: she turns to the hives on her right. The turn itself is made in `game.blood`, here are its small steps. Her hand follows the bees from
-                // high up down to their hive, and when she has turned back, the shoulders come down and the worry goes
+                // the bees: the boots stay where they are. She sees them high up on her right, and head, a little of the chest and a low hand follow them down
+                // towards their hive. Then she looks at the player again, the shoulders come down and the worry goes
                 .Act("Ease", 7.0, [
                     carve.Key { at: 0.0, does: easy() },
-                    carve.Key { at: 0.30, does: [.Body(0.040, -0.014, 0.0), .Put("leg.R", (-0.122, 0.055, 0.125)), .Turn("head", -4.0, -22.0, 0.0), .Turn("chest", 0.0, -10.0, 0.0), .Turn("hips", 0.0, 0.0, 0.0)] },
-                    carve.Key { at: 0.60, does: [.Body(-0.020, -0.012, 0.0), .Put("leg.R", (-0.115, 0.02, 0.130))] },
-                    carve.Key { at: 0.90, does: [.Body(-0.036, -0.014, 0.0), .Put("leg.L", (0.116, 0.055, 0.110)), .Turn("head", -14.0, -12.0, 2.0), .Put("arm.R", (-0.28, 1.42, 0.38))] },
-                    carve.Key { at: 1.20, does: [.Body(0.0, -0.008, 0.0), .Put("leg.L", (0.115, 0.02, 0.115))] },
-                    carve.Key { at: 1.50, does: [.Turn("chest", -5.0, -8.0, 0.0), .Turn("head", -14.0, -14.0, 2.0), .Put("arm.R", (-0.28, 1.52, 0.42))] },
-                    carve.Key { at: 2.80, does: [.Body(-0.020, -0.012, 0.014), .Turn("chest", 4.0, -12.0, 2.0), .Turn("head", 3.0, -14.0, 2.0), .Put("arm.R", (-0.44, 1.36, 0.34))], comes: .Even },
-                    carve.Key { at: 3.30, does: [.Turn("head", 5.0, -12.0, 2.0), .Put("arm.R", (-0.43, 1.28, 0.33))] },
-                    carve.Key { at: 3.75, does: [.Body(-0.034, -0.014, 0.0), .Put("leg.L", (0.116, 0.055, 0.110)), .Turn("chest", 0.0, 4.0, 0.0), .Turn("head", 2.0, 20.0, 0.0), .Put("arm.R", (-0.36, 1.00, 0.26))] },
-                    carve.Key { at: 4.05, does: [.Body(0.018, -0.012, 0.0), .Put("leg.L", (0.110, 0.02, 0.115))] },
-                    carve.Key { at: 4.35, does: [.Body(0.036, -0.014, 0.0), .Put("leg.R", (-0.122, 0.055, 0.125)), .Turn("head", 0.0, 8.0, 0.0), .Free("arm.R")] },
-                    carve.Key { at: 4.65, does: [.Put("leg.R", (-0.126, 0.02, 0.138))] },
-                    carve.Key { at: 5.15, does: [.Body(0.030, 0.006, -0.010), .Turn("chest", -8.0, -4.0, -4.0), .Turn("head", -7.0, 2.0, 2.0)] },
+                    carve.Key { at: 0.70, does: [.Late("chest", 0.15), .Body(0.018, -0.008, 0.0), .Turn("chest", -3.0, -12.0, -3.0), .Turn("head", -16.0, -38.0, 2.0)] },
+                    carve.Key { at: 1.50, does: [.Body(0.010, -0.008, 0.0), .Turn("chest", -2.0, -15.0, -2.0), .Turn("head", -13.0, -44.0, 2.0), .Put("arm.R", (-0.48, 1.13, 0.20))] },
+                    carve.Key { at: 2.90, does: [.Body(0.006, -0.012, 0.0), .Turn("chest", 2.0, -18.0, -1.0), .Turn("head", 3.0, -50.0, 2.0), .Put("arm.R", (-0.50, 1.05, 0.14))], comes: .Even },
+                    carve.Key { at: 3.40, does: [.Turn("head", 5.0, -48.0, 2.0)] },
+                    carve.Key { at: 4.30, does: [.Body(0.022, -0.010, 0.0), .Turn("chest", 0.0, -6.0, -5.0), .Turn("head", 1.0, 0.0, 3.0), .Free("arm.R")] },
+                    carve.Key { at: 5.05, does: [.Body(0.030, 0.006, -0.010), .Turn("chest", -8.0, -4.0, -4.0), .Turn("head", -7.0, 2.0, 2.0)] },
                     carve.Key { at: 5.90, does: [.Body(0.042, -0.030, 0.012), .Turn("chest", 7.0, -6.0, -6.0), .Turn("head", 4.0, 0.0, 7.0)] },
                     carve.Key { at: 6.85, does: rests() },
                 ]),
-                // goodbye: the head comes up, she looks at the player, and a raised hand waves
-                .Act("Wave", 3.9, [
+                // goodbye: she looks at the player, nods, and looks a moment longer
+                .Act("Nod", 3.0, [
                     carve.Key { at: 0.0, does: easy() },
-                    carve.Key { at: 0.70, does: [.Late("head", 0.05), .Body(0.020, 0.002, 0.0), .Turn("chest", -4.0, 2.0, -3.0), .Turn("head", -6.0, 6.0, 5.0), .Put("arm.R", (-0.40, 1.44, 0.31)), .Elbow("arm.R", (-0.3, -1.0, 0.0))] },
-                    carve.Key { at: 1.05, does: [.Put("arm.R", (-0.46, 1.43, 0.29))], comes: .Through },
-                    carve.Key { at: 1.45, does: [.Put("arm.R", (-0.36, 1.46, 0.32)), .Turn("head", -5.0, 6.0, 7.0)], comes: .Through },
-                    carve.Key { at: 1.85, does: [.Put("arm.R", (-0.46, 1.43, 0.29))], comes: .Through },
-                    carve.Key { at: 2.25, does: [.Put("arm.R", (-0.40, 1.44, 0.31)), .Turn("head", 5.0, 5.0, 5.0)] },
-                    carve.Key { at: 3.75, does: rests() },
+                    carve.Key { at: 0.55, does: [.Body(0.022, -0.004, 0.0), .Turn("chest", -2.0, 2.0, -4.0), .Turn("head", -6.0, 6.0, 3.0)] },
+                    carve.Key { at: 1.00, does: [.Late("head", 0.05), .Body(0.024, -0.012, 0.008), .Turn("chest", 5.0, 2.0, -4.0), .Turn("head", 15.0, 6.0, 3.0)] },
+                    carve.Key { at: 1.50, does: [.Body(0.022, -0.006, 0.0), .Turn("chest", 0.0, 2.0, -4.0), .Turn("head", -4.0, 6.0, 4.0)] },
+                    carve.Key { at: 2.15, does: [.Turn("head", -3.0, 6.0, 5.0)] },
+                    carve.Key { at: 2.90, does: rests() },
                 ]),
                 // the quiet ones, without a hand: she looks up into the branches, where the swarm could hang, and back
                 .Act("Think", 4.2, [
@@ -352,7 +345,7 @@ impl carve.Shape for Person {
                     carve.Key { at: 0.45, does: [.Put("leg.R", (-0.120, 0.045, 0.125))] },
                     carve.Key { at: 0.90, does: [.Late("head", 0.10), .Body(-0.010, -0.010, 0.0), .Put("leg.R", (-0.115, 0.02, 0.115)), .Turn("hips", 0.0, 0.0, 0.0), .Turn("chest", 2.0, 0.0, 0.0)] },
                     carve.Key { at: 1.30, does: [.Put("leg.L", (0.118, 0.038, 0.122))] },
-                    carve.Key { at: 1.70, does: [.Body(-0.036, -0.012, 0.0), .Put("leg.L", (0.126, 0.02, 0.130)), .Turn("hips", 0.0, -5.0, -4.0), .Turn("chest", 1.0, 6.0, 6.0), .Turn("head", 3.0, -5.0, -4.0), .Turn("arm.L.lower", -25.0, 0.0, 0.0), .Turn("arm.R.lower", -12.0, 0.0, 0.0)] },
+                    carve.Key { at: 1.70, does: [.Body(-0.036, -0.012, 0.0), .Put("leg.L", (0.126, 0.02, 0.130)), .Turn("hips", 0.0, -5.0, -4.0), .Turn("chest", 1.0, 6.0, 6.0), .Turn("head", 3.0, -5.0, -4.0), .Turn("arm.L.lower", -20.0, 0.0, 0.0), .Turn("arm.R.lower", -28.0, 0.0, 0.0)] },
                     carve.Key { at: 2.80, does: [.Body(-0.038, -0.006, -0.004), .Turn("chest", -3.0, 5.0, 6.0), .Turn("head", -2.0, -8.0, -4.0)] },
                     carve.Key { at: 3.25, does: [.Put("leg.L", (0.118, 0.038, 0.122))] },
                     carve.Key { at: 3.70, does: [.Body(0.006, -0.012, 0.0), .Put("leg.L", (0.110, 0.02, 0.115)), .Turn("hips", 0.0, 0.0, 0.0), .Turn("chest", 2.0, 0.0, 0.0), .Turn("head", 4.0, 2.0, 0.0)] },
