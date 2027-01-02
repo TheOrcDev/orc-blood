@@ -1068,8 +1068,8 @@ pub struct Play {
     line: str = ""
 }
 /// What is here and what one can do with it now. The keys, the words on the screen and `orc sense` go by the same.
-fn Play.may_ask(g: Play) -> bool { g.baker.is_open() && !g.baker.waiting() && !g.leaving }
-fn Play.mood(g: Play) -> str { if g.done { "friendly" } else { "gruff" } }
+fn may_ask(g: Play) -> bool { g.baker.is_open() && !g.baker.waiting() && !g.leaving }
+fn mood(g: Play) -> str { if g.done { "friendly" } else { "gruff" } }
 
 impl kit.Game for Play {
     fn about() -> kit.About {
@@ -1084,7 +1084,7 @@ impl kit.Game for Play {
         if g.baker.left() { g.baker.end() }                     // Escape, or the cross beside the line
         if !g.baker.is_open() {
             if i.pressed(TALK) { g.baker.meet() ; g.leaving = false ; g.you = "" ; g.line = "Yes?" }
-        } else if g.may_ask() {
+        } else if may_ask(g) {
             if g.baker.typed() is .Some(words) {
                 g.baker.ask_free("talk", words, "Say that again?")
                 g.you = words
@@ -1113,19 +1113,19 @@ impl kit.Game for Play {
     fn senses(g: Self, mut s: kit.Senses) {
         s.me(kit.vec3(0.0, 0.0, -0.6), 0.0)
         let baker = g.baker.sensed("baker", STANDS, TALK)
-        if g.may_ask() { for q in questions() { baker = baker.can(q.moment, q.action, 1.6) } }
+        if may_ask(g) { for q in questions() { baker = baker.can(q.moment, q.action, 1.6) } }
         s.thing(baker)
     }
 
     fn state(g: Self) -> kit.State { if g.done { .Won } else { .Playing } }
     fn numbers(g: Self, mut n: kit.Numbers) {
         n.word("baker", g.baker.sensed("baker", STANDS, TALK).state)
-        n.word("mood", g.mood())
+        n.word("mood", mood(g))
         n.count("letters", g.line.char_count().to_i64())
         n.flag("talks", g.baker.is_open()) ; n.flag("bread", g.bread) ; n.flag("oven", g.oven) ; n.flag("lost", g.baker.lost())
     }
     fn auto(g: Self) -> Option<kit.Moves> {
-        .Some(kit.Moves { held: if !g.baker.is_open() { kit.holding([TALK]) } else if !g.may_ask() { 0 } else if !g.bread { kit.holding([BREAD]) } else { kit.holding([OVEN]) } })
+        .Some(kit.Moves { held: if !g.baker.is_open() { kit.holding([TALK]) } else if !may_ask(g) { 0 } else if !g.bread { kit.holding([BREAD]) } else { kit.holding([OVEN]) } })
     }
     fn save(g: Self, mut s: kit.Save) {
         g.baker.save("baker", mut s)
@@ -1147,12 +1147,12 @@ impl kit.Game for Play {
         let _ = p.words.paragraph(.Top, 0.0, 5.0, 90.0, 3.6, WHITE, g.you)
         let _ = p.words.paragraph(.Top, 0.0, 15.0, 90.0, 4.6, WHITE, if g.baker.waiting() { ". . ." } else { g.line.clone() })
         if !g.baker.is_open() {
-            p.words.text(.Bottom, 0.0, 8.0, 4.5, WHITE, "E   Talk to the baker, ${g.mood()}")
+            p.words.text(.Bottom, 0.0, 8.0, 4.5, WHITE, "E   Talk to the baker, ${mood(g)}")
             p.words.tap(.Bottom, 0.0, 6.0, 90.0, 8.5, TALK, "Talk to the baker")
             return
         }
         p.words.field(.Bottom, 0.0, 4.0, 90.0, 4.0, g.baker, "Ask the baker anything")
-        if !g.may_ask() || g.baker.typing() { return }          // on a phone the keyboard takes half of the picture
+        if !may_ask(g) || g.baker.typing() { return }          // on a phone the keyboard takes half of the picture
         let y: f32 = if g.baker.hears() { 42.5 } else { 30.5 }
         for q in questions() {
             y -= 8.5
