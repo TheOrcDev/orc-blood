@@ -26,6 +26,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc crack --as glass`: the cracks of a pane bend, and get finer away from the blow, with the next `orc crack`. Until then a pane keeps its straight ones. And `--as stone`: a broken face has broad ledges, with small ones only here and there.
 - **Smoke takes light from fires and from the moon:** say `fn lit_smoke() -> bool { true }` in `impl kit.Game`. Smoke near a lamp gets its colour, most on the side towards it, and glows where it is thin before the sun or the moon. Without the word smoke looks as before.
 - `orc sense` names what came off a figure and where it lies: `arm of barbarian`, with its place and distance like any other thing in sight, and `on the ground`. `orc see --inspect` has such parts under `limbs`.
+- `orc new NAME --empty`: begins a game from nothing instead of a starter: a floor, light, the player's view, one key in `game/game.blood`, one passing play in `plays/start.play`, and the same engine, agent files and licences as a starter.
 
 ### Mended
 
@@ -33,6 +34,7 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc see`, `orc check`, `orc speed` and `orc publish` stopped with "orc itself broke: Cannot read properties of undefined (reading 'then')" when that happened to them. They ask once more, and then name the files that didn't come and why.
 - The line of 0.14.0 about a game that opens sooner says that it begins once more when the graphics card is lost or has no room "before the first picture". It does so until the game's first step, which comes a moment later. Nothing has changed in that.
 - `kit.Surround`: far-off foes and those unable to go for a second no longer hold inner rings against nearer active ones, and huge `away` or `room` values stay finite.
+- The bright white lines in dark hollows beside something that glows, such as under the jaw of a stone giant with burning signs, are gone; from close by a faint rest can stay. What a lamp mirrors in a surface goes dark in a hollow, as its plain light and the sky's do already. Shiny things in a corner under a lamp shine a little less.
 
 ## 0.14.0 (2027-01-02)
 
