@@ -40,6 +40,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `mount.blood` | A gun on a stand, or the upper body of a walking machine: aim within an arc, turn only so fast, kick | `kit.Mount`, `kit.mount(at, base_yaw, yaw_limit, min_tilt, max_tilt)`, `gun.step(i.now.look_x, i.now.look_y)`, `gun.aim_ray(0.9)`, `gun.kick(0.025, 0.008)`, `gun.follow_base(hips, legs_yaw)`, `gun.step_to(hero.at)`, `gun.world_yaw()`, `gun.seen_at(p.between)`, `gun.seen_turn(p.between)`, `gun.seen_camera(eye, 60.0, p.between)` |
 | `ways.blood` | One way round walls and up stairs for a whole crowd | `g.ways.lead_to(goal)`, `g.ways.from(at)`, `kit.apart_all(radius, places)` |
 | `herd.blood` | A crowd that gathers round a goal and comes to rest there | `let go = g.herd.step(g.ways, places)`, `g.herd.looks(k)`, `g.herd.arrived(k)` |
+| `companion.blood` | Somebody who keeps the hero company, beside them and out of the view | `friend: kit.companion()`, `g.friend.step(g.dog.at, g.hero.at, g.eye.seen(1.0), g.level)`, `step_on(.., land)`, `g.friend.lost()`, `g.friend.stays` |
 | `surround.blood` | Several round one: so many go at a time, the others wait all round with room between them | `pack: kit.surround(1)`, `g.pack.step(g.hero.at, places, able)`, `g.pack.goes(k)`, `g.pack.turn_steps(k)`, `g.pack.place(k)`, `g.pack.done(k)`, `g.pack.leave(k)` |
 | `patrol.blood` | A guard that walks a list of stops and waits at each | `kit.patrol([gate, well], 60)`, `g.round.goal()`, `g.round.step(there)`, `g.ways.lead_to(goal)`, `g.ways.far(at).is_none()` then `g.round.skip()`, `g.round.resume(from)` |
 | `unseen.blood` | Places that no screen shows, so that nobody pops up | `let view = kit.unseen(g.eye.seen(1.0))`, `view.hides(at, level)`, `view.hides_on(at, level, hills)`, `view.place(from, yaw, 12.0, 40.0, level, wants)`, `view.place_on(from, yaw, 12.0, 40.0, level, hills, wants)` |
@@ -550,6 +551,17 @@ for k in 0..g.wolves.len() {
 ```
 
 `place(k)` is the hero for the one whose turn it is, and a place in a ring for the others: `away` metres off, each with `room`, and further out when the ring is full. The nearest goes first, and the longer somebody waits the sooner it is their turn, so that in a large crowd nobody is left out. Only who waits further out than `reach` gets no turn: for more than about 90 raise it. After `done` comes a pause of `pause` steps. A turn that nobody ends is over after `longest` steps, so nobody blocks the others. Hurt, busy or on the run is `false` in the last list. Tell `leave(k)` as soon as number `k` falls and take it out of the list there, or a dead one keeps its place in the ring. It knows nothing of walls or floors: who stands a floor higher is `false` in the last list. Far off let them come with `kit.Ways`, and take `place` for the last metres. Show who goes, by colour, voice or a step forward, or the player can't tell.
+
+**A friend comes along:** a dog, a child to bring home, a second fighter. `kit.Companion` says which way it goes: beside the hero where there is room, out of the player's view of them, and by the hero's own way round every corner. It needs no map:
+
+```blood
+// friend: kit.companion(), dog: kit.walker(g.hero.at.plus(kit.vec3(1.5, 0.0, 0.0))) in `start`
+let go = g.friend.step(g.dog.at, g.hero.at, g.eye.seen(1.0), g.level)
+g.dog.step(go, false, false, g.level)
+if g.friend.lost() { g.calls += 1 }                        // it can't come after: the game decides
+```
+
+Give its walker a little more speed than the hero's (`steer.speed`), or it can't catch up. Its walker's `radius` and the one here have to be the same. It doesn't jump: before a gap, or an edge too high to walk over, it waits, and after `patience` steps, or further than `leash` metres away, `lost()` is true until it gets on again or the game puts its walker elsewhere. `stays = true` leaves it where it is. `beside` is how far from the hero it stands, `radius` and `high` are its size. For a large one, such as a horse, `beside` has to grow, or it stands in the view. It remembers the last 64 m of the hero's way: after `stays` and a longer walk round corners it is lost. At rest it stands still, and looks where the game turns it. On hills and meshes use `step_on`.
 
 ## Changing posture
 
