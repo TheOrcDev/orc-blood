@@ -2703,6 +2703,7 @@ pub const SMOKE_WGSL: str = r#"// Light in smoke: added to sprite.wgsl only for 
 fn lamps_in_smoke(middle: vec3f, side: vec3f, look: f32) -> vec3f {
   var given = vec3f(0.0);
   var from_where = vec3f(0.0);
+  var weights = 0.0;
   if (look != 1.0) { return given; }
   for (var i = 0u; i < u32(frame.nebula.w); i++) {
     let lamp = frame.lamps[i * 2u];
@@ -2715,11 +2716,13 @@ fn lamps_in_smoke(middle: vec3f, side: vec3f, look: f32) -> vec3f {
     // spread evenly in all directions
     let here = light.rgb * (left * left * exp(-0.9 * far) * spot_weight(i, -way / max(far, 0.001)) / (4.0 * PI * (near + light.w * light.w + 0.15)));
     given += here;
-    from_where += way / (far + 0.2) * max(here.r, max(here.g, here.b));
+    let strong = max(here.r, max(here.g, here.b));
+    weights += strong;
+    from_where += way / (far + 0.2) * strong;
   }
   // a near lamp doesn't burn it out
   let most = max(given.r, max(given.g, given.b));
-  return given / (1.0 + most / 0.5) * (0.6 + 0.5 * dot(side, from_where / max(most, 0.00001)));
+  return given / (1.0 + most / 0.5) * (0.6 + 0.5 * dot(side, from_where / max(weights, 0.00001)));
 }
 
 // Where smoke is thin and the sun or the moon stands behind it, their light comes through.
