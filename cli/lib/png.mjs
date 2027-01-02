@@ -14,6 +14,18 @@ export function png(width, height, grey) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
+/** A picture in colour that may be clear in places, as a PNG: `dots` holds red, green, blue and how much is there, a byte each, row by row. */
+export function colourPng(width, height, dots) {
+  const head = Buffer.alloc(13), row = width * 4, raw = Buffer.alloc((row + 1) * height);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head[8] = 8;
+  head[9] = 6;
+  const all = Buffer.from(dots.buffer, dots.byteOffset, dots.byteLength);
+  for (let y = 0; y < height; y++) all.copy(raw, y * (row + 1) + 1, y * row, (y + 1) * row);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
+}
+
 /** The dots of a PNG as red, green and blue, a byte each: what orc make cuts a drawn figure out of. Its own words say what it can't read.
  *  Of a picture that lets something through, only the colour counts, unless `keep` is 4: then how much is there comes behind it. `most`: more dots than that are refused before anything is unpacked. */
 export function dotsOf(file, most = 8192 * 8192, keep = 3) {

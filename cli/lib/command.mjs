@@ -21,6 +21,7 @@ const COMMANDS = {
   move: ['put movements from models/ onto a .glb, with a skeleton or without', async () => { const m = await import('./onto.mjs'); return { run: m.moveOnto, help: m.help }; }],
   crack: ['prepare the pieces of a thing that can break', async () => { const m = await import('./crack.mjs'); return { run: m.crack, help: m.help }; }],
   model: ['is this .glb fit for a game?', async () => { const m = await import('./model.mjs'); return { run: m.model, help: m.help }; }],
+  sheet: ['is this sheet of pictures fit for a flat game?', async () => { const m = await import('./sheet.mjs'); return { run: m.sheet, help: m.help }; }],
   upgrade: ['bring a newer engine into a game', async () => { const m = await import('./upgrade.mjs'); return { run: m.upgrade, help: m.help }; }],
   publish: ['make the folder that goes online', async () => { const m = await import('./publish.mjs'); return { run: m.publish, help: m.help }; }],
   blood: ['read about the language: guide, show, map', async () => { const m = await import('./blood.mjs'); return { run: m.blood, help: m.help }; }],
