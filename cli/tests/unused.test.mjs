@@ -49,6 +49,29 @@ test('a game with figures that doesn\'t say `severs` has nothing of it', async (
   assert.ok(more <= 16000, `saying \`severs\` costs a game ${more} bytes, and it was 14443: what is new in it?`);
 });
 
+// A flat game paints with a painter of its own (kit/plain/flat.blood): the other way round, saying `flat` leaves the 3D painter out, so the game is smaller.
+const flat = (async () => {
+  const game = kitGame(at, 'flat-game', (engine, own) => fs.cpSync(path.join(import.meta.dirname, 'flat-game'), own, { recursive: true }));
+  const { bytes, problems } = await build(game);
+  assert.deepEqual(problems, []);
+  return bytes;
+})();
+test('a game that doesn\'t say `flat` has nothing of the flat painter', async () => {
+  const without = await none, by = await flat;
+  // what checks a flat picture, what tells of its sheets, and its shader
+  for (const name of ['The flat camera\'s `high`', 'named in `fn sheets()`, didn\'t come', 'fn flat_four(']) assert.ok(by.includes(name) && !without.includes(name), `${name} belongs only into a game that says \`flat\``);
+});
+test('no text of a 3D shader is in a flat game, not even a function of one', async (t) => {
+  const folder = path.join(import.meta.dirname, '../../kit/plain'), read = (f) => fs.readFileSync(path.join(folder, f), 'utf8');
+  const files = fs.readdirSync(folder).filter((f) => f.endsWith('.wgsl')), own = files.filter((f) => f.startsWith('flat')).map(read).join('\n');
+  const names = [...new Set(files.filter((f) => !f.startsWith('flat')).flatMap((f) => read(f).match(/^fn \w+\(/gm) ?? []))].filter((n) => !own.includes(n));
+  assert.ok(names.length >= 120, `${names.length} names of 3D shaders`);
+  const by = await flat, without = await none;
+  t.diagnostic(`a flat game: ${by.length} bytes, the kit's 3D example: ${without.length}`);
+  assert.deepEqual(names.filter((n) => by.includes(n)), []);
+  // and the painter itself, which every 3D game carries
+  assert.ok(!by.includes('struct Frame') && without.includes('struct Frame'));
+});
 test('no shader of old things is in a game that doesn\'t say `wears`, not even a function of one', async () => {
   const folder = path.join(import.meta.dirname, '../../kit/plain'), read = (f) => fs.readFileSync(path.join(folder, f), 'utf8');
   const files = fs.readdirSync(folder).filter((f) => f.endsWith('.wgsl')), own = files.filter((f) => f.startsWith('wear')), others = files.filter((f) => !f.startsWith('wear')).map(read).join('\n');

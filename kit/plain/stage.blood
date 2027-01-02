@@ -159,6 +159,7 @@ fn places_in(p: kit.Picture, models: u64, figures: [str], crowds: [(str, str)]) 
 }
 /// Models and figures that the current picture can do without. A name in use under any number is in use under all of them.
 pub fn spare<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    if kit.Game.flat<G>() { return give(mut out, std.bytes.of_str("[]")) }
     let s = std.hot.box_take<Stage<G>>(h)
     let w = std.json.Writer.new()
     w.begin_array()
@@ -207,6 +208,7 @@ fn give_floats(mut out: [f32], floats: [f32]) -> u32 {
 
 /// The path of the `i`-th file, and nothing while there is no reason for one more.
 pub fn want<G: kit.Game + std.Storable>(h: u64, i: u32, mut out: [u8]) -> u32 {
+    if kit.Game.flat<G>() { return flat_want<G>(h, i, mut out) }
     let s = std.hot.box_take<Stage<G>>(h)
     let there = s.order.has(i.to_u64(), s.painter.laid.asked.len(), s.run.steps > 0, s.painter.jobs.len())
     let text = if there { s.file_name(s.order.asked[i.to_u64()]) } else { "" }
@@ -214,6 +216,7 @@ pub fn want<G: kit.Game + std.Storable>(h: u64, i: u32, mut out: [u8]) -> u32 {
     give(mut out, std.bytes.of_str(text))
 }
 pub fn file<G: kit.Game + std.Storable>(h: u64, i: u32, ok: u32, bytes: [u8]) {
+    if kit.Game.flat<G>() { flat_file<G>(h, i, ok, bytes) ; return }
     let s = std.hot.box_take<Stage<G>>(h)
     if i.to_u64() < s.order.asked.len() {
         let n = s.order.asked[i.to_u64()]
@@ -225,6 +228,7 @@ pub fn file<G: kit.Game + std.Storable>(h: u64, i: u32, ok: u32, bytes: [u8]) {
 }
 /// Pictures inside the models, to be decoded on another thread. Nothing when there is no more.
 pub fn job<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    if kit.Game.flat<G>() { return flat_job<G>(h, mut out) }
     let s = std.hot.box_take<Stage<G>>(h)
     let n: u32 = 0
     if s.painter.jobs.len() > 0 {
@@ -240,6 +244,7 @@ pub fn job<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
 /// Needs nothing of the game.
 pub fn run_job(job: [u8], mut out: [u8]) -> u32 { give(mut out, texture.run_job(job)) }
 pub fn job_done<G: kit.Game + std.Storable>(h: u64, result: [u8]) {
+    if kit.Game.flat<G>() { flat_job_done<G>(h, result) ; return }
     let s = std.hot.box_take<Stage<G>>(h)
     let fine = s.painter.picture(result)
     if texture.read_head(result) is .Some(head) && head.ticket.to_u64() < s.painter.asked.len() {
@@ -298,9 +303,10 @@ pub fn about<G: kit.Game>(mut out: [u8]) -> u32 {
     // the page then knows that on the low level there is a store that can be smaller
     give(mut out, std.bytes.of_str(if G.wears() && G.wears_sharp() { "{\"store\":true,${text[1..]}" } else { text }))
 }
-pub fn new_game<G: kit.Game + std.Storable>(seed: u64, level: u32) -> u64 { std.hot.box_new(open<G>(seed, level)) }
+pub fn new_game<G: kit.Game + std.Storable>(seed: u64, level: u32) -> u64 { if kit.Game.flat<G>() { flat_new<G>(seed, level) } else { std.hot.box_new(open<G>(seed, level)) } }
 /// Sets up a named scene right after `new_game`, before the first step. Invalid UTF-8 is passed over.
 pub fn scene<G: kit.Game + std.Storable>(h: u64, name: [u8]) {
+    if kit.Game.flat<G>() { flat_scene<G>(h, name) ; return }
     let s = std.hot.box_take<Stage<G>>(h)
     if (try std.text.from_utf8_slice(name)) is .Ok(text) {
         s.run.scene(text.clone())
@@ -308,8 +314,9 @@ pub fn scene<G: kit.Game + std.Storable>(h: u64, name: [u8]) {
     }
     std.hot.box_put(h, move s)
 }
-pub fn free<G: kit.Game + std.Storable>(h: u64) { std.hot.box_drop<Stage<G>>(h) }
+pub fn free<G: kit.Game + std.Storable>(h: u64) { if kit.Game.flat<G>() { flat_free<G>(h) } else { std.hot.box_drop<Stage<G>>(h) } }
 pub fn step<G: kit.Game + std.Storable>(h: u64, now: kit.Moves) {
+    if kit.Game.flat<G>() { flat_step<G>(h, now) ; return }
     let s = std.hot.box_take<Stage<G>>(h)
     s.run.step(now)
     s.has_drawn = false
@@ -320,18 +327,21 @@ pub fn step<G: kit.Game + std.Storable>(h: u64, now: kit.Moves) {
 }
 /// The player wants less motion, or no longer: for the picture alone.
 pub fn calm<G: kit.Game + std.Storable>(h: u64, on: u32) {
+    if kit.Game.flat<G>() { flat_calm<G>(h, on) ; return }
     let s = std.hot.box_take<Stage<G>>(h)
     s.run.calm(on != 0)
     std.hot.box_put(h, move s)
 }
 /// Words from outside, between two steps.
 pub fn tell<G: kit.Game + std.Storable>(h: u64, bytes: [u8]) {
+    if kit.Game.flat<G>() { flat_tell<G>(h, bytes) ; return }
     let s = std.hot.box_take<Stage<G>>(h)
     s.run.told(bytes)
     std.hot.box_put(h, move s)
 }
 /// What the game wants from outside.
 pub fn asks<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    if kit.Game.flat<G>() { return flat_asks<G>(h, mut out) }
     let s = std.hot.box_take<Stage<G>>(h)
     let text = s.run.asks()
     std.hot.box_put(h, move s)
@@ -339,27 +349,32 @@ pub fn asks<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
 }
 /// How long the last picture took, for the page alone: see `Painter.took`.
 pub fn took<G: kit.Game + std.Storable>(h: u64, between: f32, work: f32) {
+    if kit.Game.flat<G>() { return }
     let s = std.hot.box_take<Stage<G>>(h)
     s.painter.took(between, work)
     std.hot.box_put(h, move s)
 }
 pub fn draw<G: kit.Game + std.Storable>(h: u64, width: u32, height: u32, between: f32) {
+    if kit.Game.flat<G>() { flat_draw<G>(h, width, height, between) ; return }
     let s = std.hot.box_take<Stage<G>>(h)
     s.draw(width, height, between)
     std.hot.box_put(h, move s)
 }
 pub fn commands<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    if kit.Game.flat<G>() { return flat_commands<G>(h, mut out) }
     let s = std.hot.box_take<Stage<G>>(h)
     let n = give(mut out, s.painter.out.bytes())
     std.hot.box_put(h, move s)
     n
 }
 pub fn clear<G: kit.Game + std.Storable>(h: u64) {
+    if kit.Game.flat<G>() { flat_clear<G>(h) ; return }
     let s = std.hot.box_take<Stage<G>>(h)
     s.painter.out.clear()
     std.hot.box_put(h, move s)
 }
 pub fn numbers<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    if kit.Game.flat<G>() { return flat_numbers<G>(h, mut out) }
     let s = std.hot.box_take<Stage<G>>(h)
     let text = s.run.numbers()
     std.hot.box_put(h, move s)
@@ -367,24 +382,28 @@ pub fn numbers<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
 }
 /// What the game's things say of themselves, for `orc sense` (cli/CONTRACT.md).
 pub fn senses<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    if kit.Game.flat<G>() { return flat_senses<G>(h, mut out) }
     let s = std.hot.box_take<Stage<G>>(h)
     let text = s.run.senses()
     std.hot.box_put(h, move s)
     give(mut out, std.bytes.of_str(text))
 }
 pub fn problem<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    if kit.Game.flat<G>() { return flat_problem<G>(h, mut out) }
     let s = std.hot.box_take<Stage<G>>(h)
     let text = if s.run.problem().is_empty() { s.painter.wrong.clone() } else { s.run.problem().to_owned() }
     std.hot.box_put(h, move s)
     give(mut out, std.bytes.of_str(text))
 }
 pub fn camera<G: kit.Game + std.Storable>(h: u64, mut out: [f32]) -> u32 {
+    if kit.Game.flat<G>() { return flat_camera<G>(h, mut out) }
     let s = std.hot.box_take<Stage<G>>(h)
     let c = s.run.eye()
     std.hot.box_put(h, move s)
     give_floats(mut out, eleven(c))
 }
 pub fn words<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    if kit.Game.flat<G>() { return flat_words<G>(h, mut out) }
     let s = std.hot.box_take<Stage<G>>(h)
     let p = s.run.picture(1.0)
     // a name that a figure's file doesn't have is found here too, for a step that nobody draws
@@ -475,6 +494,7 @@ fn Stage.stats_json<G: kit.Game>(s: Stage<G>) -> str {
 }
 /// JSON of the last picture's things, light counts and drawn items, for `orc see` and `orc speed --prices` (cli/CONTRACT.md).
 pub fn draw_stats<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    if kit.Game.flat<G>() { return flat_draw_stats(mut out) }
     let s = std.hot.box_take<Stage<G>>(h)
     let text = s.stats_json()
     std.hot.box_put(h, move s)
@@ -486,6 +506,7 @@ pub fn draw_stats<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
 /// usual again. These three give 1. mode 6: from now on each picture is finished, whatever is otherwise drawn bit by bit over several (old surfaces);
 /// mode 7: as in play again. These two give 1 in a game that has such.
 pub fn inspect<G: kit.Game + std.Storable>(h: u64, mode: u32, mut out: [u8]) -> u32 {
+    if kit.Game.flat<G>() { return flat_inspect(mode) }
     let s = std.hot.box_take<Stage<G>>(h)
     let n: u32 = 0
     if mode == 1 {
@@ -516,6 +537,7 @@ pub fn inspect<G: kit.Game + std.Storable>(h: u64, mode: u32, mut out: [u8]) -> 
     n
 }
 pub fn auto<G: kit.Game + std.Storable>(h: u64, mut out: [f32]) -> u32 {
+    if kit.Game.flat<G>() { return flat_auto<G>(h, mut out) }
     let s = std.hot.box_take<Stage<G>>(h)
     let next = s.run.game.auto()
     std.hot.box_put(h, move s)
@@ -524,12 +546,14 @@ pub fn auto<G: kit.Game + std.Storable>(h: u64, mut out: [f32]) -> u32 {
 }
 /// `lens` in radians, as orc_camera gives it; 0 goes back to the game's own camera.
 pub fn free_camera<G: kit.Game + std.Storable>(h: u64, from: kit.Vec3, to: kit.Vec3, lens: f32) {
+    if kit.Game.flat<G>() { flat_free_camera<G>(h, from, to, lens) ; return }
     let s = std.hot.box_take<Stage<G>>(h)
     s.run.look_from(if lens > 0.0 { .Some(kit.camera(from, to, lens / kit.degrees(1.0))) } else { .None })
     std.hot.box_put(h, move s)
 }
 /// How many files the last picture lacked. As long as there are any, the page makes no step.
 pub fn waits<G: kit.Game + std.Storable>(h: u64) -> u32 {
+    if kit.Game.flat<G>() { return 0 }
     let s = std.hot.box_take<Stage<G>>(h)
     let n = s.order.lacks.len().to_u32()
     std.hot.box_put(h, move s)
@@ -537,6 +561,7 @@ pub fn waits<G: kit.Game + std.Storable>(h: u64) -> u32 {
 }
 /// What is to be there again at the next visit, as UTF-8 text (cli/CONTRACT.md, "Saves").
 pub fn save<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    if kit.Game.flat<G>() { return flat_save<G>(h, mut out) }
     let s = std.hot.box_take<Stage<G>>(h)
     let text = s.run.save()
     std.hot.box_put(h, move s)
@@ -544,6 +569,7 @@ pub fn save<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
 }
 /// 1 when the game took it. After 0 the game may be half changed, and the host takes a new one.
 pub fn load<G: kit.Game + std.Storable>(h: u64, bytes: [u8]) -> u32 {
+    if kit.Game.flat<G>() { return flat_load<G>(h, bytes) }
     let s = std.hot.box_take<Stage<G>>(h)
     let taken = s.run.load(bytes)
     std.hot.box_put(h, move s)

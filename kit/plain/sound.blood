@@ -37,6 +37,7 @@ pub fn sound<G: kit.Game>(i: u32, mut out: [f32]) -> u32 {
 }
 /// What the last step asked for, a line each. Reading it changes nothing.
 pub fn heard<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    if kit.Game.flat<G>() { return flat_heard<G>(h, mut out) }
     let s = std.hot.box_take<Stage<G>>(h)
     let text = s.run.sound.lines().to_owned()
     std.hot.box_put(h, move s)

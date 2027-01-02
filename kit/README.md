@@ -1802,6 +1802,19 @@ node kit/example/play.mjs              # after it: plays it without a screen, an
                                        # with --write FILE.play it puts down what its own player pressed
 ```
 
+## Flat games
+A game of pictures without depth, from the side or from above, says `fn flat() -> bool { true }` in `impl kit.Game` and names its picture files in `fn sheets() -> Vec<kit.Sheet> { [kit.sheet("orc.png", 128, 160, 90.0)] }`: a PNG below `assets/`, the size of one cell in points, and how many points make a metre. It paints only `p.flat` ([flat.blood](flat.blood)) and carries nothing of the 3D painter; a game that doesn't say it carries nothing of this.
+
+- **x goes right, y goes up, metres, z stays 0.** Seen from above, y goes up the screen. So `kit.Vec3`, `kit.Steer`, `kit.DeadZone` and sounds with a place work as they are.
+- **The view:** `p.flat.camera = kit.FlatCamera { at, high: 9.0 }` shows `high` metres from its lower edge to its upper one, in a window of any shape; a wider one shows more at the sides. `p.flat.back` is the colour where nothing is.
+- **It is also a `kit.Camera`:** `c.as_camera()` sees at z 0 what the flat view shows, to the edge. The picture's `camera` is that one, so `p.label`, `p.bar_at` and the tools find their places.
+- **Sprites:** `p.flat.add(kit.FlatSprite { sheet: HERO, cell, at })` puts a cell of a sheet with its foot at `at`, the middle of the cell's lower edge unless `foot_at(x, y)` names another point. `flip`, `turn`, `size`, `tint`, `fade` and `flash` change how it looks. Layers are drawn from the back, and in a layer whoever was added later is in front. All of them go in one draw.
+- **Clips:** `kit.sheet(..).clip("run", 2, [5, 5, 5, 5])` is a movement from cell 2, each cell for so many steps, as `kit.frames` counts. `s.cell("run", steps)` gives the cell by steps, `s.cell_by_way("run", gone, 2.4)` by the metres gone, once through the clip in 2.4 metres, so that feet don't slide; it goes backwards below 0.
+- **A picture keeps its colours:** at its own size each point comes out as it is in the file, and a clear edge gets no rim. Where points are partly clear they lie over what is behind them by the numbers of the file, as paint programs do it. Whether light is mixed the same way is still open (#545).
+- **What is told:** a sheet that didn't come, isn't a PNG or isn't a whole number of cells, a clip or cell the sheet doesn't have, a sheet that `fn sheets()` doesn't name, and more than 16384 sprites in sight stop the game with a sentence that names the file. A flat game has at most 16 sheets.
+- **Not yet:** the layers' `speed`, `tint` and `by_foot`, and `repeats`, come with the layers of #545; `rows` with sharp pixels.
+- **A game is flat or it isn't.** 3D things, figures and lamps in a flat game's picture are not painted, and `problem` says so. A game that isn't flat and fills `p.flat` hears the line to write.
+
 ## Looks
 A game fills `kit.Picture` and never paints. What it gets without asking: sunlight with soft shadows (`packages/sun`), automatic half-resolution screen-space ambient occlusion / SSAO (`packages/lens`: darkens corners, folds and the ground under things in ambient and diffuse lamp light, and to a lesser extent direct sunlight; off on low and on the two lowest steps of medium), the sky mirrored in what is smooth, light that may be brighter than white with a tone curve that brings it to the screen, glow around whatever is bright, clouds, worn edges on boxes and cylinders, a little unevenness in every plain colour, smooth edges. So leave out painted shadows and stand-in lights, and don't fill large surfaces with full-strength or pure white colours: `0xE9E4D8` looks better than `0xFFFFFF`.
 

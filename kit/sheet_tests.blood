@@ -1,0 +1,88 @@
+/// Sheets: their cells by steps and by the way gone, and what is said of a sheet or a sprite that can't be drawn.
+namespace kit
+
+priv fn orc() -> Sheet {
+    sheet("orc.png", 128, 160, 90.0).clip("stand", 0, [40, 40]).clip("run", 2, [5, 5, 5, 5, 5, 5, 5, 5]).clip("jump", 10, [6, 60], false)
+}
+
+test "a cell stands on the middle of its lower edge until foot_at says otherwise" {
+    let s = orc()
+    assert s.file() == "orc.png" && s.cell_size() == (128, 160) && s.per_metre() == 90.0 && s.foot() == (64.0, 160.0)
+    assert s.foot_at(60.0, 150.5).foot() == (60.0, 150.5)
+    assert orc().clips() == ["stand", "run", "jump"].to_vec()
+}
+test "cell counts steps as kit.Frames does, from the clip's first cell" {
+    let s = orc()
+    assert s.cell("stand", 0) == 0 && s.cell("stand", 39) == 0 && s.cell("stand", 40) == 1 && s.cell("stand", 80) == 0
+    assert s.cell("run", 0) == 2 && s.cell("run", 4) == 2 && s.cell("run", 5) == 3 && s.cell("run", 39) == 9 && s.cell("run", 40) == 2
+    // without again the last one stays
+    assert s.cell("jump", 0) == 10 && s.cell("jump", 6) == 11 && s.cell("jump", 1000000) == 11
+    assert s.cell("walk", 0) == NO_CELL
+}
+test "a clip given again under the same name takes the place of the first" {
+    let s = orc().clip("run", 20, [1, 1])
+    assert s.clips() == ["stand", "run", "jump"].to_vec() && s.cell("run", 1) == 21
+}
+test "cell_by_way goes once through the clip in a stride, and on the same way back below 0" {
+    let s = orc()
+    // eight cells in 2.4 m: one each 0.3 m
+    assert s.cell_by_way("run", 0.0, 2.4) == 2 && s.cell_by_way("run", 0.29, 2.4) == 2 && s.cell_by_way("run", 0.31, 2.4) == 3
+    assert s.cell_by_way("run", 2.39, 2.4) == 9 && s.cell_by_way("run", 2.41, 2.4) == 2 && s.cell_by_way("run", 240.1, 2.4) == 2
+    // below 0 the same places give the same cells, a stride further on
+    assert s.cell_by_way("run", -0.01, 2.4) == 9 && s.cell_by_way("run", -0.31, 2.4) == 8 && s.cell_by_way("run", -2.39, 2.4) == 2
+    for k in 0..48u32 {
+        let gone = k.to_f32() * 0.1 + 0.05
+        assert s.cell_by_way("run", gone, 2.4) == s.cell_by_way("run", gone - 24.0, 2.4)
+    }
+    // cells that stay longer take more of the way
+    let t = sheet("t.png", 8, 8, 8.0).clip("step", 0, [3, 1])
+    assert t.cell_by_way("step", 0.74, 1.0) == 0 && t.cell_by_way("step", 0.76, 1.0) == 1
+    // without again: the first cell before, the last after one stride
+    assert s.cell_by_way("jump", -5.0, 1.0) == 10 && s.cell_by_way("jump", 0.5, 1.0) == 11 && s.cell_by_way("jump", 50.0, 1.0) == 11
+}
+test "cell_by_way without a way, a stride or a clip says so in its answer" {
+    let s = orc()
+    assert s.cell_by_way("run", std.f32.NAN, 2.4) == NO_WAY && s.cell_by_way("run", 1.0, 0.0) == NO_WAY && s.cell_by_way("run", 1.0, -2.0) == NO_WAY
+    assert s.cell_by_way("run", std.f32.INFINITY, 2.4) == NO_WAY && s.cell_by_way("run", 1.0, std.f32.INFINITY) == NO_WAY
+    assert s.cell_by_way("walk", 1.0, 2.4) == NO_CELL
+}
+test "what a sheet is made with is looked at" {
+    assert orc().odd().is_empty()
+    assert sheet("", 8, 8, 8.0).odd().contains("has no file")
+    assert sheet("a.png", 0, 8, 8.0).odd().contains("cells of 0 by 8 points")
+    assert sheet("a.png", 8, 8, 0.0).odd().contains("0 points a metre") && sheet("a.png", 8, 8, std.f32.NAN).odd().contains("points a metre")
+    assert sheet("a.png", 8, 8, 8.0).foot_at(std.f32.NAN, 0.0).odd().contains("`foot_at`")
+}
+test "a picture that isn't a whole number of cells is told with both sizes, and so is a clip beyond its cells" {
+    let s = orc()
+    assert s.fits(512, 480).is_empty()
+    let why = s.fits(500, 480)
+    assert why.contains("assets/orc.png is 500 by 480 points") && why.contains("cells are 128 by 160") && why.contains("Make the picture 384 by 480")
+    assert s.fits(512, 100).contains("Make the picture 512 by 160")
+    // 4 by 2 cells: the run goes to cell 9, and is told first
+    let small = s.fits(512, 320)
+    assert small.contains("8 cells") && small.contains("\"run\" goes from cell 2 to 9")
+}
+
+/// What is said of a picture with only this sprite, which has to be left out.
+priv fn sprite_told(s: FlatSprite, with: [Sheet]) -> str {
+    let p = Picture.new()
+    p.flat.add(s)
+    let why = p.mend_flat(with)
+    if !p.flat.sprites.is_empty() { return "kept" }
+    why
+}
+test "a sprite of a sheet that isn't named, or of a clip that isn't there, is left out and told" {
+    let sheets = [orc()]
+    assert sprite_told(FlatSprite { sheet: 1 }, sheets).contains("asks for sheet 1, and `fn sheets()` names 1")
+    assert sprite_told(FlatSprite {}, []).contains("the game names none")
+    let clip = sprite_told(FlatSprite { cell: orc().cell("walk", 0) }, sheets)
+    assert clip.contains("assets/orc.png") && clip.contains("doesn't have") && clip.contains("\"stand\", \"run\", \"jump\"")
+    assert sprite_told(FlatSprite { cell: orc().cell_by_way("run", std.f32.NAN, 1.0) }, sheets).contains("a way or a stride")
+    // a layer beyond the list is one as `FlatLayer {}`
+    let p = Picture.new()
+    p.flat.add(FlatSprite { layer: 3, cell: 7 })
+    assert p.mend_flat(sheets).is_empty() && p.flat.sprites.len() == 1
+    let none = Picture.new()
+    assert none.mend_flat([sheet("a.png", 0, 8, 8.0)]).contains("cells of 0 by 8")
+}

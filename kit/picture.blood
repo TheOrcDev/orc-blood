@@ -517,6 +517,8 @@ pub struct Picture {
     pub words: Words
     /// How old everything looks that is made of something: `p.wear = .Some(kit.worn(0.6))`. None: all is new (wear.blood).
     pub wear: Option<Wear> = .None
+    /// The picture of a flat game, which paints only this (kit/flat.blood).
+    pub flat: Flat = Flat {}
 }
 
 pub fn Picture.new() -> Picture { Picture { things: [], actors: [], held: [], borne: [], lamps: [], sprites: [], words: Words.new() } }
