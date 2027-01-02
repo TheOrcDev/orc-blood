@@ -26,7 +26,7 @@ card, the card's file `talk/person.json`, and the figure's clips `Idle`, `Talk`,
    `key` and `moment` as they are. `verb` is one word for `orc sense`. `HINT` stands under the title and says whom to ask about what: mind "her" in it.
    - `line` is the whole answer for everybody who plays without an AI, and online that is everybody. Read each one alone: does it answer the question?
    - `clip` is the movement that goes with the answer: `"Talk"`, and without this line it is that, suits every answer. `"Grieve"`: head and
-     shoulders go down. `"Point"` shows up into the tree on the player's right. `"Ease"`: looks after the bees that fly home to the yellow hive, and then
+     shoulders go down. `"Point"` looks up into the tree on the player's right, with an open hand. `"Ease"`: looks after the bees that fly home to the yellow hive, and then
      the shoulders come down. `"Nod"` is for a goodbye. Does each still suit its new answer? `"Ease"` makes sense only with something to look at there.
    - Up to 200 letters fit well on a phone, 600 are the limit. A question fits in one row with up to 34 letters,
      `HINT` and `ENDING` with up to 48.

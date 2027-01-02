@@ -291,12 +291,12 @@ impl carve.Shape for Person {
                     carve.Key { at: 3.10, does: [.Body(0.012, 0.0, -0.008), .Turn("chest", -3.0, 3.0, 0.0), .Turn("head", 2.0, -5.0, -3.0), .Put("arm.R", (-0.40, 1.10, 0.24)), .Put("arm.L", (0.41, 1.12, 0.24))] },
                     carve.Key { at: 4.25, does: rests() },
                 ]),
-                // she stops, looks up into the tree, and then the hand goes up there, too, steeply: out to the side a phone would cut it off
+                // she stops, looks up into the tree, and a hand opens towards it. It stays below the shoulder: higher, the sleeve tears from the smock
                 .Act("Point", 5.2, [
                     carve.Key { at: 0.0, does: easy() },
                     carve.Key { at: 0.60, does: [.Late("head", 0.05), .Body(-0.020, -0.006, 0.0), .Turn("chest", -2.0, 6.0, 0.0), .Turn("head", -9.0, 18.0, 4.0)] },
-                    carve.Key { at: 1.40, does: [.Body(-0.048, 0.004, -0.012), .Turn("chest", -6.0, 10.0, 4.0), .Turn("head", -15.0, 20.0, 6.0), .Put("arm.L", (0.33, 1.76, 0.23))] },
-                    carve.Key { at: 2.60, does: [.Body(-0.042, 0.0, -0.010), .Put("arm.L", (0.34, 1.79, 0.22)), .Turn("head", -11.0, 18.0, 4.0)] },
+                    carve.Key { at: 1.40, does: [.Body(-0.048, 0.004, -0.012), .Turn("chest", -6.0, 10.0, 4.0), .Turn("head", -22.0, 24.0, 6.0), .Put("arm.L", (0.29, 1.17, 0.33))] },
+                    carve.Key { at: 2.60, does: [.Body(-0.042, 0.0, -0.010), .Put("arm.L", (0.32, 1.21, 0.32)), .Turn("head", -19.0, 20.0, 4.0)] },
                     carve.Key { at: 3.60, does: [.Body(0.012, -0.010, 0.012), .Turn("chest", 5.0, -3.0, 0.0), .Turn("head", 8.0, -4.0, 0.0), .Put("arm.L", (0.36, 1.10, 0.27))] },
                     carve.Key { at: 5.05, does: rests() },
                 ]),
