@@ -1,0 +1,3 @@
+# The view goes right for a second.
+hold right 1s
+expect x > 3.9

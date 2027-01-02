@@ -1,0 +1,35 @@
+/// The flat test game of issue #545: each piece that draws adds to it. So far the view goes left and right over an even sky.
+namespace game
+
+const LEFT: u32 = 0
+const RIGHT: u32 = 1
+
+/// The sky. A test reads it back out of the picture.
+const SKY: kit.Color = kit.Color { r: 135, g: 181, b: 224 }
+
+pub struct Play {
+    x: f32
+    was: f32
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("Flat Test")
+            .action("left", ["KeyA", "ArrowLeft"])
+            .action("right", ["KeyD", "ArrowRight"])
+    }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn flat() -> bool { true }
+    fn start(_seed: u64, _level: u32) -> Self { Play { x: 0.0, was: 0.0 } }
+    fn step(mut g: Self, i: kit.Input, mut _s: kit.Sound) {
+        g.was = g.x
+        g.x += i.axis(LEFT, RIGHT) * 4.0 * kit.STEP
+    }
+    fn draw(g: Self, mut p: kit.Picture) {
+        p.flat.camera = kit.FlatCamera { at: kit.vec3(g.was + (g.x - g.was) * p.between, 2.0, 0.0), high: 9.0 }
+        p.flat.back = SKY
+    }
+    fn state(_g: Self) -> kit.State { .Playing }
+    fn numbers(g: Self, mut n: kit.Numbers) { n.number("x", g.x) }
+    fn auto(_g: Self) -> Option<kit.Moves> { .Some(kit.Moves { held: kit.holding([RIGHT]) }) }
+}
