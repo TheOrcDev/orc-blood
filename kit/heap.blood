@@ -619,6 +619,13 @@ fn Heap.goes_on(mut h: Heap, body: u32, v: Vec3, spin: Vec3, asleep: bool) {
     if !h.lives(body) { return }
     if asleep { h.bodies[body].asleep = true ; h.go[body] = HeapGo {} } else { h.launch(body, v, spin) }
 }
+fn Heap.wakes_all(mut h: Heap) { for b in 1..h.bodies.len() { h.wake(b.to_u32()) } }
+/// How many have been stirred since the last step, and wakes those that came after the first `quiet` of them, for whoever can't wait for the next step.
+fn Heap.stirred(h: Heap) -> u64 { h.disturbed.len() }
+fn Heap.wakes_since(mut h: Heap, quiet: u64) {
+    for b in h.disturbed.view_of()[std.num.min(quiet, h.disturbed.len())..].to_vec() { h.wake(b) }
+    h.disturbed.truncate(quiet)
+}
 /// For a save, last of all: what sleeps lies on what it touches, and nothing is stirred by having been put there.
 fn Heap.lies_as_it_did(mut h: Heap) {
     h.disturbed.clear()

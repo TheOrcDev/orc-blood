@@ -22,6 +22,8 @@ For those who change the engine: whoever changes something that a game notices w
 - `orc crack` and saves: a thing that is cut anew keeps the numbers of its earlier cuts, and a save from then opens it where it was open; what had fallen lies about where it lay. Until now it stood whole again. Nothing to do for it: run `orc crack NAME` with the old `game/NAME_bits.blood` still there. `--forget` drops the old cuts.
 - `kit.SlideDoor` is a door whose leaves slide into the wall: `kit.slide_door(gap).shuts_after(2.0)`, then `d.let_in([hero], 2.0)` opens it for who comes near and `d.step_by([hero])` moves it. It catches nobody. By hand or with a key: `d.use_by(has_key)`.
 - `kit.Lift` is a lift with floors: `kit.lift(slab, [0.0, 4.0, 8.0]).doored(door)`, then `l.call(2)` and `l.step_by([hero])`. It stops for every call on its way, opens its door only where it stands, and waits for who stands under it.
+- `orc crack --as glass` and `kit.wreck`: a pane no longer sinks as one sheet. Its long shards come away one after the other from the blow outwards, small ones whirl and big ones turn slowly, narrow teeth stay in the frame, and the edges catch the light instead of being dark all round. The falling is new for every pane, the rest comes with the next `orc crack`. A kept play that breaks a pane may end otherwise than before.
+- `orc crack --as stone` and `kit.wreck`: a rock breaks with rough, angular faces instead of broad folds, and its pieces no longer lie in a ring. The heavy halves are wedged apart as before, and lighter ones go far or hardly at all. The flying is new for every stone, the faces come with the next `orc crack`. A kept play that breaks a stone may end otherwise than before.
 
 ### Mended
 
