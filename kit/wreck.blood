@@ -847,10 +847,10 @@ fn Wreck.let_go(mut w: Wreck, thing: u32, at: Vec3, way: Vec3, joules: f32) -> f
             let same: u64 = 0
             for p in w.heap.parts { if p.on && p.body == body { same += 1 } }
             if same == list.len() {
-                // what is left of a pot when its chips went off first: it is struck as well, whichever of them comes first in the list
+                // what is left when its chips went off first: it is struck as well, whichever of them comes first in the list
                 let shared: u32 = 0
                 for b in on { if b == on[k] { shared += 1 } }
-                if shared > 1 && w.cut(thing).stuff == .Clay { fell.push(true) ; borne.push(stood[k]) ; let m = w.heap.bodies[body].mass ; all += m ; fresh.push((body, m, w.heap.bodies[body].at, list[0])) }
+                if shared > 1 { fell.push(true) ; borne.push(stood[k]) ; let m = w.heap.bodies[body].mass ; all += m ; fresh.push((body, m, w.heap.bodies[body].at, list[0])) }
                 continue
             }
         }

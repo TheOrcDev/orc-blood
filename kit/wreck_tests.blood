@@ -1357,3 +1357,28 @@ test "a pot that has slept rocks when it is struck, whichever of its pieces goes
         assert w.heap.spin(left).length() > 1.0
     }
 }
+test "what is left of stone, wood, glass and clay goes the same way, whether it comes first in the list or last" {
+    let stuffs: Vec<(Brittle, f32)> = [(.Stone, 2600.0f32), (.Wood, 600.0f32), (.Glass, 2500.0f32), (.Clay, 400.0f32)]
+    for (stuff, dense) in stuffs {
+        let goes: Vec<f32> = []
+        // two corners across from each other, each struck from its own side: the first makes the rest come last, the second makes it come first
+        for (q, side) in [(0u32, -1.0f32), (15u32, 1.0f32)] {
+            let w = wreck(200)
+            w.heap.lay_floor(.Some(0.0))
+            let n = put(mut w, lump(stuff, (4, 4, 4), vec3(0.20, 0.20, 0.20), dense, nobody), Vec3 {}, Turn {}, .Floor)
+            w.throws = 3
+            // without one of its upper corners it is loose, and goes to sleep
+            w.opens(n, 0)
+            for j in w.things[n].joins[63].clone() { w.things[n].joints[j].open = true }
+            let _ = w.let_go(n, vec3(0.1, 0.2, 0.1), vec3(0.0, 0.0, 1.0), 0.0)
+            for _ in 0..500u32 { w.step() }
+            assert w.heap.bodies[biggest(w)].asleep
+            for j in w.things[n].joins[q].clone() { w.things[n].joints[j].open = true }
+            let _ = w.let_go(n, vec3(0.08 * side, 0.03, 0.08 * side), vec3(-0.7 * side, 0.0, -0.7 * side), 60.0)
+            let left = biggest(w)
+            goes.push(w.heap.speed_at(left, w.heap.bodies[left].at).length())
+        }
+        // chance has its share in how fast, but neither stands there as if nothing had struck it
+        for v in goes { assert v > 0.1 }
+    }
+}
