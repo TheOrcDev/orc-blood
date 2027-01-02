@@ -57,8 +57,9 @@ const flat = (async () => {
   return bytes;
 })();
 test('a game that doesn\'t say `flat` has nothing of the flat painter', async () => {
-  const without = await none, by = await flat, name = 'The flat camera\'s `high`';
-  assert.ok(by.includes(name) && !without.includes(name), `what checks a flat picture belongs only into a game that says \`flat\``);
+  const without = await none, by = await flat;
+  // what checks a flat picture, what tells of its sheets, and its shader
+  for (const name of ['The flat camera\'s `high`', 'named in `fn sheets()`, didn\'t come', 'fn flat_four(']) assert.ok(by.includes(name) && !without.includes(name), `${name} belongs only into a game that says \`flat\``);
 });
 test('no text of a 3D shader is in a flat game, not even a function of one', async (t) => {
   const folder = path.join(import.meta.dirname, '../../kit/plain'), read = (f) => fs.readFileSync(path.join(folder, f), 'utf8');
