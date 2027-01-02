@@ -598,9 +598,11 @@ test('what is made beside the game is all begun behind the loading page, and in 
   try {
     const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
     await page.addInitScript(() => {
-      const own = GPUDevice.prototype.createRenderPipelineAsync;
+      // The game's own pipelines are asked for in the same way before the first picture. Those beside the game say so in their shader.
+      const D = GPUDevice.prototype, { createShaderModule: read, createRenderPipelineAsync: own } = D, beside = new WeakSet();
       window.begun = [];
-      GPUDevice.prototype.createRenderPipelineAsync = function make(...a) { window.begun.push([!!document.querySelector('#loading'), document.timeline.currentTime]); return own.apply(this, a); };
+      D.createShaderModule = function reads(d) { const module = read.call(this, d); if (d.code.startsWith('// meanwhile: ')) beside.add(module); return module; };
+      D.createRenderPipelineAsync = function make(d) { if (beside.has(d.vertex.module)) window.begun.push([!!document.querySelector('#loading'), document.timeline.currentTime]); return own.call(this, d); };
     });
     await page.goto(o.url);
     await comesUp(page, () => wordsOf(page));
