@@ -97,6 +97,14 @@ function lit(rgb, glow) {
   return out;
 }
 
+/** How much each point glows, and where no triangle covers one, as much as what is beside it: or the glow would fade along every seam. */
+function around(glow, has, size) {
+  const nine = Buffer.alloc(glow.length * 9);
+  for (let i = 0; i < glow.length; i++) nine[i * 9] = glow[i];
+  const whole = filled(nine, has, size);
+  return Uint8Array.from(glow, (_, i) => Math.round(whole[i * 9]));
+}
+
 /** One of its sheets after the other: a shape that lies on several has a word in front that no single one begins with, how many they are, and before each how long it is. */
 function sheetsIn(b, file) {
   if (b.length < 8 || b.readUInt32LE(0) !== 0xffffffff) return [b];
@@ -127,7 +135,7 @@ export async function packed(parts) {
     let bare = 0; const px = size * size, has = new Uint8Array(px);
     for (let i = 0; i < px; i++) if (art[i * 9 + 5]) has[i] = 1; else bare++;
     const whole = filled(art, has, size), layer = (o) => { const r = Buffer.alloc(px * 3); for (let i = 0; i < px * 3; i++) r[i] = Math.round(whole[((i / 3) | 0) * 9 + o + i % 3]); return r; };
-    const pictures = await Promise.all([pack(layer(0), size, 'color'), pack(layer(3), size, 'relief'), pack(layer(6), size, 'surface'), ...(glows ? [pack(lit(layer(0), glow), size, 'color')] : [])]);
+    const pictures = await Promise.all([pack(layer(0), size, 'color'), pack(layer(3), size, 'relief'), pack(layer(6), size, 'surface'), ...(glows ? [pack(lit(layer(0), around(glow, has, size)), size, 'color')] : [])]);
     return { name, n, k, size, corners, order, pictures, bare, worn, joints, clips, arms };
   }));
   const { joints, clips, arms } = loaded[0], prims = [];
