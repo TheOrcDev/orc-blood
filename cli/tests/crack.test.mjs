@@ -604,6 +604,35 @@ test('7. Single-sided glass sheet: refused without thick; with thick:0.005 build
   assert.ok(wide.near.length > 0 && wide.far.length > 0 && mean(wide.near) > 1.5 * mean(wide.far), `cracks are ${(mean(wide.near) * 1000).toFixed(2)} mm wide near the blow and ${(mean(wide.far) * 1000).toFixed(2)} mm far from it`);
 });
 
+test('7b. Shards with bent outlines: no triangle is turned over, no outline crosses itself, and each weighs what its real area does', () => {
+  // the long panes are those in which one wave as strong as in a square one bent two narrow shards across themselves
+  for (const [wide, high, thick, seeds] of [[1, 1.2, 0.005, [1, 2]], [2.4, 1, 0.008, [1, 5, 9]], [0.3, 1.5, 0.004, [1, 6]]]) for (const seed of seeds) {
+    const res = cracked(buildGlb({ meshes: [makeBox('pane', 0, 0, 0, wide, high, thick)], nodes: [{ name: 'pane', mesh: 0 }] }), { as: 'glass', seed }), { json, bin } = parseGlb(res.glb), where = `${wide} x ${high} m, seed ${seed}`;
+    let sharp = 0;
+    res.bits.pieces.forEach((piece, i) => {
+      if (!piece.rim) return;
+      const rim = piece.rim, n = rim.length, turn = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]), real = rim.reduce((a, p, k) => a + p[0] * rim[(k + 1) % n][1] - p[1] * rim[(k + 1) % n][0], 0) / 2;
+      assert.ok(real > 0, `${where}: the outline of shard ${i} runs the wrong way round`);
+      for (let a = 0; a < n; a++) for (let b = a + 2; b < n; b++) {
+        if (a === 0 && b === n - 1) continue;
+        const [p, q, s, t] = [rim[a], rim[a + 1], rim[b], rim[(b + 1) % n]], [x, y, z, w] = [turn(p, q, s), turn(p, q, t), turn(s, t, p), turn(s, t, q)];
+        assert.ok(!(Math.min(...[x, y, z, w].map(Math.abs)) > 1e-10 && x * y < 0 && z * w < 0), `${where}: the outline of shard ${i} crosses itself`);
+      }
+      if (rim.some((p, k) => turn(rim.at(k - 1), p, rim[(k + 1) % n]) < -1e-5)) sharp++;
+      // its front: as large as its outline, and nowhere the wrong way. A triangle that is turned over counts as minus, so the sum alone would not tell
+      let front = 0, over = 0;
+      for (const prim of json.meshes[json.nodes.find((x) => x.name === `bit.${i}`).mesh].primitives) {
+        const at = readAccessor(json, bin, prim.attributes.POSITION), turned = readAccessor(json, bin, prim.attributes.NORMAL), list = readAccessor(json, bin, prim.indices);
+        for (let k = 0; k < list.length; k += 3) { const v = [0, 1, 2].map((e) => list[k + e]); if (!v.every((e) => turned[e * 3 + 2] > 0.99)) continue; const area = turn(...v.map((e) => [at[e * 3], at[e * 3 + 1]])) / 2; front += area; if (area < -1e-9) over++; }
+      }
+      assert.equal(over, 0, `${where}: ${over} triangles of shard ${i} are turned over`);
+      assert.ok(Math.abs(front - real) < real * 0.01 + 1e-7, `${where}: the front of shard ${i} has ${front} m2, its outline ${real}`);
+      assert.ok(Math.abs(piece.kg / (real * thick * 2500) - 1) < 0.01, `${where}: shard ${i} weighs ${piece.kg} kg, and its glass ${real * thick * 2500}`);
+    });
+    assert.ok(sharp > 20, `${where}: only ${sharp} shards bend inwards, so this asked nothing`);
+  }
+});
+
 test('8. Node with non-uniform scale and a mirrored negative-scale node: transforms baked, positive volumes', () => {
   const m = makeBox('unit', 0, 0, 0, 0.4, 0.4, 0.4);
   const halfAng = (37 * Math.PI / 180) / 2;

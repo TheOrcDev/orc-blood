@@ -1307,6 +1307,24 @@ test "a file's outlines of glass are read, mirrored for the other three patterns
     assert own.len() == 6 && turned.len() == 6
     for k in 0..6u64 { assert (own[k].x + turned[k].x).abs() < 0.0001 && (own[k].y + turned[k].y - 0.4).abs() < 0.0001 && own[k].z == turned[k].z }
 }
+test "a shard lies on its outermost corners, and one that bends nowhere inwards on all of them" {
+    // a straight one, with a corner in the middle of a side
+    assert lies_on([0.0, 0.0, 0.1, 0.0, 0.3, 0.0, 0.3, 0.2, 0.0, 0.2]) == [0, 1, 2, 3, 4]
+    // the lower side goes in by 2 cm and the right one out by 2 cm; what stands out by half a millimetre on the left isn't worth a corner
+    let rim: Vec<f32> = [0.0, 0.0, 0.15, 0.02, 0.3, 0.0, 0.32, 0.1, 0.3, 0.2, 0.0, 0.2, -0.0005, 0.1]
+    let on = lies_on(rim)
+    on.sort()
+    assert on == [0, 2, 3, 4, 5]
+    // however finely a side is bent, far fewer are left than the heap looks at
+    let waves: Vec<f32> = []
+    for i in 0..48u32 {
+        let turn = i.to_f32() / 48.0 * 6.283185
+        let far = 0.2 + 0.01 * (turn * 9.0).sin()
+        waves.push(far * turn.cos())
+        waves.push(far * turn.sin())
+    }
+    assert lies_on(waves).len() <= 20
+}
 test "a great sheet of glass comes down in one and breaks where it lands" {
     let w = wreck(200)
     w.heap.lay_floor(.Some(0.0))

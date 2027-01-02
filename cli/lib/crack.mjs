@@ -841,6 +841,35 @@ function again(poly, most, r) {
   for (let k = 0; k < 30; k++) { const d = (lo + hi) / 2, part = clip2(poly, n, d); if (part.length > 2 && area2(part) > whole * share) hi = d; else lo = d; }
   return [clip2(poly, n, lo), clip2(poly, [-n[0], -n[1]], -lo)].flatMap((p) => again(p, most, r));
 }
+/** How far `c` lies to the left of the way from `a` to `b`, times how long that is. */
+const leftOf = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+/** An outline that may bend inwards, as triangles: the best shaped ear first. So no triangle lies outside it, and none is turned over. */
+function earsOf(rim) {
+  const left = [...rim], out = [];
+  while (left.length > 3) {
+    let best = 0, most = 0;
+    for (let i = 0; i < left.length; i++) {
+      const [a, b, c] = [left.at(i - 1), left[i], left[(i + 1) % left.length]], big = leftOf(a, b, c);
+      if (big <= 0 || left.some((q) => q !== a && q !== b && q !== c && leftOf(a, b, q) >= 0 && leftOf(b, c, q) >= 0 && leftOf(c, a, q) >= 0)) continue;
+      const good = big / Math.max(...[[a, b], [b, c], [c, a]].map(([x, y]) => (x[0] - y[0]) ** 2 + (x[1] - y[1]) ** 2));
+      if (good > most) { most = good; best = i; }
+    }
+    // none at all: what is left lies on one line, as along the frame. Its corners stay in, or the sides would find nothing to close with
+    out.push([left.at(best - 1), left[best], left[(best + 1) % left.length]]);
+    left.splice(best, 1);
+  }
+  return [...out, left];
+}
+/** Whether two sides of an outline cross, or it runs the wrong way round. Sides on one line, as along the frame, don't. */
+function crossesItself(rim) {
+  const n = rim.length, apart = (x, y) => Math.min(Math.abs(x), Math.abs(y)) > 1e-12 && x * y < 0;
+  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
+    if (i === 0 && j === n - 1) continue;
+    const [a, b, c, d] = [rim[i], rim[i + 1], rim[j], rim[(j + 1) % n]];
+    if (apart(leftOf(a, b, c), leftOf(a, b, d)) && apart(leftOf(c, d, a), leftOf(c, d, b))) return true;
+  }
+  return area2(rim) <= 0;
+}
 function panePieces(net, { seed }) {
   const spread = sub(net.hi, net.lo), thin = spread.indexOf(Math.min(...spread)), [ax, ay] = [[2, 1], [0, 2], [0, 1]][thin], wide = spread[ax], high = spread[ay], thick = spread[thin], mid = [0, 1, 2].map((k) => (net.lo[k] + net.hi[k]) / 2);
   const whole = volumeOf(net.at, net.tris);
@@ -850,8 +879,9 @@ function panePieces(net, { seed }) {
   // them; the rays have enough of it. Mirrored both ways here, so that the game knows nothing of mirrors
   const centres = [[0.366, 0.056], [0.112, 0.283], [0.138, 0.443], [0.097, 0.089], [0.394, 0.401], [0.376, 0.211]].map(([x, y]) => [x * wide, y * high]);
   for (const c of centres) {
+    const pattern = sets.length;
     // with chance of its own, so that the rays are the same with it and without
-    const second = dice(seed * 6151 + sets.length * 97 + 5);
+    const second = dice(seed * 6151 + pattern * 97 + 5);
     const parts = patternOf(wide, high, c, r, LIMITS.pieces).flatMap(({ poly }, shard) => again(poly, Math.min(wide, high) ** 2 * SECOND, second).map((poly) => ({ poly, shard }))), own = parts.map((p) => p.poly), touching = [];
     // joined where an edge of one lies along an edge of the other
     for (let a = 0; a < own.length; a++) for (let b = a + 1; b < own.length; b++) for (let i = 0; i < own[a].length; i++) for (let j = 0; j < own[b].length; j++) {
@@ -860,15 +890,20 @@ function panePieces(net, { seed }) {
       const [lo, hi] = [Math.max(0, Math.min(along(s), along(t))), Math.min(l, Math.max(along(s), along(t)))];
       if (hi - lo > 1e-4) touching.push({ a, b, ends: [lo, hi].map((x) => [p[0] + e[0] * x, p[1] + e[1] * x]), out: [e[1], -e[0]], long: hi - lo, later: parts[a].shard === parts[b].shard });
     }
-    // No crack in a pane runs by a ruler. All of them are shifted by one gentle wave, which is nothing at the frame, and between the same places from both sides: so shards still fit
-    const wander = (p) => { const k = Math.min(1, Math.max(0, Math.min(wide / 2 - Math.abs(p[0]), high / 2 - Math.abs(p[1])) / small * 20)) * small; return [0, 1].map((e) => p[e] + k * (0.027 * wavy([p[0] / small / 0.3, p[1] / small / 0.3, sets.length], 31 + e) + 0.003 * wavy([p[0] / small / 0.075, p[1] / small / 0.075, sets.length], 33 + e))); };
+    // No crack in a pane runs by a ruler. All of them are shifted by one gentle wave, which is nothing at the frame, and between the same places from both sides: so shards still fit.
+    // Where it would bend a narrow shard across itself, the whole pattern gets half the wave
+    let strong = 1;
+    const wander = (p) => { const k = Math.min(1, Math.max(0, Math.min(wide / 2 - Math.abs(p[0]), high / 2 - Math.abs(p[1])) / small * 20)) * small * strong; return [0, 1].map((e) => p[e] + k * (0.027 * wavy([p[0] / small / 0.3, p[1] / small / 0.3, pattern], 31 + e) + 0.003 * wavy([p[0] / small / 0.075, p[1] / small / 0.075, pattern], 33 + e))); };
     const bent = (a, b) => { const many = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / small / 0.11); return Array.from({ length: many + 1 }, (_, k) => wander(mixed(a, b, k / many))); };
     // where others begin and end along its sides it has a corner, too
-    const around = own.map((o, i) => o.flatMap((p, k) => {
+    const outlines = () => own.map((o, i) => o.flatMap((p, k) => {
       const q = o[(k + 1) % o.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]), e = [(q[0] - p[0]) / l, (q[1] - p[1]) / l], on = touching.filter((t) => t.a === i || t.b === i).flatMap((t) => t.ends).filter((x) => Math.abs((x[0] - p[0]) * e[1] - (x[1] - p[1]) * e[0]) < 2e-5).map((x) => (x[0] - p[0]) * e[0] + (x[1] - p[1]) * e[1]).filter((x) => x > 1e-4 && x < l - 1e-4).sort((x, y) => x - y).filter((x, n, all) => !n || x - all[n - 1] > 1e-4);
       const stops = [p, ...on.map((x) => [p[0] + e[0] * x, p[1] + e[1] * x]), q];
       return stops.slice(1).flatMap((to, n) => bent(stops[n], to).slice(0, -1));
     }));
+    let around = outlines();
+    while (strong > 0 && around.some(crossesItself)) { strong = strong > 0.1 ? strong / 2 : 0; around = outlines(); }
+    const paths = touching.map(({ ends }) => bent(...ends));
     const base = [pieces.length, joints.length];
     for (const m of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
       const from = pieces.length, first = joints.length, turned = ([x, y]) => [x * m[0], y * m[1]], like = m[0] > 0 && m[1] > 0 ? null : m;
@@ -876,9 +911,9 @@ function panePieces(net, { seed }) {
         const poly = o.map(turned);
         const rim = around[i].map(turned);
         if (m[0] * m[1] < 0) { poly.reverse(); rim.reverse(); }
-        pieces.push({ poly, rim, like: like && { of: base[0] + i, mirror: like }, volume: area2(poly) * thick, held: poly.some((p, k) => { const q = poly[(k + 1) % poly.length], on = (x, half) => Math.abs(Math.abs(p[x]) - half) < 1e-6 && Math.abs(p[x] - q[x]) < 1e-6; return on(0, wide / 2) || on(1, high / 2); }) });
+        pieces.push({ poly, rim, like: like && { of: base[0] + i, mirror: like }, volume: area2(rim) * thick, held: poly.some((p, k) => { const q = poly[(k + 1) % poly.length], on = (x, half) => Math.abs(Math.abs(p[x]) - half) < 1e-6 && Math.abs(p[x] - q[x]) < 1e-6; return on(0, wide / 2) || on(1, high / 2); }) });
       });
-      touching.forEach(({ a, b, ends, out, long, later }, i) => { const e = ends.map(turned), o = turned(out), normal = [0, 0, 0]; normal[ax] = o[0]; normal[ay] = o[1]; joints.push({ a: from + a, b: from + b, at: spot(mixed(e[0], e[1], 0.5), 0), normal, area: long * thick, later, path: bent(...ends).map(turned), from: turned(c), like: like && { of: base[1] + i, mirror: like } }); });
+      touching.forEach(({ a, b, ends, out, long, later }, i) => { const e = ends.map(turned), o = turned(out), normal = [0, 0, 0]; normal[ax] = o[0]; normal[ay] = o[1]; joints.push({ a: from + a, b: from + b, at: spot(mixed(e[0], e[1], 0.5), 0), normal, area: long * thick, later, path: paths[i].map(turned), from: turned(c), like: like && { of: base[1] + i, mirror: like } }); });
       sets.push({ at: spot(turned(c), 0), pieces: [from, pieces.length], joints: [first, joints.length] });
     }
   }
@@ -890,8 +925,8 @@ function panePieces(net, { seed }) {
     // where a mirrored piece of the file goes: about the pane's middle
     placed: (l) => { const scale = [1, 1, 1], translation = [0, 0, 0]; for (const [k, axis] of [ax, ay].entries()) if (l.mirror[k] < 0) { scale[axis] = -1; translation[axis] = 2 * mid[axis]; } return { of: l.of, scale, translation }; },
     pieces: pieces.map((p) => {
-      const tris = [], n = p.rim.length, mid = [0, 1].map((k) => p.poly.reduce((a, q) => a + q[k], 0) / p.poly.length);
-      for (let i = 0; i < n; i++) { const [a, b] = [p.rim[i], p.rim[(i + 1) % n]]; tris.push(...face([[spot(mid, thick / 2), spot(a, thick / 2), spot(b, thick / 2)]], axis(1), m), ...face([[spot(mid, -thick / 2), spot(b, -thick / 2), spot(a, -thick / 2)]], axis(-1), m)); }
+      const tris = [], n = p.rim.length;
+      for (const [a, b, c] of earsOf(p.rim)) tris.push(...face([[spot(a, thick / 2), spot(b, thick / 2), spot(c, thick / 2)]], axis(1), m), ...face([[spot(a, -thick / 2), spot(c, -thick / 2), spot(b, -thick / 2)]], axis(-1), m));
       const outs = p.rim.map((a, i) => { const b = p.rim[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]), out = [0, 0, 0]; out[ax] = (b[1] - a[1]) / l; out[ay] = (a[0] - b[0]) / l; return out; });
       // along a bend two sides share their light, and the corner with it; at a real corner each has its own
       const shared = (i, k) => { const [x, y] = [outs[i], outs[(k + n) % n]]; return dot(x, y) > 0.9 ? unit([0, 1, 2].map((e) => x[e] + y[e])) : x; };
