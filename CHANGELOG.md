@@ -11,6 +11,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### Breaks
 
 - `kit.SkillTree`: `excludes` holds both ways. Where node 3 has `excludes: [0]` and node 0 says nothing, a player who had 3 could still take 0. Now `can_unlock(0)` and `unlock(0)` are false then, as the other way round. Nothing to change where two nodes name each other, or where the pair was meant to shut each other out. Shall a player be able to have both, take the id out of `excludes`. A save that has both already keeps them, and they can be raised as before.
+- **A camera that follows (`kit.follow`) comes closer evenly while somebody falls off an edge.** It was: it jumped closer by several metres in the step in which the edge got between them. It is: it begins up to half a second earlier and is there in time. In `game/` there is nothing to change. Only a game that reads the camera's place, such as one that shoots from it, can notice: if a play in `plays/` ends differently for it, play it again with `orc play` and write down what is true now.
 
 ### New
 
