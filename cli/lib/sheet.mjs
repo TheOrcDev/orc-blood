@@ -1,12 +1,20 @@
 // orc sheet: the pictures of a flat game, one PNG cut into cells of one size. --check judges a sheet that somebody drew or
-// painted over, before a game is built round it: each finding names its cell and says what to do. --ground is in
-// sheet_ground.mjs.
+// painted over, before a game is built round it: each finding names its cell and says what to do. Drawing a figure is in
+// sheet_figure.mjs, --ground in sheet_ground.mjs.
 import fs from 'node:fs';
 import path from 'node:path';
 import { dotsOf } from './png.mjs';
 import { options, stopped } from './say.mjs';
 
-export const help = `orc sheet --check FILE.png --cells WxH [--json]
+export const help = `orc sheet FIGURE.glb --clip NAME [--count 8] [--cells 128x160] [--side right] [--out FILE.png] [--json]
+  Draws a clip of a 3D figure flat, into a sheet for a flat game: --count cells of one size at even moments from its
+  beginning, so that the last leads into the first, eight to a row. On clear ground, with the feet of every cell on one
+  row, seen from its right (it looks to the right of the sheet), left, front or back. A foot that the clip sets into the
+  ground is lifted onto it. The engine draws it, from so far away that it is nearly without depth. It says how many
+  points a metre is and how many steps each cell stands, in the line for the game: kit.sheet(...).clip(...). It writes
+  over no file: that may be painted over. Needs what orc model needs: orc doctor --install.
+  In a game the file goes to assets/, as FIGURE-CLIP.png; elsewhere into the folder orc runs in.
+orc sheet --check FILE.png --cells WxH [--json]
   Judges a sheet of a flat game: a PNG cut into cells of W by H points. Cells are counted from 0 at the top left, row by
   row, as kit.FlatSprite.cell counts them. For each cell it says what is wrong and what to do:
   - the sheet's size isn't a whole number of cells
@@ -185,9 +193,21 @@ async function check(file, cells) {
 }
 
 export async function sheet(argv) {
-  const { named, plain } = options(argv, { check: true, ground: true, cells: true, from: true });
-  if (plain.length) throw stopped(`orc sheet doesn't know what ${plain[0]} is for`, 'Name the file after --check or --ground: orc sheet --check orc.png --cells 128x160', 'orc sheet');
-  if (named.check !== undefined && named.ground !== undefined) throw stopped('--check and --ground don\'t go together', 'A figure\'s sheet is checked with --check, one of ground with --ground.', 'orc sheet');
+  const { named, plain } = options(argv, { check: true, ground: true, cells: true, from: true, clip: true, count: true, side: true, out: true });
+  const modes = ['check', 'ground'].filter((k) => named[k] !== undefined);
+  if (modes.length > 1) throw stopped(`--${modes[0]} and --${modes[1]} don't go together`, 'One of them at a time. More: orc help sheet', 'orc sheet');
+  const drawing = ['clip', 'count', 'side', 'out'].filter((k) => named[k] !== undefined);
+  if (plain.length > 1) throw stopped(`orc sheet draws one figure at a time, and here are ${plain.length} files`, 'One after the other: orc sheet figure.glb --clip Walk', 'orc sheet');
+  if (plain.length && (named.check !== undefined || named.ground !== undefined)) throw stopped(`orc sheet doesn't know what ${plain[0]} is for`, 'Name the file after --check or --ground: orc sheet --check orc.png --cells 128x160', 'orc sheet');
+  if (!plain.length && drawing.length) throw stopped(`--${drawing[0]} is for drawing a figure, and no figure is named`, 'Name its .glb first: orc sheet figure.glb --clip Walk', 'orc sheet');
+  if (plain.length) {
+    if (named.clip === undefined) throw stopped('orc sheet needs the clip to draw', `Name it: orc sheet ${plain[0]} --clip Walk. orc model ${plain[0]} says which clips it has.`, 'orc sheet');
+    if (named.from !== undefined) throw stopped('--from goes only with --ground', 'It names the cell where the 16 squares of ground begin.', 'orc sheet');
+    const count = named.count ?? '8', { SIDES, figureSheet } = await import('./sheet_figure.mjs'), side = named.side ?? 'right';
+    if (!/^\d{1,3}$/.test(count) || Number(count) < 1 || Number(count) > 64) throw stopped(`--count ${count} is no number of cells from 1 to 64`, 'Say how many moments of the clip, such as --count 8.', 'orc sheet');
+    if (!SIDES.includes(side)) throw stopped(`--side ${side} is no side`, `It is one of: ${SIDES.join(', ')}. From its right it looks to the right of the sheet.`, 'orc sheet');
+    return figureSheet(plain[0], { clip: named.clip, count: Number(count), cells: cellsOf(named.cells ?? '128x160'), side, out: named.out });
+  }
   if (named.from !== undefined && named.ground === undefined) throw stopped('--from goes only with --ground', 'It names the cell where the 16 squares of ground begin.', 'orc sheet');
   if (named.ground !== undefined) {
     if (!named.cells) throw stopped('--ground needs --cells', 'Say how big one square is, wide x high in points: orc sheet --ground tiles.png --cells 64x64', 'orc sheet');
@@ -200,5 +220,5 @@ export async function sheet(argv) {
     if (!named.cells) throw stopped('--check needs --cells', 'Say how big one cell is, wide x high in points: orc sheet --check orc.png --cells 128x160', 'orc sheet');
     return check(named.check, cellsOf(named.cells));
   }
-  throw stopped('orc sheet needs something to do', 'To judge a sheet: orc sheet --check orc.png --cells 128x160. For ground: orc sheet --ground tiles.png --cells 64x64. More: orc help sheet', 'orc sheet');
+  throw stopped('orc sheet needs something to do', 'To draw a figure: orc sheet figure.glb --clip Walk. To judge a sheet: orc sheet --check orc.png --cells 128x160. For ground: orc sheet --ground tiles.png --cells 64x64. More: orc help sheet', 'orc sheet');
 }
