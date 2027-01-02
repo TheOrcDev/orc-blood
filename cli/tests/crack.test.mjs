@@ -633,6 +633,18 @@ test('7b. Shards with bent outlines: no triangle is turned over, no outline cros
   }
 });
 
+test('7c. A crack in a pane is broader near the blow, and far from it as broad as ever: finer, it would break up into dashes', () => {
+  const { json, bin } = parseGlb(cracked(buildGlb({ meshes: [makeBox('pane', 0, 0, 0, 1, 1.2, 0.005)], nodes: [{ name: 'pane', mesh: 0 }] }), { as: 'glass', seed: 1 }).glb), of = json.materials.findIndex((m) => m.name === 'crack'), all = [];
+  for (const mesh of json.meshes) for (const part of mesh.primitives) if (part.material === of) {
+    const at = readAccessor(json, bin, part.attributes.POSITION), order = readAccessor(json, bin, part.indices), p = (i) => [at[3 * i], at[3 * i + 1], at[3 * i + 2]];
+    // the height of each triangle above its longest side: the breadth of one half of the line there
+    for (let i = 0; i < order.length; i += 3) { const [a, b, c] = [p(order[i]), p(order[i + 1]), p(order[i + 2])], d = (x, y) => Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]), sides = [d(a, b), d(b, c), d(c, a)], long = Math.max(...sides), half = sides.reduce((x, y) => x + y) / 2, area = Math.sqrt(Math.max(0, sides.reduce((x, y) => x * (half - y), half))); if (long > 0.02) all.push(2 * area / long); }
+  }
+  assert.ok(all.length > 500, `${all.length}`);
+  const least = [...all].sort((x, y) => x - y)[Math.floor(all.length * 0.02)];
+  assert.ok(least > 0.9 * 0.25 * 0.0042 / 2, `half a line is only ${(least * 1000).toFixed(2)} mm broad`);
+});
+
 test('8. Node with non-uniform scale and a mirrored negative-scale node: transforms baked, positive volumes', () => {
   const m = makeBox('unit', 0, 0, 0, 0.4, 0.4, 0.4);
   const halfAng = (37 * Math.PI / 180) / 2;

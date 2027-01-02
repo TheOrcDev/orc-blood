@@ -948,13 +948,13 @@ function panePieces(net, { seed }) {
       }
       return { ...p, tris };
     }),
-    // a broken edge catches the light in a broad place here and a narrow one there: so each side of a line has its own width at each of its bends. Away from the blow a crack gets
-    // finer, until it is hardly seen
+    // a broken edge catches the light in a broad place here and a narrow one there: so each side of a line has its own width at each of its bends. Near the blow a crack is
+    // broader; far from it never finer than this, or it would be less than a pixel wide and break up into dashes
     lines: joints.map(({ path: at, from: hit }) => {
       const sides = at.slice(1).map((b, k) => { const a = at[k], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [(b[1] - a[1]) / l, (a[0] - b[0]) / l]; });
       // at a bend, halfway between the two
       const outs = at.map((_, k) => { const [x, y] = [sides[Math.max(0, k - 1)], sides[Math.min(sides.length - 1, k)]], o = [x[0] + y[0], x[1] + y[1]], l = Math.hypot(...o) || 1; return [o[0] / l, o[1] / l]; });
-      const half = (p, s) => { const x = Math.sin(p[0] * 917.3 + p[1] * 473.1 + s * 57.7) * 43758.5, far = Math.hypot(p[0] - hit[0], p[1] - hit[1]) / Math.min(wide, high); return wideLine / 2 * (0.25 + 1.6 * (x - Math.floor(x)) ** 1.5) * (0.3 + 1.3 * Math.exp(-far / 0.25)); };
+      const half = (p, s) => { const x = Math.sin(p[0] * 917.3 + p[1] * 473.1 + s * 57.7) * 43758.5, far = Math.hypot(p[0] - hit[0], p[1] - hit[1]) / Math.min(wide, high); return wideLine / 2 * (0.25 + 1.6 * (x - Math.floor(x)) ** 1.5) * (1 + 0.6 * Math.exp(-far / 0.25)); };
       return [1, -1].flatMap((z) => [1, -1].flatMap((s) => at.slice(1).flatMap((to, k) => {
         const from = at[k], h = z * (thick / 2 + 0.0004), e = (p, o, w) => spot([p[0] + o[0] * s * w, p[1] + o[1] * s * w], h), q = [e(from, outs[k], half(from, s)), e(to, outs[k + 1], half(to, s)), e(to, outs[k + 1], 0), e(from, outs[k], 0)];
         const bevel = (o) => { const v = axis(z).map((x) => x * 0.8); v[ax] = o[0] * s * 0.6; v[ay] = o[1] * s * 0.6; return v; }, ns = [bevel(outs[k]), bevel(outs[k + 1]), axis(z), axis(z)];
