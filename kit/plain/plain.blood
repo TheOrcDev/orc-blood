@@ -593,8 +593,9 @@ fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
     // a picture that several materials show in the same way is decoded once: colours, normals, and all the others
     let tickets: Vec<Option<u64>> = Vec.filled(m.images.len() * 3, Option<u64>.None)
     for piece in pieces(m) {
-        let mesh = p.mesh(piece.corners.view_of(), piece.indices)
-        p.models[n].push(mesh)
+        // one looks through the triangles of glass in the order in which they stand, so that stays whole
+        let (order, cut): (Vec<u32>, Vec<Stretch>) = if piece.glass { ([], []) } else { stretches(piece.corners.view_of(), piece.indices) }
+        let mesh = p.mesh(piece.corners.view_of(), if cut.is_empty() { piece.indices } else { order })
         p.glassy[mesh.to_u64()] = piece.glass
         p.both[mesh.to_u64()] = piece.both
         let cuts = p.cut_buffer(piece.cuts.view_of())
@@ -602,10 +603,28 @@ fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
         p.forms[mesh.to_u64()] = piece.form
         if piece.season { p.leafy[mesh.to_u64()] = true ; p.season_pipelines() }
         if !p.harm_room.names.is_empty() { p.stuffs[mesh.to_u64()] = p.harm_room.names[match piece.material { .Some(i) => i + 1, .None => 0 }] }
-        let .Some(material) = piece.material else { continue }
-        p.sets_of[mesh.to_u64()] = .Some(p.set_for(m, material, n, mut tickets))
+        if piece.material is .Some(material) { p.sets_of[mesh.to_u64()] = .Some(p.set_for(m, material, n, mut tickets)) }
+        if cut.is_empty() { p.models[n].push(mesh) }
+        for s in cut { let k = p.part_of(mesh, s) ; p.models[n].push(k) }
     }
 }
+/// A mesh that is a stretch of this one: of its triangles, with all else as it is there.
+priv fn Painter.part_of(mut p: Painter, mesh: u32, s: Stretch) -> u32 {
+    let (n, from) = (p.counts.len(), mesh.to_u64())
+    p.enters(mesh, s.first, s.many, [])
+    p.boxes[n] = s.room
+    p.blows[n] = p.blows[from]
+    p.sets_of[n] = p.sets_of[from]
+    p.glassy[n] = p.glassy[from]
+    p.both[n] = p.both[from]
+    p.cuts[n] = p.cuts[from]
+    p.stuffs[n] = p.stuffs[from]
+    p.leafy[n] = p.leafy[from]
+    p.forms[n] = p.forms[from]
+    n.to_u32()
+}
+/// The box round the first piece of a shape, all of it. Ask only for a shape that has one.
+fn Painter.room_of(p: Painter, s: kit.Shape) -> (kit.Vec3, kit.Vec3) { p.boxes[p.homes[p.mesh_at(s, 0).to_u64()].0.to_u64()] }
 /// The set for a material with pictures, which become jobs. `asker`: whose they are. `tickets` has three places for each picture of the model.
 fn Painter.set_for(mut p: Painter, m: model.Model, material: u64, asker: u64, mut tickets: Vec<Option<u64>>) -> u64 {
     let level = p.level
