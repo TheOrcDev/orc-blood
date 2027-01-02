@@ -507,20 +507,6 @@ They press on as long as that brings them nearer, then stand, and go again when 
 
 `from(at)` gives a level direction of length one, or zero at the goal and where there is no way. `far(at)` gives about how many metres on foot, or `.None` out of reach. The map counts out from the goal until `reach` (40 metres by default, at most 1000). It counts again when the goal changes cells or floors, or you change `reach`.
 
-**One at a time, and the others wait round them:** when all of a crowd strike at once the player can't answer, and those in front hide the rest. `kit.Surround` says whose turn it is and where the others stand. It moves nobody:
-
-```blood
-// pack: kit.surround(1) in `start`, as many wolves as you like
-g.pack.step(g.hero.at, [w.at for w in g.wolves], [])       // the last list: who is able to go. [] is all of them
-for k in 0..g.wolves.len() {
-    let to = g.pack.place(k).minus(g.wolves[k].at).level()
-    g.wolves[k].step(to.times(2.0).at_most(1.0), false, false, g.level)
-    if g.pack.goes(k) && to.length() < 1.2 { g.hurt += 1 ; g.pack.done(k) }
-}
-```
-
-`place(k)` is the hero for the one whose turn it is, and a place in a ring for the others: `away` metres off, each with `room`, and further out when the ring is full. The nearest goes first, and who has waited long goes before who just went. After `done` comes a pause of `pause` steps. A turn that nobody ends is over after `longest` steps, so nobody blocks the others. Hurt, busy or on the run is `false` in the last list. Tell `leave(k)` when number `k` is taken out. It knows nothing of walls: far off let them come with `kit.Ways`, and take `place` for the last metres. Show who goes, by colour, voice or a step forward, or the player can't tell.
-
 The map samples the ground every half metre (down to a quarter for narrow walkers). A place needs 1.6 m of headroom. It keeps up to four floors per cell, the lowest first. A gap or a ledge finer than a cell can escape it. Keep using the walker's collisions. It looks at up to 4096 cells each way round the middle of the level, in patches of 16 by 16 as they come into reach.
 
 **A guard on a round:** `kit.Patrol` is the list of stops and where one is in it. It moves nobody. One `Ways` still leads to one goal, so each guard with a round of its own needs a map of its own, or walks straight between stops in the open. `far` is `.None` when there is no way: `skip` then, or a round in which no stop can be reached never hangs.
@@ -536,6 +522,20 @@ if g.round.goal() is .Some(goal) {
 ```
 
 `wait: 60` waits one second at each stop. `back` turns around at the end instead of looping to the first, and waits once at each end. After a chase, `resume(from)` goes on with the nearest stop in a straight line.
+
+**One at a time, and the others wait round them:** when all of a crowd strike at once the player can't answer, and those in front hide the rest. `kit.Surround` says whose turn it is and where the others stand. It moves nobody:
+
+```blood
+// pack: kit.surround(1) in `start`, as many wolves as you like
+g.pack.step(g.hero.at, [w.at for w in g.wolves], [])       // the last list: who is able to go. [] is all of them
+for k in 0..g.wolves.len() {
+    let to = g.pack.place(k).minus(g.wolves[k].at).level()
+    g.wolves[k].step(to.times(2.0).at_most(1.0), false, false, g.level)
+    if g.pack.goes(k) && to.length() < 1.2 { g.hurt += 1 ; g.pack.done(k) }
+}
+```
+
+`place(k)` is the hero for the one whose turn it is, and a place in a ring for the others: `away` metres off, each with `room`, and further out when the ring is full. The nearest goes first, and who has waited long goes before who just went. After `done` comes a pause of `pause` steps. A turn that nobody ends is over after `longest` steps, so nobody blocks the others. Hurt, busy or on the run is `false` in the last list. Tell `leave(k)` when number `k` is taken out. It knows nothing of walls: far off let them come with `kit.Ways`, and take `place` for the last metres. Show who goes, by colour, voice or a step forward, or the player can't tell.
 
 ## Changing posture
 
