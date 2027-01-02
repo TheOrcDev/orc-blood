@@ -12,6 +12,12 @@ For those who change the engine: whoever changes something that a game notices w
 
 - `kit.Companion` walks somebody along with the hero: beside them, out of the player's view, and round corners by the hero's own way, without a map. `kit.companion()`, then `g.friend.step(g.dog.at, g.hero.at, g.eye.seen(1.0), g.level)` gives the way for its walker, and `g.friend.lost()` says when it can't come after.
 
+### Mended
+
+- A page that missed a part of itself stayed black and said nothing. That could happen when the connection broke off, or the computer changed its network, in the moment the page loaded. Now the page is loaded once more by itself. When a part is missing again, or there is no network at all, it says so, with a button that loads it anew. A game that is already online gets this with its next `orc publish`; there is one small file more in the folder, `begin.js`. A page in one file has all its parts inside and needs none of it.
+- `orc see`, `orc check`, `orc speed` and `orc publish` stopped with "orc itself broke: Cannot read properties of undefined (reading 'then')" when that happened to them. They ask once more, and then name the files that didn't come and why.
+- The line of 0.14.0 about a game that opens sooner says that it begins once more when the graphics card is lost or has no room "before the first picture". It does so until the game's first step, which comes a moment later. Nothing has changed in that.
+
 ## 0.14.0 (2027-01-02)
 
 ### Breaks
