@@ -1377,8 +1377,13 @@ test "what is left of stone, wood, glass and clay goes the same way, whether it 
             let _ = w.let_go(n, vec3(0.08 * side, 0.03, 0.08 * side), vec3(-0.7 * side, 0.0, -0.7 * side), 60.0)
             let left = biggest(w)
             goes.push(w.heap.speed_at(left, w.heap.bodies[left].at).length())
+            // and it comes to rest again, near where it stood
+            for _ in 0..300u32 { w.step() }
+            let rest = w.heap.bodies[biggest(w)]
+            assert rest.asleep
+            assert rest.at.length() < 1.0
         }
-        // chance has its share in how fast, but neither stands there as if nothing had struck it
-        for v in goes { assert v > 0.1 }
+        // chance has its share in how fast, but neither stands there as if nothing had struck it, and neither flies off
+        for v in goes { assert v > 0.1 && v < 3.0 }
     }
 }
