@@ -796,7 +796,17 @@ function panePieces(net, { seed }) {
       }
       return { ...p, tris };
     }),
-    lines: joints.map(({ ends: [a, b] }) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]), o = [(b[1] - a[1]) / l * wideLine / 2, (a[0] - b[0]) / l * wideLine / 2], e = (p, s, z) => spot([p[0] + o[0] * s, p[1] + o[1] * s], z); return [1, -1].flatMap((z) => [1, -1].flatMap((s) => { const h = z * (thick / 2 + 0.0004), q = [e(a, s, h), e(b, s, h), e(b, 0, h), e(a, 0, h)], t = [[q[0], q[1], q[2]], [q[0], q[2], q[3]]], bevel = axis(z).map((x) => x * 0.8); bevel[ax] = o[0] * s * 1.2 / wideLine; bevel[ay] = o[1] * s * 1.2 / wideLine; return t.map((v) => { const n = cross(sub(v[1], v[0]), sub(v[2], v[0])); return { places: n[thin] * z > 0 ? v : [v[0], v[2], v[1]], n: bevel }; }); })); }),
+    // a broken edge catches the light in a broad place here and a narrow one there: so each side of a line has its own width at each end, and a long one a bend between
+    lines: joints.map(({ ends: [a, b] }) => {
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]), o = [(b[1] - a[1]) / l, (a[0] - b[0]) / l], steps = l > 0.09 ? 2 : 1;
+      const half = (p, s) => { const x = Math.sin(p[0] * 917.3 + p[1] * 473.1 + s * 57.7) * 43758.5; return wideLine / 2 * (0.25 + 1.6 * (x - Math.floor(x)) ** 1.5); };
+      const at = Array.from({ length: steps + 1 }, (_, k) => mixed(a, b, k === 0 ? 0 : k === steps ? 1 : 0.5 + 0.3 * Math.sin(a[0] * 311 + b[1] * 173)));
+      return [1, -1].flatMap((z) => [1, -1].flatMap((s) => at.slice(1).flatMap((to, k) => {
+        const from = at[k], h = z * (thick / 2 + 0.0004), e = (p, w) => spot([p[0] + o[0] * s * w, p[1] + o[1] * s * w], h), q = [e(from, half(from, s)), e(to, half(to, s)), e(to, 0), e(from, 0)];
+        const bevel = axis(z).map((x) => x * 0.8); bevel[ax] = o[0] * s * 0.6; bevel[ay] = o[1] * s * 0.6;
+        return [[q[0], q[1], q[2]], [q[0], q[2], q[3]]].map((v) => { const n = cross(sub(v[1], v[0]), sub(v[2], v[0])); return { places: n[thin] * z > 0 ? v : [v[0], v[2], v[1]], n: bevel }; });
+      })));
+    }),
   };
 }
 

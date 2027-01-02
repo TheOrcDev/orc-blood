@@ -136,6 +136,9 @@ pub struct Wreck {
     old_news: u64 = 0
     /// After `load`: so many broken things of the save aren't in the game any more, or stand elsewhere, or were cut anew. Those stay whole.
     pub missing: u32 = 0
+    /// Above 0 loose shards of glass bend and tint what is seen through them, and the sun flashes in them: 0.15 looks right. It is their `refract`, so the game
+    /// has to say `fn refracts() -> bool { true }`. Not saved.
+    pub bends_view: f32 = 0.0
 }
 pub fn wreck(most: u32) -> Wreck {
     let h = heap(most)
@@ -388,6 +391,7 @@ priv fn Wreck.opens(mut w: Wreck, thing: u32, set: u32) {
         let part = w.heap.add(home.plus(turn.apply(b.mid)), turn.then_of(b.turn), size, b.kg.max(0.002) / (size.x * size.y * size.z))
         let (grip, bounce) = match w.cut(thing).stuff { .Clay => (0.45f32, 0.18f32), .Stone => (0.6f32, 0.08f32), .Wood => (0.5f32, 0.15f32), .Glass => (0.35f32, 0.12f32) }
         w.heap.feels(part, grip, bounce)
+        if w.cut(thing).stuff == .Glass { w.heap.in_frame(part, thing + 1) }
         // a shard is bent: its box is thicker than its wall, and stands where the shard itself would fall over
         let (thin, long) = (b.half.x.min(b.half.y).min(b.half.z), b.half.x.max(b.half.y).max(b.half.z))
         let wide = b.half.x + b.half.y + b.half.z - thin - long
@@ -578,8 +582,8 @@ priv fn Wreck.stars(mut w: Wreck, thing: u32, at: Vec3, joules: f32) -> (u32, f3
     for k in 0..late.len() {
         let q = late[k].1
         w.things[thing].holds[first + q] = true
-        // two steps each, and however many they are, all within half a second
-        w.things[thing].late.push((q, 2 + k.to_u32() * 28 / std.num.max(late.len().to_u32(), 14)))
+        // one after the other, and however many they are, all within a quarter of a second: then they fall as fast as anything
+        w.things[thing].late.push((q, 2 + k.to_u32() * 16 / std.num.max(late.len().to_u32(), 8)))
     }
     (opened, hurt)
 }
@@ -761,16 +765,22 @@ priv fn Wreck.let_go(mut w: Wreck, thing: u32, at: Vec3, way: Vec3, joules: f32)
         // what splits is wedged apart, however heavy: the halves of a rock would else stand there pressed together
         let aside = mid.minus(at).level().unit_or(vec3(1.0, 0.0, 0.0))
         let (parts, tips) = if joules > 0.0 && split && all > m {
-            // a heavy one is wedged off for good. A lighter one goes as it happens, far or hardly at all and never straight out: all alike, they would lie in a ring round bare ground
-            let far = if m > 0.3 * all { 1.0f32 } else { tipping.range_f32(0.1, 1.15) }
+            // a heavy one tips, rocks back once and lies there, and doesn't roll away. A lighter one goes as it happens, far or hardly at all and never straight out: all alike, they would lie in a ring round bare ground
+            let far = if m > 0.3 * all { 0.75f32 } else { tipping.range_f32(0.3, 0.9) }
             let off = turn_about(UP, tipping.range_f32(-0.8, 0.8)).apply(aside)
-            (off.times(WRECK_WEDGE * far), UP.cross(off).times(WRECK_WEDGE * 1.3 * far.max(0.4)))
+            (off.times(WRECK_WEDGE * far), UP.cross(off).times(WRECK_WEDGE * 1.8 * far.max(0.4)))
         } else if glass {
             // a pane never comes down standing: what gets loose tips out of it at once, or it would stand on its edge for a second
             let to = w.tips_to(part, way)
-            // a small one whirls, a big one turns slowly; and each goes round in its own plane as well
+            // a small one whirls, a big one turns slowly; and each goes round in its own plane as well, and turns one side to the front: only so does a sun that stands aside
+            // flash in some of them
             let quick = (0.16 / w.heap.parts[part].half.length().max(0.03)).clamp(0.7, 2.4)
-            (to.times(tipping.range_f32(0.10, 0.55)), UP.cross(to).times(tipping.range_f32(1.6, 4.2) * quick).plus(to.times(tipping.range_f32(-2.6, 2.6) * quick)))
+            (to.times(tipping.range_f32(0.25, 0.80)), UP.cross(to).times(tipping.range_f32(1.6, 4.2) * quick).plus(to.times(tipping.range_f32(-2.6, 2.6) * quick)).plus(UP.times(tipping.range_f32(-2.8, 2.8) * quick)))
+        } else if joules > 0.0 && w.cut(thing).stuff == .Wood && all < 12.0 {
+            // a long strip knocked out of a door doesn't drop upright as if in a guide: its foot or its head goes first, and it leans to one side
+            let over = UP.cross(way.level()).unit_or(RIGHT)
+            let first = if tipping.range_f32(-1.0, 1.0) < 0.0 { -1.0f32 } else { 1.0 }
+            (Vec3 {}, over.times(first * tipping.range_f32(1.2, 2.6)).plus(way.times(tipping.range_f32(-1.6, 1.6))))
         } else { (Vec3 {}, Vec3 {}) }
         w.heap.launch(b, w.heap.speed_at(b, mid).plus(out.times(v)).plus(parts), w.heap.spin(b).plus(any.cross(way).times(v * 1.5)).plus(tips))
     }
@@ -1045,8 +1055,19 @@ priv fn Wreck.takes(mut w: Wreck, s: Saved, name: str) -> bool {
         // in a full heap something may have gone to dust under what was put there only after it: all settles once more
         if w.heap.room() == 0 { w.heap.wakes_all() }
     }
+    for t in 0..w.things.len().to_u32() { w.out_of_frame(t) }
     w.throws = all[2].to_u64()
     true
+}
+/// After a load: a shard of glass that neither hangs nor moves has come to rest, and is solid to all others again.
+priv fn Wreck.out_of_frame(mut w: Wreck, thing: u32) {
+    let .Some(set) = w.things[thing].set else { return }
+    if w.cut(thing).stuff != .Glass { return }
+    let first = w.cut(thing).sets[set].bits.0
+    for q in 0..w.things[thing].shards.len().to_u32() {
+        let part = w.things[thing].shards[q].part
+        if !w.things[thing].shards[q].gone && !w.things[thing].holds[first + q] && !w.heap.moves(part) { w.heap.in_frame(part, 0) }
+    }
 }
 /// Entry `n` of a save into thing `i`, which has its mark.
 priv fn Wreck.takes_one(mut w: Wreck, s: Saved, name: str, n: i64, i: u32, shards: [i64], mut bodies: Vec<Vec<u32>>) -> bool {
@@ -1261,7 +1282,15 @@ pub fn Picture.wreck(mut p: Picture, w: Wreck) {
                 places.push((body, at, turn))
             }
             let (_, at, turn) = places[whose[k]]
-            p.add(Thing { shape: match look { .File(m) => .Part(m, number), .Own(m) => .Own(m + 1 + number) }, at, turn, casts: b.half.length() > 0.025 })
+            let shape: Shape = match look { .File(m) => .Part(m, number), .Own(m) => .Own(m + 1 + number) }
+            if w.bends_view > 0.0 && w.cut(n).stuff == .Glass && w.heap.moves(q.part) {
+                // it flashes while it turns. One that lies in the sun and did so all the time would look like paper
+                let turns = (w.heap.spin(w.heap.parts[q.part].body).length() / 3.0).min(1.0)
+                let flash = (turns * turns).max(0.0005)
+                p.add(Thing { shape, at, turn, color: rgb(0xBFE3D8), refract: w.bends_view.min(1.0), glow: flash, lights: false, casts: false })
+                continue
+            }
+            p.add(Thing { shape, at, turn, casts: b.half.length() > 0.025 })
         }
         let .File(m) = look else { continue }
         let (pieces, cracks) = (s.bits.0, s.joints.0)
