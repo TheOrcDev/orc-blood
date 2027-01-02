@@ -781,7 +781,7 @@ function panePieces(net, { seed }) {
   }
   const flip = (ax + 1) % 3 !== ay, m = net.tris[0].m, axis = (s) => { const n = [0, 0, 0]; n[thin] = s; return n; };
   const face = (list, n, mat) => list.map((v) => ({ places: flip ? [v[0], v[2], v[1]] : v, n: [n, n, n], uv: [[0, 0], [0, 0], [0, 0]], m: mat }));
-  const wideLine = Math.max(0.0015, Math.min(wide, high) * 0.0038);
+  const wideLine = Math.max(0.0015, Math.min(wide, high) * 0.0042);
   return {
     sets, joints,
     // where a mirrored piece of the file goes: about the pane's middle
@@ -812,7 +812,7 @@ function written(glb, whole, bits, lines, kind, same = { bits: [], lines: [] }) 
   const materials = [...(json.materials ?? [])], own = materials.length, dark = own + 1, plainOne = own + 2, { inside } = KINDS[kind];
   materials.push({ name: inside.name, pbrMetallicRoughness: { baseColorFactor: [...inside.color, 1], roughnessFactor: inside.rough, metallicFactor: 0 } });
   // In glass it is a cut edge, which mirrors the sky at one turn of the shard and little at the next; the light that runs inside the glass comes out there, too, so it is never dark. And it is see-through, so that it is drawn among the panes: a solid line would lie half behind the glass of its own shard, darkened by it, and half beside it
-  materials.push(kind === 'glass' ? { name: 'crack', alphaMode: 'BLEND', pbrMetallicRoughness: { baseColorFactor: [0.92, 1, 0.97, 0.5], roughnessFactor: 0.14, metallicFactor: 0.9 }, emissiveFactor: [0.085, 0.105, 0.1] } : { name: 'crack', pbrMetallicRoughness: { baseColorFactor: [0.015, 0.012, 0.01, 1], roughnessFactor: 1, metallicFactor: 0 } });
+  materials.push(kind === 'glass' ? { name: 'crack', alphaMode: 'BLEND', pbrMetallicRoughness: { baseColorFactor: [0.92, 1, 0.97, 0.68], roughnessFactor: 0.16, metallicFactor: 0.9 }, emissiveFactor: [0.028, 0.036, 0.034] } : { name: 'crack', pbrMetallicRoughness: { baseColorFactor: [0.015, 0.012, 0.01, 1], roughnessFactor: 1, metallicFactor: 0 } });
   materials.push({ name: 'plain', pbrMetallicRoughness: { baseColorFactor: [0.7, 0.7, 0.7, 1], roughnessFactor: 0.7, metallicFactor: 0 } });
   const cornerRows = [], orders = [], cornerView = views.length, orderView = views.length + 1;
   let cornersLong = 0, ordersLong = 0;
