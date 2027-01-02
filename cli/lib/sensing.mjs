@@ -470,7 +470,8 @@ export function gather(s, near) {
     return { name: o.name, at: o.at.map(r1), ...placed(o), perhaps: !!h && h.whole >= KNOWN && h.unsure };
   });
   // Where something was seen before, nobody is told that the dark holds something: it would say that it still stands there.
-  const inDark = v.dim.filter((g) => !before.some((b) => b.name === g.name && Math.hypot(b.at[0] - g.at[0], b.at[2] - g.at[2]) < 1.5)).sort((a, b) => a.far - b.far);
+  // `before` has only the nearest of each name, so every place that is remembered is asked.
+  const old = [...s.seen.values()], inDark = v.dim.filter((g) => !old.some((b) => b.name === g.name && Math.hypot(b.at[0] - g.at[0], b.at[2] - g.at[2]) < 1.5)).sort((a, b) => a.far - b.far);
   // There may be more of each name. What is too dark has no name here, so that goes for every row, and no row gives it away.
   if (inDark.length) for (const t of inSight) t.manySure = t.shareSure = false;
   const lately = new Map();

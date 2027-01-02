@@ -184,17 +184,17 @@ test('a sword that is taken away in the dark is told like one that still lies th
   const told = {};
   for (const seed of [4, 5, 6, 7]) {
     told[seed] = [];
-    const s = await seen(seed, 30, 240, (step, g, s) => { if (told[seed].at(-1)?.[0] !== step) told[seed].push([step, [...s.seen.values()].filter((o) => o.name === 'sword' && !o.by).map((o) => o.step), ...(({ before, inSight }) => [before, inSight])(gather(s)), s.view.groups.filter((t) => t.stands === 'dark').length]); });
+    const s = await seen(seed, 30, 240, (step, g, s) => { if (told[seed].at(-1)?.[0] !== step) told[seed].push([step, [...s.seen.values()].filter((o) => o.name === 'sword' && !o.by).map((o) => o.step), (({ before, inSight, dim }) => ({ before, inSight, dim }))(gather(s)), s.view.groups.filter((t) => t.stands === 'dark').length]); });
     assert.ok(s.borne.has('sword'), `${seed}: the one in the hand was seen`);
   }
   const places = (seed, from) => told[seed].filter(([step]) => step >= from).map(([, all]) => all.length);
   // the picture is dark, and it was seen before that
   assert.deepEqual(places(4, 0).slice(0, 3), [1, 1, 1]);
-  // something too dark to make out is told without a name (`dim`); what has one is the same to the letter
-  const named = (seed) => told[seed].filter(([step]) => step >= 120).map((x) => x.slice(0, 4));
+  // also where a nearer sword is the one that `before` names
+  const named = (seed) => told[seed].filter(([step]) => step >= 120).map((x) => x.slice(0, 3));
   assert.deepEqual(named(5), named(4));
-  assert.ok(told[4].at(-1)[4] > told[5].at(-1)[4], 'it lies there in the dark, and is gone in the other');
-  assert.ok(named(4).every(([, , before]) => before.some((b) => b.name === 'sword')), JSON.stringify(named(4)));
+  assert.ok(told[4].at(-1)[3] > told[5].at(-1)[3], 'it lies there in the dark, and is gone in the other');
+  assert.ok(named(4).every(([, , { before }]) => before.some((b) => b.name === 'sword')), JSON.stringify(named(4)));
   assert.ok(places(4, 120).every((n) => n === 1), 'and the old place stays');
   assert.ok(places(6, 120).every((n) => n === 1) && places(7, 120).every((n) => n === 0), `${places(6, 120)} ${places(7, 120)}`);
 });
