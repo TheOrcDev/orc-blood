@@ -15,6 +15,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 
+- `kit.Wreck`: a walker can pass through a hole and climb over what fell. `w.solids(thing)` gives the boxes of what still stands, `w.lying()` those of all things that came to rest.
 - `kit.Companion` walks somebody along with the hero: beside them, out of the player's view, and round corners by the hero's own way, without a map. `kit.companion()`, then `g.friend.step(g.dog.at, g.hero.at, g.eye.seen(1.0), g.level)` gives the way for its walker, and `g.friend.lost()` says when it can't come after.
 - `kit.wreck`, pots and rocks: what a blow leaves of a pot that stands no longer stays there as if nailed down. Its foot shifts and it rocks; one with much of its near side gone goes over. The heavy pieces of a rock drop, tip once and lie, and seldom roll on.
 - `kit.wreck`, rocks: a heavy piece that goes over its edge comes down hard on its next side and lies there. Until now it was held halfway over and sank, and slid while it did. Stone also grips the ground more, and the halves are pushed apart less.
